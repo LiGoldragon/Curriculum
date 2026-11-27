@@ -33,7 +33,7 @@ fn source_api_exposes_registry_address_and_declared_placement() {
     let ids = vec!["compensation:illustration:0".into()];
     let resolved = registry.resolved_sources(&ids).unwrap();
     assert_eq!(resolved.len(), 2);
-    assert_eq!(resolved[1].repository_name.0, "field-belief");
+    assert_eq!(resolved[1].repository_name.0, "field-pattern");
     assert_eq!(
         resolved[1].source_relative_path.0,
         "compensation/illustration/0.md"
@@ -258,19 +258,33 @@ fn registry_projection_covers_all_module_kinds_and_harness_surfaces() {
         );
     }
     let registry = support::registry(&r, &revisions()).unwrap();
-    let ids = registry.skill_names().unwrap();
-    assert_eq!(ids.len(), 9);
-    assert!(ids.iter().any(|id| id == "notion:item-8:0"));
+    let admitted_ids = registry.skill_names().unwrap();
+    let expected_ids = MODULE_KINDS
+        .iter()
+        .enumerate()
+        .map(|(index, kind)| format!("{}:item-{index}:0", kind.word()))
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(admitted_ids.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(
+        admitted_ids
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>(),
+        expected_ids
+    );
+    assert!(admitted_ids.iter().any(|id| id == "state:item-9:0"));
     let workspace = temp.path().join("workspace");
     WorkspaceProjector::new(&workspace)
         .write(&registry)
         .unwrap();
     let inventory = fs::read_to_string(workspace.join("modules")).unwrap();
     let lines = inventory.lines().collect::<Vec<_>>();
+    assert_eq!(lines.len(), MODULE_KINDS.len());
+    assert!(lines.iter().any(|line| line.starts_with("state:item-9:0 ")));
     let mut sorted = lines.clone();
     sorted.sort();
     assert_eq!(lines, sorted);
-    for id in ids {
+    for id in admitted_ids {
         for (surface, marker) in [
             (".claude/skills", "claude"),
             (".agents/skills", "codex"),
