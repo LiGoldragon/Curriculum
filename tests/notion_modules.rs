@@ -17,7 +17,7 @@ fn write(root: &Path, file: &str, body: &str) {
 }
 
 #[test]
-fn notions_resolve_with_spans_and_compose_as_knowledge_with_actual_provenance() {
+fn notions_resolve_with_spans_and_compose_only_named_modules_with_actual_provenance() {
     let temp = tempfile::tempdir().unwrap();
     let roots = [
         temp.path().join("psyche"),
@@ -126,9 +126,21 @@ fn notions_resolve_with_spans_and_compose_as_knowledge_with_actual_provenance() 
     };
     let composed = startup::compose(&registry, &temp.path().join("flows"), &selection).unwrap();
     assert!(!composed.system_text.0.contains("NOTION"));
-    for body in ["SINGLETON", "SPAN", "SOURCE_NOTION", "HARNESS_NOTION"] {
+    for body in ["SINGLETON", "SPAN", "HARNESS_NOTION"] {
         assert_eq!(composed.user_text.0.matches(body).count(), 1);
     }
+    assert_eq!(composed.user_text.0.matches("SOURCE_NOTION").count(), 0);
+    let mut explicit_source = selection.clone();
+    explicit_source
+        .user_modules
+        .0
+        .push(identity("notion:source-nexus:0"));
+    let explicitly_composed =
+        startup::compose(&registry, &temp.path().join("flows"), &explicit_source).unwrap();
+    assert_eq!(
+        explicitly_composed.user_text.0.matches("SOURCE_NOTION").count(),
+        1
+    );
     for row in composed
         .context_provenance_vector
         .iter()

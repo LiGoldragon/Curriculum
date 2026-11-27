@@ -62,10 +62,14 @@ pub fn compose(
         .chain(&selection.user_modules.0)
         .map(|id| id.identity_text())
         .collect::<Result<Vec<_>, _>>()?;
+    // Validate the complete dependency graph, but compose only the modules
+    // named by this seat. Dependencies remain reachable through the registry
+    // as on-demand skills; they are not startup context.
+    registry.expand_skills(&roots).map_err(|e| e.to_string())?;
+    let snapshot = registry.resolve_exact(&roots).map_err(|e| e.to_string())?;
     let resolved = registry
-        .resolved_sources(&roots)
+        .resolved_exact_sources(&roots)
         .map_err(|e| e.to_string())?;
-    let snapshot = registry.expand_skills(&roots).map_err(|e| e.to_string())?;
     let mut system = Vec::new();
     let mut user = Vec::new();
     let mut provenance = Vec::new();
