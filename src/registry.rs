@@ -719,7 +719,8 @@ impl ExpandsSkills for SkillRegistry {
 /// second skill repository or follows generated symlinks.
 pub mod workspace {
     use super::{
-        ExpandsSkills, IdentityText, RegistryError, ResolvedSkill, SkillRegistry, invalid, sha256,
+        ExpandsSkills, IdentityText, ModuleIdentity, RegistryError, ResolvedSkill, SkillRegistry,
+        invalid, sha256,
     };
     use crate::generated::{
         DeploymentDestination, ProjectionCandidate, PublishedContentDigest,
@@ -887,9 +888,35 @@ pub mod workspace {
             &self,
             registry: &SkillRegistry,
         ) -> Result<ProjectionCandidate, RegistryError> {
+            self.project_skills(registry, registry.actual_skills())
+        }
+
+        /// Projects one seat's explicit modules and their validated dependency
+        /// closure. The closure is the private workspace's owned inventory;
+        /// this never falls back to the registry-wide skill set.
+        pub fn project_selected(
+            &self,
+            registry: &SkillRegistry,
+            roots: &[ModuleIdentity],
+        ) -> Result<ProjectionCandidate, RegistryError> {
+            let roots = roots
+                .iter()
+                .map(|root| root.identity_text())
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| invalid(&self.root, error))?;
+            self.project_skills(registry, registry.expand_skills(&roots)?)
+        }
+
+        fn project_skills(
+            &self,
+            registry: &SkillRegistry,
+            skills: Vec<ResolvedSkill>,
+        ) -> Result<ProjectionCandidate, RegistryError> {
             fs::create_dir_all(&self.root).map_err(|e| invalid(&self.root, e))?;
-            let ids = registry.skill_names()?;
-            let skills = registry.actual_skills();
+            let ids = skills
+                .iter()
+                .map(|skill| skill.name.clone())
+                .collect::<Vec<_>>();
             let modules = skills
                 .iter()
                 .cloned()

@@ -246,6 +246,67 @@ fn registry_workspace_projection_updates_plain_target_directories() {
 }
 
 #[test]
+fn selected_workspace_projection_contains_only_explicit_roots_and_dependencies() {
+    use curriculum::registry::{ModuleIdentityConversion, workspace::WorkspaceProjector};
+
+    let temp = tempfile::tempdir().unwrap();
+    let r = roots(temp.path());
+    source(&r[0], "vision/shared/0.md", "Shared.\n");
+    source(
+        &r[1],
+        "knowledge/indirect/0.md",
+        "---\ndependencies: [ vision:shared:0 ]\n---\nIndirect.\n",
+    );
+    source(
+        &r[2],
+        "compensation/root/0.md",
+        "---\ndependencies: [ knowledge:indirect:0 vision:shared:0 ]\n---\nRoot.\n",
+    );
+    source(&r[2], "notion/foreign/0.md", "Foreign.\n");
+    let registry = support::registry(&r, &revisions()).unwrap();
+    let workspace = temp.path().join("selected-workspace");
+    let roots = ["compensation:root:0".module_identity().unwrap()];
+    let published = WorkspaceProjector::new(&workspace)
+        .project_selected(&registry, &roots)
+        .unwrap();
+    let inventory = fs::read_to_string(workspace.join("modules")).unwrap();
+    let ids = inventory
+        .lines()
+        .map(|line| line.split_whitespace().next().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ids,
+        [
+            "vision:shared:0",
+            "knowledge:indirect:0",
+            "compensation:root:0"
+        ]
+    );
+    assert!(
+        workspace
+            .join(".claude/skills/compensation:root:0/SKILL.md")
+            .is_file()
+    );
+    assert!(
+        workspace
+            .join(".claude/skills/knowledge:indirect:0/SKILL.md")
+            .is_file()
+    );
+    assert!(
+        workspace
+            .join(".claude/skills/vision:shared:0/SKILL.md")
+            .is_file()
+    );
+    assert!(
+        !workspace
+            .join(".claude/skills/notion:foreign:0/SKILL.md")
+            .exists()
+    );
+    assert_eq!(published.published_inventory_digest.0.len(), 64);
+    assert_eq!(published.published_content_digest.0.len(), 64);
+}
+
+#[test]
 fn registry_projection_covers_all_module_kinds_and_harness_surfaces() {
     use curriculum::registry::{MODULE_KINDS, Worded, workspace::WorkspaceProjector};
     let temp = tempfile::tempdir().unwrap();
