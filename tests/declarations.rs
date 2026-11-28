@@ -599,3 +599,23 @@ fn dependencies_naming_the_actual_singleton_or_span_are_cycles() {
         );
     }
 }
+
+#[test]
+fn named_modules_are_hidden_from_global_listing_but_project_with_direct_root_and_dependency() {
+    use curriculum::registry::workspace::WorkspaceProjector;
+    let temp = tempfile::tempdir().unwrap();
+    let r = roots(temp.path());
+    file(&r[0], "vision/direct/0.md", "---\nvisibility: named\ndependencies: [ vision:dependency:0 ]\n---\nDirect.\n");
+    file(&r[0], "vision/dependency/0.md", "---\nvisibility: listed\n---\nDependency.\n");
+    declare(&r[0], "[ { { Vision direct Single.0 } «vision/direct/0.md» } { { Vision dependency Single.0 } «vision/dependency/0.md» } ]\n");
+    let registry = read(&r);
+    let listed = registry.listed_modules().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].module_identity.identity_text().unwrap(), "vision:dependency:0");
+    let workspace = temp.path().join("private-seat");
+    let root = ["vision:direct:0".module_identity().unwrap()];
+    WorkspaceProjector::new(&workspace).project_selected(&registry, &root).unwrap();
+    let inventory = fs::read_to_string(workspace.join("modules")).unwrap();
+    assert!(inventory.contains("vision:direct:0"));
+    assert!(inventory.contains("vision:dependency:0"));
+}

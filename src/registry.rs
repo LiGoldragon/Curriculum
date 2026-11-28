@@ -148,12 +148,19 @@ impl std::fmt::Display for DeclarationReport {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Visibility {
+    Listed,
+    Named,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SkillEntry {
     pub path: PathBuf,
     pub name: String,
     pub body: String,
     pub dependencies: Vec<String>,
+    pub visibility: Visibility,
 }
 pub type ResolvedSkill = SkillEntry;
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -512,6 +519,7 @@ impl SkillRegistry {
     pub fn listed_modules(&self) -> Result<Vec<Module>, RegistryError> {
         self.entries
             .values()
+            .filter(|skill| skill.visibility == Visibility::Listed)
             .map(|skill| {
                 if canonical(&skill.path)? != skill.path
                     || fs::read(&skill.path).map_err(|e| invalid(&skill.path, e))?
@@ -542,6 +550,7 @@ impl SkillRegistry {
     ) -> Result<Vec<signal_curriculum_nexus::ModuleDescription>, RegistryError> {
         self.entries
             .values()
+            .filter(|skill| skill.visibility == Visibility::Listed)
             .map(|skill| {
                 if canonical(&skill.path)? != skill.path
                     || fs::read(&skill.path).map_err(|e| invalid(&skill.path, e))?
@@ -1233,6 +1242,7 @@ fn admit(
     let text = fs::read_to_string(&path).map_err(|e| invalid(&path, e))?;
     framed_source(&text).map_err(|e| invalid(&path, e))?;
     let dependencies = dependencies(&path, &text)?;
+    let module_visibility = visibility(&text).map_err(|e| invalid(&path, e))?;
     entries.insert(
         name.clone(),
         SkillEntry {
@@ -1240,9 +1250,27 @@ fn admit(
             name,
             body: text,
             dependencies,
+            visibility: module_visibility,
         },
     );
     Ok(())
+}
+
+fn visibility(body: &str) -> Result<Visibility, String> {
+    let Some((header, _)) = body
+        .strip_prefix("---\n")
+        .and_then(|b| b.split_once("\n---\n"))
+    else {
+        return Ok(Visibility::Listed);
+    };
+    let Some(value) = header.lines().find_map(|line| line.strip_prefix("visibility:")) else {
+        return Ok(Visibility::Listed);
+    };
+    match value.trim() {
+        "listed" => Ok(Visibility::Listed),
+        "named" => Ok(Visibility::Named),
+        other => Err(format!("visibility must be listed or named, got {other}")),
+    }
 }
 
 fn dependencies(path: &Path, body: &str) -> Result<Vec<String>, RegistryError> {

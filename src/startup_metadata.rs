@@ -43,6 +43,7 @@ pub(crate) fn instructions(source: &str) -> Result<&str, String> {
         match key {
             "description" | "dependencies" => (),
             "placement" if matches!(value.trim(), "system" | "user" | "on-demand") => (),
+            "visibility" if matches!(value.trim(), "listed" | "named") => (),
             "user-only" | "disable-model-invocation"
                 if matches!(value.trim(), "true" | "false") => {}
             "user-invocable" if value.trim() == "true" => (),

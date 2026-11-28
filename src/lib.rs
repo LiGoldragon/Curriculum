@@ -6,7 +6,7 @@ pub mod registry;
 pub mod roles;
 pub mod service;
 
-pub use registry::{ExpandsSkills, RegistryError, ResolvedSkill, SkillEntry, SkillRegistry};
+pub use registry::{ExpandsSkills, RegistryError, ResolvedSkill, SkillEntry, SkillRegistry, Visibility};
 
 mod description_block;
 pub mod startup;
