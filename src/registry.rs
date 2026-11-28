@@ -737,7 +737,7 @@ pub mod workspace {
     };
     use signal_curriculum_nexus::{RepositoryName, SourceRevision, Target};
     use std::{
-        collections::BTreeMap,
+        collections::{BTreeMap, BTreeSet},
         fs,
         io::Write,
         path::{Component, Path, PathBuf},
@@ -913,7 +913,13 @@ pub mod workspace {
                 .map(|root| root.identity_text())
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|error| invalid(&self.root, error))?;
-            self.project_skills(registry, registry.expand_skills(&roots)?)
+            let direct = roots.iter().cloned().collect::<BTreeSet<_>>();
+            let skills = registry
+                .expand_skills(&roots)?
+                .into_iter()
+                .filter(|skill| skill.visibility == super::Visibility::Listed || direct.contains(&skill.name))
+                .collect();
+            self.project_skills(registry, skills)
         }
 
         fn project_skills(

@@ -619,3 +619,31 @@ fn named_modules_are_hidden_from_global_listing_but_project_with_direct_root_and
     assert!(inventory.contains("vision:direct:0"));
     assert!(inventory.contains("vision:dependency:0"));
 }
+
+#[test]
+fn named_dependencies_are_validation_only_and_direct_named_roots_are_per_seat() {
+    use curriculum::registry::workspace::WorkspaceProjector;
+    let temp = tempfile::tempdir().unwrap();
+    let r = roots(temp.path());
+    file(&r[0], "vision/listed/0.md", "---\ndependencies: [ vision:hidden:0 ]\n---\nListed.\n");
+    file(&r[0], "vision/hidden/0.md", "---\nvisibility: named\n---\nHidden.\n");
+    file(&r[0], "vision/publisher/0.md", "---\nvisibility: named\n---\nPublisher.\n");
+    declare(&r[0], "[ { { Vision listed Single.0 } «vision/listed/0.md» } { { Vision hidden Single.0 } «vision/hidden/0.md» } { { Vision publisher Single.0 } «vision/publisher/0.md» } ]\n");
+    let registry = read(&r);
+    let listed = registry.listed_modules().unwrap();
+    assert_eq!(listed.len(), 1);
+    let listed_workspace = temp.path().join("listed-seat");
+    WorkspaceProjector::new(&listed_workspace)
+        .project_selected(&registry, &["vision:listed:0".module_identity().unwrap()])
+        .unwrap();
+    let inventory = fs::read_to_string(listed_workspace.join("modules")).unwrap();
+    assert!(inventory.contains("vision:listed:0"));
+    assert!(!inventory.contains("vision:hidden:0"));
+    let publisher_workspace = temp.path().join("publisher-seat");
+    WorkspaceProjector::new(&publisher_workspace)
+        .project_selected(&registry, &["vision:publisher:0".module_identity().unwrap()])
+        .unwrap();
+    let inventory = fs::read_to_string(publisher_workspace.join("modules")).unwrap();
+    assert!(inventory.contains("vision:publisher:0"));
+    assert!(!inventory.contains("vision:hidden:0"));
+}
