@@ -247,6 +247,7 @@ fn registry_workspace_projection_updates_plain_target_directories() {
 
 #[test]
 fn selected_workspace_projection_contains_only_explicit_roots_and_dependencies() {
+    use curriculum::registry::workspace::SkillSelection;
     use curriculum::registry::{ModuleIdentityConversion, workspace::WorkspaceProjector};
 
     let temp = tempfile::tempdir().unwrap();
@@ -267,7 +268,7 @@ fn selected_workspace_projection_contains_only_explicit_roots_and_dependencies()
     let workspace = temp.path().join("selected-workspace");
     let roots = ["compensation:root:0".module_identity().unwrap()];
     let published = WorkspaceProjector::new(&workspace)
-        .project_selected(&registry, &roots)
+        .project_selected(&registry, &SkillSelection::new(roots.to_vec(), roots.to_vec()))
         .unwrap();
     let inventory = fs::read_to_string(workspace.join("modules")).unwrap();
     let ids = inventory

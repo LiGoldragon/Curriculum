@@ -519,7 +519,13 @@ impl SkillRegistry {
     pub fn listed_modules(&self) -> Result<Vec<Module>, RegistryError> {
         self.entries
             .values()
-            .filter(|skill| skill.visibility == Visibility::Listed)
+            .filter(|skill| {
+                skill.visibility == Visibility::Listed
+                    && !matches!(
+                        skill.name.as_str().module_identity().map(|id| id.module_kind),
+                        Ok(ModuleKind::Role)
+                    )
+            })
             .map(|skill| {
                 if canonical(&skill.path)? != skill.path
                     || fs::read(&skill.path).map_err(|e| invalid(&skill.path, e))?
@@ -550,7 +556,13 @@ impl SkillRegistry {
     ) -> Result<Vec<signal_curriculum_nexus::ModuleDescription>, RegistryError> {
         self.entries
             .values()
-            .filter(|skill| skill.visibility == Visibility::Listed)
+            .filter(|skill| {
+                skill.visibility == Visibility::Listed
+                    && !matches!(
+                        skill.name.as_str().module_identity().map(|id| id.module_kind),
+                        Ok(ModuleKind::Role)
+                    )
+            })
             .map(|skill| {
                 if canonical(&skill.path)? != skill.path
                     || fs::read(&skill.path).map_err(|e| invalid(&skill.path, e))?
@@ -728,14 +740,14 @@ impl ExpandsSkills for SkillRegistry {
 /// second skill repository or follows generated symlinks.
 pub mod workspace {
     use super::{
-        ExpandsSkills, IdentityText, ModuleIdentity, RegistryError, ResolvedSkill, SkillRegistry,
+        ExpandsSkills, IdentityText, ModuleIdentity, ModuleIdentityConversion, RegistryError, ResolvedSkill, SkillRegistry,
         invalid, sha256,
     };
     use crate::generated::{
         DeploymentDestination, ProjectionCandidate, PublishedContentDigest,
         PublishedInventoryDigest, RendererVersion, RepositoryRevision, SkillDirectory,
     };
-    use signal_curriculum_nexus::{RepositoryName, SourceRevision, Target};
+    use signal_curriculum_nexus::{ModuleKind, RepositoryName, SourceRevision, Target};
     use std::{
         collections::{BTreeMap, BTreeSet},
         fs,
@@ -880,6 +892,19 @@ pub mod workspace {
         }
     }
 
+    /// Separate authored startup and skill selections. Startup roots are never
+    /// implicitly treated as skill roots; the runtime binder supplies both.
+    pub struct SkillSelection {
+        pub startup: Vec<ModuleIdentity>,
+        pub skills: Vec<ModuleIdentity>,
+    }
+
+    impl SkillSelection {
+        pub fn new(startup: Vec<ModuleIdentity>, skills: Vec<ModuleIdentity>) -> Self {
+            Self { startup, skills }
+        }
+    }
+
     pub struct WorkspaceProjector {
         root: PathBuf,
     }
@@ -906,9 +931,10 @@ pub mod workspace {
         pub fn project_selected(
             &self,
             registry: &SkillRegistry,
-            roots: &[ModuleIdentity],
+            selection: &SkillSelection,
         ) -> Result<ProjectionCandidate, RegistryError> {
-            let roots = roots
+            let roots = selection
+                .skills
                 .iter()
                 .map(|root| root.identity_text())
                 .collect::<Result<Vec<_>, _>>()
@@ -917,7 +943,14 @@ pub mod workspace {
             let skills = registry
                 .expand_skills(&roots)?
                 .into_iter()
-                .filter(|skill| skill.visibility == super::Visibility::Listed || direct.contains(&skill.name))
+                .filter(|skill| {
+                    !matches!(
+                        skill.name.as_str().module_identity().map(|id| id.module_kind),
+                        Ok(ModuleKind::Role)
+                    )
+                        && (skill.visibility == super::Visibility::Listed
+                            || direct.contains(&skill.name))
+                })
                 .collect();
             self.project_skills(registry, skills)
         }

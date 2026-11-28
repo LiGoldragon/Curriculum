@@ -602,7 +602,7 @@ fn dependencies_naming_the_actual_singleton_or_span_are_cycles() {
 
 #[test]
 fn named_modules_are_hidden_from_global_listing_but_project_with_direct_root_and_dependency() {
-    use curriculum::registry::workspace::WorkspaceProjector;
+    use curriculum::registry::workspace::{SkillSelection, WorkspaceProjector};
     let temp = tempfile::tempdir().unwrap();
     let r = roots(temp.path());
     file(&r[0], "vision/direct/0.md", "---\nvisibility: named\ndependencies: [ vision:dependency:0 ]\n---\nDirect.\n");
@@ -614,7 +614,7 @@ fn named_modules_are_hidden_from_global_listing_but_project_with_direct_root_and
     assert_eq!(listed[0].module_identity.identity_text().unwrap(), "vision:dependency:0");
     let workspace = temp.path().join("private-seat");
     let root = ["vision:direct:0".module_identity().unwrap()];
-    WorkspaceProjector::new(&workspace).project_selected(&registry, &root).unwrap();
+    WorkspaceProjector::new(&workspace).project_selected(&registry, &SkillSelection::new(Vec::new(), root.to_vec())).unwrap();
     let inventory = fs::read_to_string(workspace.join("modules")).unwrap();
     assert!(inventory.contains("vision:direct:0"));
     assert!(inventory.contains("vision:dependency:0"));
@@ -622,28 +622,45 @@ fn named_modules_are_hidden_from_global_listing_but_project_with_direct_root_and
 
 #[test]
 fn named_dependencies_are_validation_only_and_direct_named_roots_are_per_seat() {
-    use curriculum::registry::workspace::WorkspaceProjector;
+    use curriculum::registry::workspace::{SkillSelection, WorkspaceProjector};
     let temp = tempfile::tempdir().unwrap();
     let r = roots(temp.path());
     file(&r[0], "vision/listed/0.md", "---\ndependencies: [ vision:hidden:0 ]\n---\nListed.\n");
     file(&r[0], "vision/hidden/0.md", "---\nvisibility: named\n---\nHidden.\n");
     file(&r[0], "vision/publisher/0.md", "---\nvisibility: named\n---\nPublisher.\n");
-    declare(&r[0], "[ { { Vision listed Single.0 } «vision/listed/0.md» } { { Vision hidden Single.0 } «vision/hidden/0.md» } { { Vision publisher Single.0 } «vision/publisher/0.md» } ]\n");
+    file(&r[0], "role/tool/0.md", "Role.\n");
+    declare(&r[0], "[ { { Vision listed Single.0 } «vision/listed/0.md» } { { Vision hidden Single.0 } «vision/hidden/0.md» } { { Vision publisher Single.0 } «vision/publisher/0.md» } { { Role tool Single.0 } «role/tool/0.md» } ]\n");
     let registry = read(&r);
     let listed = registry.listed_modules().unwrap();
     assert_eq!(listed.len(), 1);
     let listed_workspace = temp.path().join("listed-seat");
     WorkspaceProjector::new(&listed_workspace)
-        .project_selected(&registry, &["vision:listed:0".module_identity().unwrap()])
+        .project_selected(&registry, &SkillSelection::new(Vec::new(), vec!["vision:listed:0".module_identity().unwrap()]))
         .unwrap();
     let inventory = fs::read_to_string(listed_workspace.join("modules")).unwrap();
     assert!(inventory.contains("vision:listed:0"));
     assert!(!inventory.contains("vision:hidden:0"));
     let publisher_workspace = temp.path().join("publisher-seat");
     WorkspaceProjector::new(&publisher_workspace)
-        .project_selected(&registry, &["vision:publisher:0".module_identity().unwrap()])
+        .project_selected(&registry, &SkillSelection::new(Vec::new(), vec!["vision:publisher:0".module_identity().unwrap()]))
         .unwrap();
     let inventory = fs::read_to_string(publisher_workspace.join("modules")).unwrap();
     assert!(inventory.contains("vision:publisher:0"));
     assert!(!inventory.contains("vision:hidden:0"));
+    let role_workspace = temp.path().join("role-seat");
+    WorkspaceProjector::new(&role_workspace)
+        .project_selected(&registry, &SkillSelection::new(
+            vec!["vision:hidden:0".module_identity().unwrap()],
+            vec!["role:tool:0".module_identity().unwrap()],
+        ))
+        .unwrap();
+    assert!(fs::read_to_string(role_workspace.join("modules")).unwrap().is_empty());
+    let startup_only_workspace = temp.path().join("startup-only-seat");
+    WorkspaceProjector::new(&startup_only_workspace)
+        .project_selected(&registry, &SkillSelection::new(
+            vec!["vision:hidden:0".module_identity().unwrap(), "vision:publisher:0".module_identity().unwrap()],
+            Vec::new(),
+        ))
+        .unwrap();
+    assert!(fs::read_to_string(startup_only_workspace.join("modules")).unwrap().is_empty());
 }

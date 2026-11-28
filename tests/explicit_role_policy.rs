@@ -323,12 +323,10 @@ fn inventory_is_independent_while_role_refuses_duplicate_execution_metadata() {
     .unwrap();
     let registry =
         support::registry(&roots, &["a".repeat(40), "b".repeat(40), "c".repeat(40)]).unwrap();
-    assert_eq!(registry.listed_modules().unwrap().len(), 4);
-    let verbose = registry.listed_modules_verbose().unwrap_err().to_string();
-    assert!(
-        verbose.contains("role:illustrator-description:0")
-            && verbose.contains("role/illustrator-description/0.md")
-    );
+    assert_eq!(registry.listed_modules().unwrap().len(), 1);
+    let verbose = registry.listed_modules_verbose().unwrap();
+    assert_eq!(verbose.len(), 1);
+    assert!(verbose.iter().all(|entry| !entry.module.module_identity.identity_text().unwrap().starts_with("role:")));
     let error = roles::compose(&registry, &data, &selection).unwrap_err();
     assert!(error.contains("duplicate frontmatter key"), "{error}");
 }

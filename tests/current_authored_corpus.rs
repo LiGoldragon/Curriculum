@@ -20,14 +20,20 @@ fn verbose_lists_every_current_authored_module_with_exact_source_and_description
     let ordinary = registry.listed_modules().unwrap();
     let verbose = registry.listed_modules_verbose().unwrap();
     let oracle = include_str!("fixtures/current-main-25858e/module-oracle.tsv");
-    assert_eq!(ordinary.len(), 130);
-    assert_eq!(verbose.len(), 130);
-    assert_eq!(oracle.lines().count(), 130);
+    let expected = oracle
+        .lines()
+        .filter(|line| !line.split_once('\t').is_some_and(|(_, identity)| identity.starts_with("role:")))
+        .count();
+    assert_eq!(ordinary.len(), expected);
+    assert_eq!(verbose.len(), expected);
     for line in oracle.lines() {
         let fields: Vec<_> = line.splitn(5, '\t').collect();
         let [repository, identity, relative, hash, description] = fields.as_slice() else {
             panic!("invalid oracle row")
         };
+        if identity.starts_with("role:") {
+            continue;
+        }
         let path = base.join(repository).join(relative);
         assert_eq!(
             format!("{:x}", Sha256::digest(fs::read(&path).unwrap())),
