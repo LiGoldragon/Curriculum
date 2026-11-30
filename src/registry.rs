@@ -156,6 +156,7 @@ pub struct SkillEntry {
     pub name: String,
     pub body: String,
     pub dependencies: Vec<String>,
+    projectable: bool,
 }
 pub type ResolvedSkill = SkillEntry;
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -721,9 +722,7 @@ impl ExpandsSkills for SkillRegistry {
 /// All source text comes from the resolved registry; this code never scans a
 /// second skill repository or follows generated symlinks.
 pub mod workspace {
-    use super::{
-        ExpandsSkills, IdentityText, RegistryError, ResolvedSkill, SkillRegistry, invalid, sha256,
-    };
+    use super::{IdentityText, RegistryError, ResolvedSkill, SkillRegistry, invalid, sha256};
     use crate::generated::{
         DeploymentDestination, ProjectionCandidate, PublishedContentDigest,
         PublishedInventoryDigest, RendererVersion, RepositoryRevision, SkillDirectory,
@@ -738,13 +737,12 @@ pub mod workspace {
     };
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    pub const RENDERER_VERSION: &str = "curriculum-workspace-projector-v1";
+    pub const RENDERER_VERSION: &str = "curriculum-workspace-projector-v2";
 
     /// Every directory a projection writes each module into.
-    const SKILL_DIRECTORIES: [SkillDirectory; 5] = [
+    const SKILL_DIRECTORIES: [SkillDirectory; 4] = [
         SkillDirectory::Claude,
         SkillDirectory::Agents,
-        SkillDirectory::Codex,
         SkillDirectory::Pi,
         SkillDirectory::OpenCode,
     ];
@@ -891,8 +889,16 @@ pub mod workspace {
             registry: &SkillRegistry,
         ) -> Result<ProjectionCandidate, RegistryError> {
             fs::create_dir_all(&self.root).map_err(|e| invalid(&self.root, e))?;
-            let ids = registry.skill_names()?;
-            let skills = registry.actual_skills();
+            let skills = registry
+                .entries
+                .values()
+                .filter(|skill| skill.projectable)
+                .cloned()
+                .collect::<Vec<_>>();
+            let ids = skills
+                .iter()
+                .map(|skill| skill.name.clone())
+                .collect::<Vec<_>>();
             let modules = skills
                 .iter()
                 .cloned()
@@ -901,6 +907,24 @@ pub mod workspace {
             let mut outputs = BTreeMap::<PathBuf, String>::new();
             for directory in &SKILL_DIRECTORIES {
                 self.remove_stale(directory, &ids)?;
+            }
+            // Retire the duplicate Codex surface only where our prior
+            // inventory proves ownership. Leave unrelated entries in place.
+            self.remove_stale(&SkillDirectory::Codex, &[])?;
+            if self.safe(Path::new("modules"))?.is_file() {
+                let root = self.safe(Path::new(SkillDirectory::Codex.path()))?;
+                match fs::remove_dir(&root) {
+                    Ok(()) => (),
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty
+                        ) =>
+                    {
+                        ()
+                    }
+                    Err(error) => return Err(invalid(&root, error)),
+                }
             }
             for skill in &skills {
                 for directory in &SKILL_DIRECTORIES {
@@ -1011,7 +1035,32 @@ pub mod workspace {
                     && !metadata.file_type().is_symlink()
                     && metadata.is_dir()
                 {
-                    fs::remove_dir_all(&path).map_err(|e| invalid(&path, e))?;
+                    for generated in ["SKILL.md", "agents/openai.yaml"] {
+                        // A receipt for the module is not title to arbitrary
+                        // files sharing its directory.
+                        let file =
+                            self.safe(&Path::new(directory.path()).join(&name).join(generated))?;
+                        match fs::remove_file(&file) {
+                            Ok(()) => (),
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                            Err(error) => return Err(invalid(&file, error)),
+                        }
+                    }
+                    for empty in [path.join("agents"), path] {
+                        match fs::remove_dir(&empty) {
+                            Ok(()) => (),
+                            Err(error)
+                                if matches!(
+                                    error.kind(),
+                                    std::io::ErrorKind::NotFound
+                                        | std::io::ErrorKind::DirectoryNotEmpty
+                                ) =>
+                            {
+                                ()
+                            }
+                            Err(error) => return Err(invalid(&empty, error)),
+                        }
+                    }
                 }
             }
             Ok(())
@@ -1207,7 +1256,14 @@ fn admit(
         ));
     }
     let text = fs::read_to_string(&path).map_err(|e| invalid(&path, e))?;
-    framed_source(&text).map_err(|e| invalid(&path, e))?;
+    let (header, _) = framed_source(&text).map_err(|e| invalid(&path, e))?;
+    let visibility =
+        crate::startup_metadata::Visibility::from_header(header).map_err(|e| invalid(&path, e))?;
+    let projectable = visibility == crate::startup_metadata::Visibility::Skill
+        && matches!(
+            declaration.module_identity.module_kind,
+            ModuleKind::Vision | ModuleKind::Knowledge | ModuleKind::Role | ModuleKind::State
+        );
     let dependencies = dependencies(&path, &text)?;
     entries.insert(
         name.clone(),
@@ -1216,6 +1272,7 @@ fn admit(
             name,
             body: text,
             dependencies,
+            projectable,
         },
     );
     Ok(())
