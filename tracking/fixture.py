@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -98,20 +97,20 @@ def change(work, filename, value):
 def deadline_tool(path, real, root, name):
     # Test-only child process with a grandchild that would otherwise outlive
     # its parent and leave a late-write witness after the timeout.
-    q = shlex.quote
-    sleeper = shutil.which("sleep")
-    expect(sleeper is not None, "sleep executable needed")
     active, pid, late = (root / (name + suffix) for suffix in (".delay", ".pid", ".late"))
     operation = {"fetch": "fetch", "validator": "ModulesVerbose"}[name]
-    path.write_text(f"""#!/bin/sh
-for arg in "$@"; do
-    if test "$arg" = {q(operation)} && test -f {q(str(active))}; then
-        ( {q(sleeper)} 30; printf late > {q(str(late))} ) &
-        printf '%s %s %s\n' "$arg" "$$" "$!" > {q(str(pid))}
-        wait
-    fi
-done
-exec {q(str(real))} "$@"
+    path.write_text(f"""#!{sys.executable}
+import os, sys, time
+from pathlib import Path
+if {operation!r} in sys.argv[1:] and Path({str(active)!r}).is_file():
+    child = os.fork()
+    if child == 0:
+        time.sleep(30)
+        Path({str(late)!r}).write_text("late")
+        os._exit(0)
+    Path({str(pid)!r}).write_text({operation!r} + " " + str(os.getpid()) + " " + str(child) + "\\n")
+    os.waitpid(child, 0)
+os.execv({str(real)!r}, [{str(real)!r}, *sys.argv[1:]])
 """)
     path.chmod(0o500)
     return active, pid, late
