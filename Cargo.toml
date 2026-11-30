@@ -32,12 +32,17 @@ name = "curriculum-publication"
 path = "src/publication_main.rs"
 required-features = ["datom"]
 
+[[bin]]
+name = "curriculum-context-export"
+path = "src/context_export_main.rs"
+required-features = ["datom"]
+
 [dependencies]
 sha2 = "=0.10.9"
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526", features = ["rkyv"], optional = true }
 nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "69946db066bb70bdbc1fd7dbf5e6c88dcf05c363" }
 # The wire contract: Input, Output and the Answering capabilities.
-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "31b3ac5796eadee2d7fdcd267ee3cea926f1f46c" }
+signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "0712f352d8e31ea0f8b009fff07a7f62e2d88db9" }
 protos = { git = "https://github.com/LiGoldragon/protos", rev = "c93b598", optional = true }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 thiserror = "2"
@@ -58,6 +63,11 @@ tempfile = "3"
 [[test]]
 name = "nexus_roundtrip"
 path = "tests/nexus_roundtrip.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "context_export"
+path = "tests/context_export.rs"
 required-features = ["datom"]
 
 [lints.rust]

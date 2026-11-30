@@ -31,9 +31,9 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     let stdout_path = base.join("nexus.stdout");
     let stderr_path = base.join("nexus.stderr");
     let roots = [
-        base.join("psyche-belief"),
-        base.join("mind-belief"),
-        base.join("field-belief"),
+        base.join("psyche-pattern"),
+        base.join("mind-pattern"),
+        base.join("field-pattern"),
     ];
     for (index, root) in roots.iter().enumerate() {
         fs::create_dir(root).unwrap();
@@ -68,10 +68,19 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
         "---\ndescription: instruction\ndependencies: []\nplacement: user\n---\nEXACT_USER_BODY\n{\"message\":{\"usage\":{\"input_tokens\":2}}}\n",
     )
     .unwrap();
+    let state_modules = [
+        ("astra-staffing", "EXACT_ASTRA_STAFFING_STATE"),
+        ("hosts", "EXACT_HOSTS_STATE"),
+        ("openai-abundance", "EXACT_OPENAI_ABUNDANCE_STATE"),
+        ("timeline", "EXACT_TIMELINE_STATE"),
+    ];
+    for (subject, body) in state_modules {
+        write_source(roots[2].join(format!("state/{subject}/0.md")), body).unwrap();
+    }
     let roles = base.join("roles.datom");
     write_source(
         &roles,
-        "Roles.{ [ { book ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { Compensation illustration Single.0 } { Notion role-witness Single.0 } ] Explicit.[ Read Bash Agent Artifact ArtifactComments ] Any } ] }",
+        "Roles.{ [ { book ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { Compensation illustration Single.0 } { Notion role-witness Single.0 } ] Explicit.[ Read Bash Agent Artifact ArtifactComments ] Any } { statebook ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] Explicit.[ Read ] Any } ] }",
     )
     .unwrap();
     for root in &roots {
@@ -126,7 +135,49 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     assert!(text.starts_with("StartupComposed."));
     assert!(text.contains("EXACT_USER_BODY"));
     assert!(text.contains(r#"{"message":{"usage":{"input_tokens":2}}}"#));
-    assert!(text.contains("field-belief"));
+    assert!(text.contains("field-pattern"));
+    for (_, body) in state_modules {
+        assert!(!text.contains(body), "State entered startup composition");
+    }
+    let state_user = invoke(
+        &runtime,
+        "ComposeStartup.{ { Field Publisher Quaternary } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { State hosts Single.0 } ] [] }",
+    );
+    assert!(state_user.status.success());
+    let state_user_text = String::from_utf8(state_user.stdout).unwrap();
+    assert!(state_user_text.contains("EXACT_HOSTS_STATE"));
+    assert!(state_user_text.contains("field-pattern"));
+    assert!(state_user_text.contains("state/hosts/0.md"));
+    let state_system = invoke(
+        &runtime,
+        "ComposeStartup.{ { Field Publisher Quaternary } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] [] [] }",
+    );
+    assert!(!state_system.status.success());
+    assert!(
+        String::from_utf8_lossy(&state_system.stderr)
+            .contains("module has the wrong startup placement: state:hosts:0")
+    );
+    let modules = invoke(&runtime, "ModulesVerbose");
+    assert!(modules.status.success());
+    let module_text = String::from_utf8_lossy(&modules.stdout);
+    assert!(module_text.starts_with("ModulesVerbose."));
+    assert_eq!(module_text.matches("State").count(), state_modules.len());
+    for (subject, _) in state_modules {
+        assert!(module_text.contains(subject));
+    }
+    for (subject, body) in state_modules {
+        let state = invoke(
+            &runtime,
+            &format!("ResolveSources.[ {{ State {subject} Single.0 }} ]"),
+        );
+        assert!(state.status.success());
+        assert!(String::from_utf8_lossy(&state.stdout).contains(body));
+    }
+    assert!(
+        !invoke(&runtime, "ResolveSources.[ { State absent Single.0 } ]")
+            .status
+            .success()
+    );
     let sources = invoke(
         &runtime,
         "ResolveSources.[ { Compensation illustration Single.0 } ]",
@@ -139,7 +190,14 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     assert!(String::from_utf8_lossy(&psyche_sources.stdout).contains(&current_psyche_revision));
     let role = invoke(&runtime, "ComposeRole.{ book ClaudeAgent }");
     assert!(role.status.success());
-    assert!(String::from_utf8_lossy(&role.stdout).contains("EXACT_USER_BODY"));
+    let role_text = String::from_utf8_lossy(&role.stdout);
+    assert!(role_text.contains("EXACT_USER_BODY"));
+    for (_, body) in state_modules {
+        assert!(!role_text.contains(body), "State entered role composition");
+    }
+    let state_role = invoke(&runtime, "ComposeRole.{ statebook ClaudeAgent }");
+    assert!(state_role.status.success());
+    assert!(String::from_utf8_lossy(&state_role.stdout).contains("EXACT_HOSTS_STATE"));
     assert!(
         String::from_utf8_lossy(&role.stdout)
             .contains(r#"{"message":{"usage":{"input_tokens":2}}}"#)
