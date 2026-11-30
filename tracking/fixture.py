@@ -102,12 +102,15 @@ def deadline_tool(path, real, root, name):
     sleeper = shutil.which("sleep")
     expect(sleeper is not None, "sleep executable needed")
     active, pid, late = (root / (name + suffix) for suffix in (".delay", ".pid", ".late"))
+    operation = {"fetch": "fetch", "validator": "ModulesVerbose"}[name]
     path.write_text(f"""#!/bin/sh
-if test -f {q(str(active))}; then
-    ( {q(sleeper)} 30; printf late > {q(str(late))} ) &
-    printf '%s %s\n' "$$" "$!" > {q(str(pid))}
-    wait
-fi
+for arg in "$@"; do
+    if test "$arg" = {q(operation)} && test -f {q(str(active))}; then
+        ( {q(sleeper)} 30; printf late > {q(str(late))} ) &
+        printf '%s %s %s\n' "$arg" "$$" "$!" > {q(str(pid))}
+        wait
+    fi
+done
 exec {q(str(real))} "$@"
 """)
     path.chmod(0o500)
@@ -228,14 +231,24 @@ def test(root):
                 expect(3.0 < elapsed < 7, f"{name} total deadline was not enforced: {elapsed}")
                 expect(os.readlink(state / "current") == third_pointer and not late.exists(),
                        f"{name} wrote after failure")
-                for pid in pid_path.read_text().split():
+                op, pgid, grandchild = pid_path.read_text().split()
+                expect(op == {"fetch": "fetch", "validator": "ModulesVerbose"}[name],
+                       f"timeout did not exercise {name} proper")
+                for pid in (pgid, grandchild):
                     procstat = Path(f"/proc/{pid}/stat")
                     try:
                         running = procstat.read_text().rsplit(")", 1)[1].split()[0] != "Z"
                     except FileNotFoundError:
                         running = False
                     expect(not running, f"surviving {name} child {pid}")
-                print(f"{name} total deadline {elapsed:.3f}s; both children gone; no publication")
+                for procstat in Path("/proc").glob("[0-9]*/stat"):
+                    try:
+                        fields = procstat.read_text().rsplit(")", 1)[1].split()
+                        expect(fields[2] != pgid or fields[0] == "Z",
+                               f"running descendant in {name} process group {pgid}: {procstat}")
+                    except (FileNotFoundError, ProcessLookupError, PermissionError):
+                        continue
+                print(f"{op} total deadline {elapsed:.3f}s; child process group cleared; no publication")
             wait_due(state, cadence)
             observe(query(), ("P-AFTER-DEADLINE", "M-NEXT", "F-NEXT"), (next_p, m, f))
 
