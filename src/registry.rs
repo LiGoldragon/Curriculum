@@ -919,10 +919,7 @@ pub mod workspace {
                         if matches!(
                             error.kind(),
                             std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty
-                        ) =>
-                    {
-                        ()
-                    }
+                        ) => {}
                     Err(error) => return Err(invalid(&root, error)),
                 }
             }
@@ -1054,10 +1051,7 @@ pub mod workspace {
                                     error.kind(),
                                     std::io::ErrorKind::NotFound
                                         | std::io::ErrorKind::DirectoryNotEmpty
-                                ) =>
-                            {
-                                ()
-                            }
+                                ) => {}
                             Err(error) => return Err(invalid(&empty, error)),
                         }
                     }
