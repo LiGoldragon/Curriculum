@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -53,6 +52,8 @@ def module(kind, name):
 def initialize(root):
     bootstrap = root / "bootstrap"
     bootstrap.mkdir()
+    seeds = root / "seeds"
+    seeds.mkdir()
     config = {}
     works, origins, revisions = [], [], []
     for surface, branch, entries in zip(SURFACES, BRANCHES, (
@@ -75,13 +76,17 @@ def initialize(root):
         shutil.copytree(work, source, ignore=shutil.ignore_patterns(".git"))
         (source / ".git").mkdir()
         (source / ".git/HEAD").write_text(rev + "\n")
-        config[surface] = {"url": origin.as_uri(), "branch": branch, "bootstrap_revision": rev}
+        run(work, "update-ref", "refs/heads/observed", rev)
+        seed = seeds / f"{surface}.bundle"
+        run(work, "bundle", "create", "--version=2", seed, "refs/heads/observed")
+        config[surface] = {"url": origin.as_uri(), "branch": branch, "bootstrap_revision": rev,
+                           "bootstrap_bundle_sha256": hashlib.sha256(seed.read_bytes()).hexdigest()}
         works.append(work)
         origins.append(origin)
         revisions.append(rev)
     (bootstrap / "roles.datom").write_text("Roles.{ [] }\n")
     bootstrap.chmod(0o500)
-    return bootstrap, config, works, origins, revisions
+    return bootstrap, seeds, config, works, origins, revisions
 
 
 def wait_due(state, cadence):
@@ -98,27 +103,28 @@ def change(work, filename, value):
 def deadline_tool(path, real, root, name):
     # Test-only child process with a grandchild that would otherwise outlive
     # its parent and leave a late-write witness after the timeout.
-    q = shlex.quote
-    sleeper = shutil.which("sleep")
-    expect(sleeper is not None, "sleep executable needed")
     active, pid, late = (root / (name + suffix) for suffix in (".delay", ".pid", ".late"))
     operation = {"fetch": "fetch", "validator": "ModulesVerbose"}[name]
-    path.write_text(f"""#!/bin/sh
-for arg in "$@"; do
-    if test "$arg" = {q(operation)} && test -f {q(str(active))}; then
-        ( {q(sleeper)} 30; printf late > {q(str(late))} ) &
-        printf '%s %s %s\n' "$arg" "$$" "$!" > {q(str(pid))}
-        wait
-    fi
-done
-exec {q(str(real))} "$@"
+    path.write_text(f"""#!{sys.executable}
+import os, sys, time
+from pathlib import Path
+if {operation!r} in sys.argv[1:] and Path({str(active)!r}).is_file():
+    print("CREDENTIAL-CANARY CONTENT-CANARY", file=sys.stderr, flush=True)
+    child = os.fork()
+    if child == 0:
+        time.sleep(30)
+        Path({str(late)!r}).write_text("late")
+        os._exit(0)
+    Path({str(pid)!r}).write_text({operation!r} + " " + str(os.getpid()) + " " + str(child) + "\\n")
+    os.waitpid(child, 0)
+os.execv({str(real)!r}, [{str(real)!r}, *sys.argv[1:]])
 """)
     path.chmod(0o500)
     return active, pid, late
 
 
 def test(root):
-    bootstrap, repos, works, origins, initial = initialize(root)
+    bootstrap, seeds, repos, works, origins, initial = initialize(root)
     runtime, state, records = root / "run", root / "state", root / "records"
     (runtime / "curriculum").mkdir(parents=True)
     state.mkdir(mode=0o700)
@@ -130,7 +136,7 @@ def test(root):
     (policy_bin / "curriculum-nexus").symlink_to(producer)
     validator_client = deadline_tool(policy_bin / "curriculum", client, root, "validator")
     fetch_git = deadline_tool(policy_bin / "git", git, root, "fetch")
-    cfg = {"version": 1, "state": str(state), "runtime": str(runtime), "records": str(records),
+    cfg = {"version": 2, "seed_bundles": str(seeds), "state": str(state), "runtime": str(runtime), "records": str(records),
            "bootstrap": str(bootstrap), "producer": str(policy_bin / "curriculum-nexus"), "client": str(policy_bin / "curriculum"),
            "git": str(policy_bin / "git"), "noop": str(noop), "repositories": repos, "cadence_seconds": cadence,
            "command_timeout_seconds": 8, "refresh_deadline_seconds": 5, "startup_checks": [SELECTION], "closure_checks": [CLOSURE]}
@@ -184,12 +190,31 @@ def test(root):
             observe(query(), ("P-BOOT", "M-NEXT", "F-NEXT"), (initial[0], m, f))
             expect(p not in query(), "read unconfigured branch")
             push(0)
+            good_pointer = os.readlink(state / "current")
+            good_manifest = (state / "current/cohort.json").read_bytes()
+            seed = seeds / "psyche.bundle"
+            seed_bytes = seed.read_bytes()
+            for damage in ("missing", "digest-mismatch"):
+                if damage == "missing":
+                    seed.unlink()
+                else:
+                    seed.write_bytes(seed_bytes + b" CONTENT-CANARY")
+                wait_due(state, cadence)
+                observe(query(), ("P-BOOT", "M-NEXT", "F-NEXT"), (initial[0], m, f))
+                expect(os.readlink(state / "current") == good_pointer
+                       and (state / "current/cohort.json").read_bytes() == good_manifest
+                       and "repository=psyche phase=seed elapsed_ms=" in log.read_text()
+                       and f"result={damage}" in log.read_text(), f"seed {damage} was not isolated")
+            seed.write_bytes(seed_bytes)
             wait_due(state, cadence)
             with concurrent.futures.ThreadPoolExecutor(8) as pool:
                 answers = list(pool.map(lambda _: query(), range(8)))
             for answer in answers:
                 observe(answer, ("P-NEXT", "M-NEXT", "F-NEXT"), (p, m, f))
             second_pointer = os.readlink(state / "current")
+            seed.unlink()
+            expect((state / "current/bundles/psyche.bundle").is_file(),
+                   "accepted bundle not bound to new cohort")
             expect((state / first_pointer).is_dir() and first_pointer != second_pointer,
                    "previous cohort missing")
 
@@ -200,7 +225,7 @@ def test(root):
             wait_due(state, cadence)
             observe(query(), ("P-NEXT", "M-NEXT", "F-NEXT"), (p, m, f))
             expect(os.readlink(state / "current") == second_pointer and
-                   "new registry declaration reports" in log.read_text(), log.read_text())
+                   "result=new-declaration-reports" in log.read_text(), log.read_text())
             throttle = (state / "clock.json").read_bytes()
             observe(query(), ("P-NEXT", "M-NEXT", "F-NEXT"), (p, m, f))
             expect((state / "clock.json").read_bytes() == throttle, "retry after failure was not throttled")
@@ -213,7 +238,7 @@ def test(root):
             wait_due(state, cadence)
             observe(query(), ("P-NEXT", "M-NEXT", "F-NEXT"), (p, m, f))
             expect(os.readlink(state / "current") == second_pointer and
-                   "keeping verified last good: git exit" in log.read_text(), log.read_text())
+                   "repository=field phase=discover elapsed_ms=" in log.read_text(), log.read_text())
             hidden.rename(origins[2])
             wait_due(state, cadence)
             observe(query(), ("P-RECOVERED", "M-NEXT", "F-NEXT"), (repaired, m, f))
@@ -229,8 +254,9 @@ def test(root):
                 elapsed = time.monotonic() - then
                 active.unlink()
                 expect(3.0 < elapsed < 7, f"{name} total deadline was not enforced: {elapsed}")
-                expect(os.readlink(state / "current") == third_pointer and not late.exists(),
-                       f"{name} wrote after failure")
+                expect(os.readlink(state / "current") == third_pointer and not late.exists()
+                       and not list(state.glob(".stage-*")),
+                       f"{name} wrote after failure or left staging")
                 op, pgid, grandchild = pid_path.read_text().split()
                 expect(op == {"fetch": "fetch", "validator": "ModulesVerbose"}[name],
                        f"timeout did not exercise {name} proper")
@@ -252,6 +278,20 @@ def test(root):
             wait_due(state, cadence)
             observe(query(), ("P-AFTER-DEADLINE", "M-NEXT", "F-NEXT"), (next_p, m, f))
 
+            final_pointer = os.readlink(state / "current")
+            run(works[0], "push", "--force", "-q", origins[0].as_uri(),
+                initial[0] + ":refs/heads/" + BRANCHES[0])
+            wait_due(state, cadence)
+            observe(query(), ("P-AFTER-DEADLINE", "M-NEXT", "F-NEXT"), (next_p, m, f))
+            expect(os.readlink(state / "current") == final_pointer and
+                   "repository=psyche phase=ancestry result=not-descendant" in log.read_text(),
+                   "non-fast-forward moved trusted refs")
+            diagnostics = log.read_text()
+            expect("CREDENTIAL-CANARY" not in diagnostics and "CONTENT-CANARY" not in diagnostics
+                   and "file://" not in diagnostics and "vision:optional" not in diagnostics,
+                   "diagnostic leaked command stderr, URL or source content")
+            print("missing/corrupt seed refused with last good; multiple accepted updates used cohort bundles; "
+                  "non-fast-forward refused; diagnostics do not print injected secrets or source")
             later = (live.pid, Path(f"/proc/{live.pid}/stat").read_text().rsplit(")",1)[1].split()[19],
                      socket.stat().st_ino, (Path(f"/proc/{live.pid}/exe")).resolve(),
                      hashlib.sha256(policy.read_bytes()).hexdigest())

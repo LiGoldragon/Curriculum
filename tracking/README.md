@@ -16,16 +16,27 @@ change requires new approval/configuration and separate state, not a manual
 edit to a running state directory. Roles come from the trusted bootstrap and
 are not automatically changed by content refresh.
 
-Bootstrap is validated without network. On a due request, only explicitly
-declared branches are fetched into fresh scratch Git repositories, with no
-ambient Git configuration. New revisions must descend from the previous good
-ones. The same producer and companion CLI validate the entire staged registry
-and all declared startup requests on an independent scratch socket. New
-declaration reports or changed protected closures refuse admission. Neither
-bootstrap nor refresh writes a workspace or the caller's records.
+Bootstrap is validated without network. The version-2 declaration pins
+a SHA-256 for each immutable Git bundle containing the approved bootstrap
+history and the one matching refs/heads/observed ref. Build these inputs
+off the request path. Check full Git object integrity, and check that an
+archive of each bundled ref equals the corresponding sealed source tree.
+Never preseed a revision the cohort has not already accepted.
 
-One rename publishes a pointer to all three complete, read-only roots.
-The previous complete cohort is not removed. The pointer and content manifest
+On a due request, read only the explicitly declared refs, without ambient
+Git configuration. For a changed ref, import the checksum-pinned bundle
+into a fresh, disposable bare repository and negotiate from the last good
+revision. The fetched SHA must equal the observed ref and descend from
+last good. The same producer and CLI validate the staged registry and
+all protected startup requests on an independent scratch socket. New
+declaration reports or changed protected closures refuse admission. A
+missing/corrupt bundle cannot trigger an online cold fetch or invalidate
+readable last-good module text. Neither path writes a workspace or records.
+
+Only after acceptance, create replacement bundles bound to the accepted
+cohort manifest; a fetch never modifies a trusted ref or prior cache.
+One rename publishes all three complete read-only roots and their bundle
+bindings. The previous complete cohort is not removed. The pointer and content manifest
 are checked before each operation; unexpected state/config drift is a refusal,
 not an invitation to fetch or repair. Fetch/validation failure returns success
 to the caller only after verifying old state; its previous content is served.
@@ -41,3 +52,9 @@ Deploy this only under its own service, runtime directory and state directory.
 Its records should be read-only. The existing sealed service is the rollback
 target. Never operate this helper against a live workspace or a shared producer
 root, or call the helper as a standalone publication command.
+
+
+Timeouts and Git exit reports carry repository, phase, elapsed time and
+the effective budget, not argv, network credentials, tool stderr or source
+text. New deployments need a fresh state root because version 2 binds the
+bundle layout and the bootstrap's digests; use the old endpoint for rollback.
