@@ -1,23 +1,28 @@
-# Deployment
+# Curriculum 0.3.8
 
-The deployable consists of the `curriculum` CLI, the `curriculum-nexus`
-service, the `roles.datom` file, the consumer workspace, and the three authored
-skill repositories. Set `CURRICULUM_PSYCHES_REPOSITORY_DIR` to the Psyche
-repository root. Set `CURRICULUM_MIND_SKILLS_DIR` and
-`CURRICULUM_FIELD_SKILLS_DIR` to the Mind and Field `skills/` directories. Set
-`CURRICULUM_ROLES_FILE` to `roles.datom`, `CURRICULUM_WORKSPACE` to the
-consumer workspace, and `XDG_RUNTIME_DIR` to the runtime root containing
-`curriculum/curriculum.sock`.
+This revision does not change the Signal schema or the Matrix format. It keeps
+authored examples distinct from invocation policy in generated skills and does
+not retire the previous skills when rendering their replacement fails. The CLI
+now uses the Nexus's socket location even when `XDG_RUNTIME_DIR` is unset.
+The Nix graph and Cargo package identify the same version.
 
-Build the CLI with the `datom` feature. The Nexus binary uses typed archived
-signals and does not need Datom. Send `RebuildSkills` when the workspace needs
-its current skill and role projections. Use path-only `EditSkills` signals for
-source changes within the currently configured roots. `CheckSkills` rereads
-the authored roots and checks every generated skill tree and role packet
-without writing.
+## Running the published contract
 
-Changing a configured repository root is a service configuration change, not
-a path edit. Restart the Nexus after changing the root; `SkillMemory::open`
-loads the registry from the configured roots. Then send `RebuildSkills` to
-project that registry and role data. Do not send `EditSkills` paths from the
-previous root after switching roots.
+Build Curriculum with the `datom` feature: the daemon speaks binary Signal
+but reads the repository declarations as Datom. Use its pinned ordinary
+contract rather than substituting the head of the Signal repository.
+
+Set `CURRICULUM_CONTEXT_LAYOUT=2`. Point `CURRICULUM_PSYCHES_REPOSITORY_DIR`,
+`CURRICULUM_MIND_CONTEXT_DIR` and `CURRICULUM_FIELD_CONTEXT_DIR` at the
+three repository roots containing `modules.datom`, not at skill directories.
+Supply the refresh executable in `CURRICULUM_CONTEXT_REFRESH_PROGRAM`. It
+runs during admission and before the registry is read for each request.
+`CURRICULUM_ROLES_FILE` names the optional role declarations loaded at
+startup; `ComposeStartup` requires `CURRICULUM_RECORDS_DIR`.
+
+Provision the daemon's runtime directory before starting it. The CLI and
+daemon use `curriculum/curriculum.sock` beneath `XDG_RUNTIME_DIR`, or beneath
+`/run` if that variable is unset. Restart to pick up new process settings or
+role declarations. Do not send the retired `RebuildSkills`, `EditSkills` or
+`CheckSkills` requests. To project role packets, use the separate
+`curriculum-project` client described in README.md.

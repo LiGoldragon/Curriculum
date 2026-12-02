@@ -5,6 +5,7 @@ use std::{
 };
 
 use datom_codec::{Actualizing, Budget, Composing, Datomizable, Potential};
+use nexus::Nexus;
 use protos::{Protosizable, ReaderBudget, Textualizable};
 use thiserror::Error;
 
@@ -59,7 +60,7 @@ impl RunsClient for CurriculumClient {
             return Err(ClientError::Arguments);
         }
         let input = actualize_request(argument)?;
-        exchange(&socket_path(), &input)
+        exchange(&crate::service::CurriculumNexus::socket_path(), &input)
     }
 }
 
@@ -115,14 +116,6 @@ fn actualize_request(text: &str) -> Result<Input, ClientError> {
     Potential::<Input>::from(text)
         .actualize_with_limit(1_048_576)
         .map_err(DatomFaulting::datom_fault)
-}
-
-fn socket_path() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join("curriculum")
-        .join("curriculum.sock")
 }
 
 pub(crate) fn write_frame(stream: &mut UnixStream, frame: &[u8]) -> io::Result<()> {

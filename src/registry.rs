@@ -776,11 +776,19 @@ pub mod workspace {
 
     /// A module's whole source, frontmatter included, rendered for a target.
     trait RendersSkill {
-        fn render(&self, skill: &ResolvedSkill) -> Result<String, RegistryError>;
+        fn render(
+            &self,
+            skill: &ResolvedSkill,
+            user_only_line: Option<usize>,
+        ) -> Result<String, RegistryError>;
     }
 
     impl RendersSkill for Target {
-        fn render(&self, skill: &ResolvedSkill) -> Result<String, RegistryError> {
+        fn render(
+            &self,
+            skill: &ResolvedSkill,
+            user_only_line: Option<usize>,
+        ) -> Result<String, RegistryError> {
             let mut rendered = String::new();
             let mut branches = Vec::<(bool, bool)>::new();
             let mut raw = false;
@@ -845,7 +853,7 @@ pub mod workspace {
                     continue;
                 }
                 if branches.iter().all(|(selected, _)| *selected) {
-                    if *self == Target::Claude && directive == "user-only: true" {
+                    if *self == Target::Claude && user_only_line == Some(line_number) {
                         rendered.push_str("disable-model-invocation: true\n");
                     } else {
                         rendered.push_str(line);
@@ -887,7 +895,6 @@ pub mod workspace {
             &self,
             registry: &SkillRegistry,
         ) -> Result<ProjectionCandidate, RegistryError> {
-            fs::create_dir_all(&self.root).map_err(|e| invalid(&self.root, e))?;
             let ids = registry.skill_names()?;
             let skills = registry.actual_skills();
             let modules = skills
@@ -896,17 +903,15 @@ pub mod workspace {
                 .map(|skill| registry.describe(skill))
                 .collect::<Result<Vec<_>, _>>()?;
             let mut outputs = BTreeMap::<PathBuf, String>::new();
-            for directory in &SKILL_DIRECTORIES {
-                self.remove_stale(directory, &ids)?;
-            }
             for skill in &skills {
+                let user_only_line = user_only_line(skill)?;
                 for directory in &SKILL_DIRECTORIES {
                     let relative = Path::new(directory.path())
                         .join(&skill.name)
                         .join("SKILL.md");
-                    outputs.insert(relative, directory.target().render(skill)?);
+                    outputs.insert(relative, directory.target().render(skill, user_only_line)?);
                 }
-                if user_only(&skill.body) {
+                if user_only_line.is_some() {
                     for directory in SKILL_DIRECTORIES
                         .iter()
                         .filter(|directory| directory.target() == Target::Codex)
@@ -943,6 +948,11 @@ pub mod workspace {
                     relative.to_string_lossy(),
                     sha256(contents.as_bytes())
                 ));
+            }
+            // Retire prior outputs only after the complete replacement has rendered.
+            fs::create_dir_all(&self.root).map_err(|e| invalid(&self.root, e))?;
+            for directory in &SKILL_DIRECTORIES {
+                self.remove_stale(directory, &ids)?;
             }
             for (relative, contents) in &outputs {
                 let path = self.safe(relative)?;
@@ -1076,14 +1086,13 @@ pub mod workspace {
         Ok(())
     }
 
-    fn user_only(body: &str) -> bool {
-        body.strip_prefix("---\n")
-            .and_then(|body| body.split_once("\n---\n"))
-            .is_some_and(|(frontmatter, _)| {
-                frontmatter
-                    .lines()
-                    .any(|line| line.trim() == "user-only: true")
-            })
+    /// One-based source line, accounting for the opening frontmatter delimiter.
+    fn user_only_line(skill: &ResolvedSkill) -> Result<Option<usize>, RegistryError> {
+        let (header, _) = super::framed_source(&skill.body).map_err(|e| invalid(&skill.path, e))?;
+        Ok(header
+            .lines()
+            .position(|line| line.trim() == "user-only: true")
+            .map(|index| index + 2))
     }
 }
 /// Reads the declarations of the source at this root: its modules.datom, whole.

@@ -398,3 +398,88 @@ fn dependencies_refuse_old_aliases_and_missing_versions() {
         assert!(support::registry(&r, &revisions()).is_err(), "{dependency}");
     }
 }
+
+#[test]
+fn user_only_is_a_frontmatter_key_not_authored_instruction_text() {
+    use curriculum::registry::workspace::WorkspaceProjector;
+
+    let temp = tempfile::tempdir().unwrap();
+    let r = roots(temp.path());
+    let example = "Example:\nuser-only: true\n{% raw %}\nuser-only: true\n{% endraw %}\n";
+    let rendered_example = "Example:\nuser-only: true\nuser-only: true\n";
+    let metadata = "---\ndescription: policy\nuser-only: true\n---\n";
+    source(
+        &r[1],
+        "knowledge/policy/0.md",
+        &format!("{metadata}{example}"),
+    );
+    let plain = format!("---\ndescription: example\n---\n{example}");
+    source(&r[1], "knowledge/example/0.md", &plain);
+    let registry = support::registry(&r, &revisions()).unwrap();
+    let workspace = temp.path().join("workspace");
+    WorkspaceProjector::new(&workspace)
+        .write(&registry)
+        .unwrap();
+
+    let claude = workspace.join(".claude/skills");
+    assert_eq!(
+        fs::read_to_string(claude.join("knowledge:policy:0/SKILL.md")).unwrap(),
+        format!(
+            "---\ndescription: policy\ndisable-model-invocation: true\n---\n{rendered_example}"
+        )
+    );
+    assert_eq!(
+        fs::read_to_string(claude.join("knowledge:example:0/SKILL.md")).unwrap(),
+        format!("---\ndescription: example\n---\n{rendered_example}")
+    );
+    for surface in [".agents", ".codex"] {
+        let skills = workspace.join(surface).join("skills");
+        assert!(
+            skills
+                .join("knowledge:policy:0/agents/openai.yaml")
+                .is_file()
+        );
+        assert!(
+            !skills
+                .join("knowledge:example:0/agents/openai.yaml")
+                .exists()
+        );
+    }
+}
+
+#[test]
+fn failed_render_does_not_retire_the_previous_projection() {
+    use curriculum::registry::workspace::WorkspaceProjector;
+
+    let temp = tempfile::tempdir().unwrap();
+    let r = roots(temp.path());
+    let old = "knowledge/old/0.md";
+    source(&r[1], old, "Old contents.\n");
+    let workspace = temp.path().join("workspace");
+    let projector = WorkspaceProjector::new(&workspace);
+    projector
+        .write(&support::registry(&r, &revisions()).unwrap())
+        .unwrap();
+    let inventory = fs::read(workspace.join("modules")).unwrap();
+
+    fs::remove_file(r[1].join(old)).unwrap();
+    source(&r[1], "knowledge/new/0.md", "{% if claude %}\nUnclosed.\n");
+    let registry = support::registry(&r, &revisions()).unwrap();
+    assert!(projector.write(&registry).is_err());
+    assert_eq!(fs::read(workspace.join("modules")).unwrap(), inventory);
+    for surface in [".claude", ".agents", ".codex", ".pi", ".opencode"] {
+        let skills = workspace.join(surface).join("skills");
+        assert!(skills.join("knowledge:old:0/SKILL.md").is_file());
+        assert!(!skills.join("knowledge:new:0").exists());
+    }
+
+    source(&r[1], "knowledge/new/0.md", "Ready.\n");
+    projector
+        .write(&support::registry(&r, &revisions()).unwrap())
+        .unwrap();
+    for surface in [".claude", ".agents", ".codex", ".pi", ".opencode"] {
+        let skills = workspace.join(surface).join("skills");
+        assert!(!skills.join("knowledge:old:0").exists());
+        assert!(skills.join("knowledge:new:0/SKILL.md").is_file());
+    }
+}
