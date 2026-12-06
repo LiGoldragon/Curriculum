@@ -42,6 +42,7 @@ pub(crate) fn instructions(source: &str) -> Result<&str, String> {
         continuation = matches!(key, "description" | "dependencies");
         match key {
             "description" | "dependencies" => (),
+            "visibility" if matches!(value.trim(), "skill" | "start") => (),
             "placement" if matches!(value.trim(), "system" | "user" | "on-demand") => (),
             "user-only" | "disable-model-invocation"
                 if matches!(value.trim(), "true" | "false") => {}
