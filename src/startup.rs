@@ -140,7 +140,7 @@ fn records(root: &Path, flows: &[FlowId]) -> Result<String, String> {
             return Err(format!("record missing: {flow}"));
         }
         let mut paths = Vec::new();
-        for topic in ["vision", "notion"] {
+        for topic in ["words", "notion"] {
             let directory = flow_root.join(topic);
             match std::fs::symlink_metadata(&directory) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,

@@ -437,19 +437,21 @@ fn manifest_distinguishes_authored_and_target_rendered_module_hashes() {
 }
 
 #[test]
-fn selected_raw_records_are_verified_in_flow_vision_notion_and_file_order() {
+fn selected_words_and_notion_records_are_verified_in_flow_and_file_order() {
     let tmp = tempfile::tempdir().unwrap();
     let (_, registry, mut selection) = fixture(tmp.path());
     let first = tmp.path().join("flows/first");
     let second = tmp.path().join("flows/second");
+    fs::create_dir_all(first.join("words")).unwrap();
     fs::create_dir_all(first.join("vision")).unwrap();
+    write_source(first.join("vision/legacy.md"), "LEGACY_VISION\n").unwrap();
     fs::create_dir_all(first.join("notion")).unwrap();
-    fs::create_dir_all(second.join("vision")).unwrap();
-    write_source(first.join("vision/b.md"), "FIRST-B\n").unwrap();
-    write_source(first.join("vision/a.md"), "FIRST-A\n").unwrap();
-    write_source(first.join("vision/archive-old.md"), "ARCHIVED\n").unwrap();
+    fs::create_dir_all(second.join("words")).unwrap();
+    write_source(first.join("words/b.md"), "FIRST-B\n").unwrap();
+    write_source(first.join("words/a.md"), "FIRST-A\n").unwrap();
+    write_source(first.join("words/archive-old.md"), "ARCHIVED\n").unwrap();
     write_source(first.join("notion/c.md"), "FIRST-C\n").unwrap();
-    write_source(second.join("vision/a.md"), "SECOND-A\n").unwrap();
+    write_source(second.join("words/a.md"), "SECOND-A\n").unwrap();
     selection.flow_id_vector = vec![FlowId("first".into()), FlowId("second".into())];
 
     let result = startup::compose(&registry, &tmp.path().join("flows"), &selection).unwrap();
@@ -458,6 +460,7 @@ fn selected_raw_records_are_verified_in_flow_vision_notion_and_file_order() {
         "FIRST-A\nFIRST-B\nFIRST-C\nSECOND-A\n"
     );
     assert!(!result.records_text.0.contains("ARCHIVED"));
+    assert!(!result.records_text.0.contains("LEGACY_VISION"));
     assert_eq!(
         result.records_payload_sha256.0,
         digest(&result.records_text.0)
@@ -490,7 +493,7 @@ fn selected_flow_with_no_nonarchive_records_contributes_empty_context() {
 fn malformed_selected_record_retains_a_typed_failure() {
     let tmp = tempfile::tempdir().unwrap();
     let (_, registry, mut selection) = fixture(tmp.path());
-    let flow = tmp.path().join("flows/malformed/vision");
+    let flow = tmp.path().join("flows/malformed/words");
     fs::create_dir_all(&flow).unwrap();
     write_source(flow.join("record.md"), [0xff]).unwrap();
     selection.flow_id_vector = vec![FlowId("malformed".into())];
