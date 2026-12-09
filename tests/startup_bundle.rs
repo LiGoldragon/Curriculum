@@ -132,6 +132,54 @@ fn composes_all_selected_text_in_memory_once_with_exact_hashes_and_placement() {
 }
 
 #[test]
+fn accepts_module_and_role_as_metadata_in_both_prompt_placements() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (roots, _, mut selection) = fixture(tmp.path());
+    let authored = [
+        (
+            roots[0].join("intent/seat/0.md"),
+            "intent:seat:0",
+            "The system description.",
+            "SYSTEM_BODY\n",
+        ),
+        (
+            roots[2].join("compensation/user00/0.md"),
+            "compensation:user00:0",
+            "The user description.",
+            "USER_BODY\n",
+        ),
+    ];
+    for (path, id, description, body) in &authored {
+        fs::write(
+            path,
+            format!("---\nmodule: {id}\nrole: Design\ndescription: {description}\n---\n{body}"),
+        )
+        .unwrap();
+    }
+    let registry =
+        support::registry(&roots, &["a".repeat(40), "b".repeat(40), "c".repeat(40)]).unwrap();
+    selection.user_modules = UserModules(vec![identity(authored[1].1)]);
+
+    for target in [Target::Claude, Target::Codex] {
+        selection.target = target;
+        let result = startup::compose(&registry, &tmp.path().join("flows"), &selection).unwrap();
+        for ((_, id, description, body), prompt) in authored
+            .iter()
+            .zip([result.system_text.0, result.user_text.0])
+        {
+            assert!(prompt.contains(&format!(
+                "<!-- module: {id} -->\n{description}\n\n{body}\n<!-- end-module: {id} -->"
+            )));
+            assert!(
+                !prompt
+                    .lines()
+                    .any(|line| line.starts_with("module:") || line.starts_with("role:"))
+            );
+        }
+    }
+}
+
+#[test]
 fn claude_and_codex_modules_start_with_descriptions_and_keep_rendered_body_bytes() {
     let tmp = tempfile::tempdir().unwrap();
     let (roots, registry, mut selection) = fixture(tmp.path());
