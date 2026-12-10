@@ -3,6 +3,7 @@ mod support;
 use curriculum::{registry::SkillRegistry, startup};
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::*;
+use signal_curriculum_nexus::markdown::{ModuleBody, Nested};
 use std::{fs, path::PathBuf};
 use support::reference;
 fn digest(text: &str) -> String {
@@ -172,7 +173,7 @@ fn accepts_module_and_role_as_metadata_in_both_prompt_placements() {
             let (kind, subject) = id.strip_suffix(":0").unwrap().split_once(':').unwrap();
             let kind = kind[..1].to_uppercase() + &kind[1..];
             assert!(prompt.contains(&format!(
-                "# {{ {kind} {subject} 0.0.0 }}\n## {description}\n\n{body}"
+                "# {{ {kind} {subject} 0.0.0 }}\n\n## {description}\n\n{body}"
             )));
             assert!(
                 !prompt
@@ -252,7 +253,10 @@ fn claude_and_codex_modules_start_with_descriptions_and_keep_rendered_body_bytes
             };
             let subject = parts.next().unwrap();
             let segment =
-                format!("# {{ {kind} {subject} 0.0.0 }}\n## {description}\n\n{rendered_body}");
+                format!(
+                    "# {{ {kind} {subject} 0.0.0 }}\n\n## {description}\n\n{}",
+                    ModuleBody(&rendered_body).nested()
+                );
             assert_eq!(text.matches(&segment).count(), 1, "{id}");
             assert_eq!(row.rendered_sha256.0, digest(&interior), "{id}");
             let ContextRendering::Markdown(evidence) = &row.context_rendering else {
@@ -294,7 +298,7 @@ fn assert_description_interior(
 ) {
     let id = "compensation:user00:0";
     let segment = match heading {
-        Some(heading) => format!("# {{ Compensation user00 0.0.0 }}\n## {heading}\n\nBODY\n"),
+        Some(heading) => format!("# {{ Compensation user00 0.0.0 }}\n\n## {heading}\n\nBODY\n"),
         None => "# { Compensation user00 0.0.0 }\n\nBODY\n".into(),
     };
     assert_eq!(result.user_text.0.matches(&segment).count(), 1);

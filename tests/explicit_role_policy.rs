@@ -3,6 +3,7 @@ mod support;
 use curriculum::{generated::*, registry::SkillRegistry, roles};
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::*;
+use signal_curriculum_nexus::markdown::{ModuleBody, Nested};
 use std::fs;
 use support::reference;
 fn fixture(base: &std::path::Path) -> (SkillRegistry, Roles, RoleSelection) {
@@ -165,7 +166,10 @@ fn role_modules_share_description_heads_and_exact_hashes_on_claude_and_codex() {
                     "compensation:illustration:0" => "# { Compensation illustration 0.0.0 }",
                     _ => unreachable!(),
                 };
-                let segment = format!("{header}\n## {description}\n\n{rendered_body}");
+                let segment = format!(
+                    "{header}\n\n## {description}\n\n{}",
+                    ModuleBody(rendered_body).nested()
+                );
                 assert_eq!(result.context_text.0.matches(&segment).count(), 1, "{id}");
                 let signal_curriculum_nexus::ContextRendering::Markdown(evidence) =
                     &row.context_rendering

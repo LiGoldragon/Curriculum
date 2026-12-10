@@ -326,7 +326,7 @@ mod tests {
             system[0]
                 .native_part_text
                 .0
-                .ends_with("# { Spirit core 0.0.0 }\n\n## Not a description\né")
+                .ends_with("# { Spirit core 0.0.0 }\n\n### Not a description\né")
         );
         assert_eq!(
             system[1].native_part_text.0,
@@ -336,7 +336,7 @@ mod tests {
             user[0]
                 .native_part_text
                 .0
-                .contains("# { Vision notes 2.3.4 }\n## two lines\n\n# A body heading")
+                .contains("# { Vision notes 2.3.4 }\n\n## two lines\n\n### A body heading\n```\n# { Vision example 0 }\n```")
         );
         assert!(user[0].native_part_text.0.ends_with('`'));
         let render = |parts: &[NativePart]| {

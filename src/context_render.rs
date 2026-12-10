@@ -3,7 +3,7 @@ use crate::startup_metadata::sha256;
 use signal_curriculum_nexus::{
     ContextProvenance, ContextRendering, MarkdownSegment, RenderedDescription, RenderedSha256,
     ResolvedModule, SegmentByteLength, SegmentSha256, StartupPlacement, Target,
-    markdown::{AuthoredModuleName, SEGMENT_SEPARATOR, prelude},
+    markdown::{AuthoredModuleName, ModuleBody, Nested, SEGMENT_SEPARATOR, prelude},
 };
 
 /// Target rendering precedes presentation. The standalone role description
@@ -87,7 +87,7 @@ impl ModuleContext {
         let mut text = name
             .opening(description.as_ref())
             .ok_or_else(|| format!("invalid Markdown description for {identity}"))?;
-        text.push_str(&rendered.body);
+        text.push_str(&ModuleBody(&rendered.body).nested());
         let evidence = MarkdownSegment {
             rendered_description_option: description,
             segment_byte_length: SegmentByteLength(

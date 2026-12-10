@@ -610,7 +610,7 @@ mod declarations_and_startup {
     }
 
     #[test]
-    fn markdown_frames_mixed_names_without_reading_body_headings() {
+    fn markdown_frames_mixed_names_and_nests_body_headings_below_the_opening() {
         use signal_curriculum_nexus::{ContextRendering, StartupPlacement};
         let sources = fixture();
         let legacy_body = concat!(
@@ -637,8 +637,16 @@ mod declarations_and_startup {
                  { Vision flow-nexus Exact.{ 2 3 5 } } ] [] }",
         );
         let result = curriculum::startup::compose(&registry, &records, &selection).unwrap();
-        let legacy = format!("# {{ Vision flow-nexus 2.0.0 }}\n\n{legacy_body}");
-        let exact = "# { Vision flow-nexus 2.3.5 }\n## Descripción.\n\nFinal body without LF.";
+        let nested_body = concat!(
+            "#### H2 starts a body with no description. Cuerpo.\n",
+            "### A body H1\n",
+            "```markdown\n# { Vision flow-nexus Number.{ 2 3 5 } }\n```\n",
+            "### { Vision flow-nexus Number.{ 2 3 5 } }\n",
+            "```markdown\n# { Vision flow-nexus 2.3.5 }\n```\n",
+            "### { Vision flow-nexus 2.0.0 }\n#### Body H2 shaped as a description.\n"
+        );
+        let legacy = format!("# {{ Vision flow-nexus 2.0.0 }}\n\n{nested_body}");
+        let exact = "# { Vision flow-nexus 2.3.5 }\n\n## Descripción.\n\nFinal body without LF.";
         assert_eq!(
             result.user_text.0,
             format!(
