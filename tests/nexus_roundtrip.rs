@@ -64,8 +64,13 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     write_source(roots[0].join("spirit/core/0.md"), "SPIRIT_BODY").unwrap();
     write_source(roots[0].join("intent/seat/0.md"), "INTENT_BODY").unwrap();
     write_source(
+        roots[0].join("rationale/representation/0.md"),
+        "---\nmodule: rationale:representation:0\n---\n\nRATIONALE_SOURCE_BODY\n",
+    )
+    .unwrap();
+    write_source(
         roots[2].join("compensation/illustration/0.md"),
-        "---\ndescription: instruction\ndependencies: []\nplacement: user\n---\nEXACT_USER_BODY\n{\"message\":{\"usage\":{\"input_tokens\":2}}}\n",
+        "---\ndescription: instruction\ndependencies: [rationale:representation:0]\nplacement: user\n---\nEXACT_USER_BODY\n{\"message\":{\"usage\":{\"input_tokens\":2}}}\n",
     )
     .unwrap();
     let roles = base.join("roles.datom");
@@ -127,6 +132,40 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     assert!(text.contains("EXACT_USER_BODY"));
     assert!(text.contains(r#"{"message":{"usage":{"input_tokens":2}}}"#));
     assert!(text.contains("field-belief"));
+    assert!(!text.contains("Rationale"));
+    assert!(!text.contains("rationale:representation:0"));
+    assert!(!text.contains("RATIONALE_SOURCE_BODY"));
+
+    let rationale = invoke(
+        &runtime,
+        "ResolveSources.[ { Rationale representation Single.0 } ]",
+    );
+    assert!(rationale.status.success(), "{:?}", rationale.stderr);
+    let rationale_text = String::from_utf8(rationale.stdout).unwrap();
+    assert!(rationale_text.starts_with("SourcesResolved."));
+    assert!(rationale_text.contains("rationale/representation/0.md"));
+    assert!(rationale_text.contains("RATIONALE_SOURCE_BODY"));
+    for request in [
+        "ComposeStartup.{ { Field Publisher Quaternary } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { Rationale representation Single.0 } ] [] [] }",
+        "ComposeStartup.{ { Field Publisher Quaternary } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Rationale representation Single.0 } ] [] }",
+    ] {
+        let refusal = invoke(&runtime, request);
+        assert!(!refusal.status.success());
+        assert_eq!(
+            String::from_utf8(refusal.stderr).unwrap().trim(),
+            "module has the wrong startup placement: rationale:representation:0"
+        );
+    }
+    let ordinary = invoke(
+        &runtime,
+        "ComposeStartup.{ { Field Publisher Quaternary } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [] [] }",
+    );
+    assert!(ordinary.status.success(), "{:?}", ordinary.stderr);
+    let ordinary_text = String::from_utf8(ordinary.stdout).unwrap();
+    assert!(ordinary_text.starts_with("StartupComposed."));
+    assert!(!ordinary_text.contains("Rationale"));
+    assert!(!ordinary_text.contains("RATIONALE_SOURCE_BODY"));
+
     let sources = invoke(
         &runtime,
         "ResolveSources.[ { Compensation illustration Single.0 } ]",
@@ -134,6 +173,7 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     assert!(sources.status.success());
     let source_text = String::from_utf8_lossy(&sources.stdout);
     assert!(source_text.contains("compensation/illustration/0.md"));
+    assert!(source_text.contains("rationale/representation/0.md"));
     let psyche_sources = invoke(&runtime, "ResolveSources.[ { Intent seat Single.0 } ]");
     assert!(psyche_sources.status.success());
     assert!(String::from_utf8_lossy(&psyche_sources.stdout).contains(&current_psyche_revision));

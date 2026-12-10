@@ -1,11 +1,11 @@
 //! In-memory startup composition from the server's three authored repositories.
 //! Callers supply module IDs and a metaflow address, never paths or text.
 use crate::{
-    registry::{ExpandsSkills, IdentityText, SkillRegistry},
+    registry::{ExpandsSkills, IdentityText, ModuleIdentityConversion, SkillRegistry},
     startup_metadata::sha256,
 };
 use signal_curriculum_nexus::{
-    ContextProvenance, FlowId, RecordsPayloadSha256, RecordsText, RenderedSha256,
+    ContextProvenance, FlowId, ModuleKind, RecordsPayloadSha256, RecordsText, RenderedSha256,
     StartupComposition, StartupPlacement, StartupSelection, SystemPayloadSha256, SystemText,
     UserPayloadSha256, UserText,
 };
@@ -38,16 +38,16 @@ pub fn compose(
         return Err("invalid metaflow address".into());
     }
     let mut explicit = BTreeSet::new();
-    for (names, system) in [
-        (&selection.system_modules.0, true),
-        (&selection.user_modules.0, false),
+    for (identities, placement) in [
+        (&selection.system_modules.0, StartupPlacement::System),
+        (&selection.user_modules.0, StartupPlacement::User),
     ] {
-        for name in names {
-            let name = name.identity_text()?;
+        for identity in identities {
+            let name = identity.identity_text()?;
             if !crate::registry::valid_id(&name) || !explicit.insert(name.clone()) {
                 return Err("invalid, duplicate or cross-placement module ID".into());
             }
-            if system != system_module(&name) {
+            if identity.module_kind.startup_placement().as_ref() != Some(&placement) {
                 return Err(format!("module has the wrong startup placement: {name}"));
             }
         }
@@ -62,23 +62,20 @@ pub fn compose(
         .chain(&selection.user_modules.0)
         .map(|id| id.identity_text())
         .collect::<Result<Vec<_>, _>>()?;
-    let resolved = registry
-        .resolved_sources(&roots)
-        .map_err(|e| e.to_string())?;
     let snapshot = registry.expand_skills(&roots).map_err(|e| e.to_string())?;
     let mut system = Vec::new();
     let mut user = Vec::new();
     let mut provenance = Vec::new();
-    for (module, source) in resolved.into_iter().zip(snapshot) {
-        let actual = std::fs::read(&source.path).map_err(|e| e.to_string())?;
-        if actual != source.body.as_bytes() {
-            return Err(format!(
-                "source changed since registry admission: {}",
-                source.name
-            ));
-        }
-        let is_system = system_module(&source.name);
-        let output = if is_system { &mut system } else { &mut user };
+    for source in snapshot {
+        let kind = source.name.as_str().module_identity()?.module_kind;
+        let Some(placement) = kind.startup_placement() else {
+            continue;
+        };
+        let module = registry.describe(&source).map_err(|e| e.to_string())?;
+        let output = match placement {
+            StartupPlacement::System => &mut system,
+            StartupPlacement::User => &mut user,
+        };
         let ordinal = output.len() as i64;
         let rendered = crate::context_render::render_module(&selection.target, &source.body)?;
         let rendered_sha256 = RenderedSha256(sha256(rendered.as_bytes()));
@@ -91,11 +88,7 @@ pub fn compose(
             source_sha256: module.source_sha256,
             body_sha256: module.body_sha256,
             rendered_sha256,
-            startup_placement: if is_system {
-                StartupPlacement::System
-            } else {
-                StartupPlacement::User
-            },
+            startup_placement: placement,
             integer: ordinal,
         });
     }
@@ -207,8 +200,18 @@ fn render(modules: &[(String, String)]) -> String {
     }
     text
 }
-fn system_module(value: &str) -> bool {
-    value.starts_with("spirit:") || value.starts_with("intent:")
+trait PlacesStartupModule {
+    fn startup_placement(&self) -> Option<StartupPlacement>;
+}
+
+impl PlacesStartupModule for ModuleKind {
+    fn startup_placement(&self) -> Option<StartupPlacement> {
+        match self {
+            Self::Spirit | Self::Intent => Some(StartupPlacement::System),
+            Self::Rationale => None,
+            _ => Some(StartupPlacement::User),
+        }
+    }
 }
 fn flow_id(value: &str) -> bool {
     !value.is_empty()

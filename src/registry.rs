@@ -18,7 +18,7 @@ use std::{
 use thiserror::Error;
 
 /// Every module kind, in the order the kinds are declared.
-pub const MODULE_KINDS: [ModuleKind; 10] = [
+pub const MODULE_KINDS: [ModuleKind; 11] = [
     ModuleKind::Spirit,
     ModuleKind::Intent,
     ModuleKind::Vision,
@@ -29,6 +29,7 @@ pub const MODULE_KINDS: [ModuleKind; 10] = [
     ModuleKind::Raw,
     ModuleKind::Notion,
     ModuleKind::State,
+    ModuleKind::Rationale,
 ];
 
 /// The file at a source's root that declares the modules the source holds.
@@ -103,6 +104,7 @@ impl Worded for ModuleKind {
             ModuleKind::Raw => "raw",
             ModuleKind::Notion => "notion",
             ModuleKind::State => "state",
+            ModuleKind::Rationale => "rationale",
         }
     }
 }
@@ -499,13 +501,13 @@ impl SkillRegistry {
         ids: &[String],
     ) -> Result<Vec<ResolvedModule>, RegistryError> {
         self.resolve_exact(ids)?
-            .into_iter()
+            .iter()
             .map(|s| self.describe(s))
             .collect()
     }
     pub fn resolved_sources(&self, ids: &[String]) -> Result<Vec<ResolvedModule>, RegistryError> {
         self.expand_skills(ids)?
-            .into_iter()
+            .iter()
             .map(|s| self.describe(s))
             .collect()
     }
@@ -573,7 +575,7 @@ impl SkillRegistry {
             })
             .collect()
     }
-    fn describe(&self, skill: ResolvedSkill) -> Result<ResolvedModule, RegistryError> {
+    pub(crate) fn describe(&self, skill: &ResolvedSkill) -> Result<ResolvedModule, RegistryError> {
         if canonical(&skill.path)? != skill.path
             || fs::read(&skill.path).map_err(|e| invalid(&skill.path, e))? != skill.body.as_bytes()
         {
@@ -612,7 +614,7 @@ impl SkillRegistry {
             source_sha256: SourceSha256(sha256(skill.body.as_bytes())),
             body_sha256: BodySha256(sha256(text.as_bytes())),
             string: text.to_owned(),
-            string_vector: skill.dependencies,
+            string_vector: skill.dependencies.clone(),
         })
     }
     fn visit(
@@ -894,7 +896,6 @@ pub mod workspace {
             let skills = registry.actual_skills();
             let modules = skills
                 .iter()
-                .cloned()
                 .map(|skill| registry.describe(skill))
                 .collect::<Result<Vec<_>, _>>()?;
             let mut outputs = BTreeMap::<PathBuf, String>::new();

@@ -259,9 +259,10 @@ fn registry_projection_covers_all_module_kinds_and_harness_surfaces() {
     }
     let registry = support::registry(&r, &revisions()).unwrap();
     let ids = registry.skill_names().unwrap();
-    assert_eq!(ids.len(), 10);
+    assert_eq!(ids.len(), 11);
     assert!(ids.iter().any(|id| id == "notion:item-8:0"));
     assert!(ids.iter().any(|id| id == "state:item-9:0"));
+    assert!(ids.iter().any(|id| id == "rationale:item-10:0"));
     let workspace = temp.path().join("workspace");
     WorkspaceProjector::new(&workspace)
         .write(&registry)
