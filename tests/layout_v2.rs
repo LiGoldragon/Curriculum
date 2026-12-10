@@ -66,9 +66,9 @@ fn dependencies_require_explicit_three_field_ids_and_reject_duplicates() {
     assert_eq!(
         ids,
         [
-            "vision:book-making:0",
-            "spirit:core:0",
-            "compensation:illustration:0"
+            "vision:book-making:0.0.0",
+            "spirit:core:0.0.0",
+            "compensation:illustration:0.0.0"
         ]
     );
 
@@ -119,7 +119,7 @@ fn registry_workspace_projection_updates_plain_target_directories() {
     source(
         &r[1],
         "knowledge/topic/0.md",
-        "---\ndescription: topic\nuser-only: true\n---\nBase.\n{% if claude %}\nClaude-only.\n{% else %}\nOther.\n{% endif %}\n{% if pi %}\nPi-only.\n{% endif %}\n{% raw %}\n{% if claude %}\n{% endraw %}\n",
+        "---\ndescription: topic\nvisibility: skill\nuser-only: true\n---\nBase.\n{% if claude %}\nClaude-only.\n{% else %}\nOther.\n{% endif %}\n{% if pi %}\nPi-only.\n{% endif %}\n{% raw %}\n{% if claude %}\n{% endraw %}\n",
     );
     let workspace = temp.path().join("workspace");
     let projector = WorkspaceProjector::new(&workspace);
@@ -141,7 +141,7 @@ fn registry_workspace_projection_updates_plain_target_directories() {
     );
     assert_eq!(
         published.renderer_version.0,
-        "curriculum-workspace-projector-v1"
+        "curriculum-workspace-projector-v2"
     );
     assert_eq!(published.published_inventory_digest.0.len(), 64);
     assert_eq!(published.published_content_digest.0.len(), 64);
@@ -161,20 +161,16 @@ fn registry_workspace_projection_updates_plain_target_directories() {
             .unwrap(),
         "policy:\n  allow_implicit_invocation: false\n"
     );
-    assert_eq!(
-        fs::read_to_string(workspace.join(".codex/skills/knowledge:topic:0/agents/openai.yaml"))
-            .unwrap(),
-        "policy:\n  allow_implicit_invocation: false\n"
-    );
+    assert!(!workspace.join(".codex/skills").exists());
     assert!(
         fs::read_to_string(workspace.join(".opencode/skills/knowledge:topic:0/SKILL.md"))
             .unwrap()
             .starts_with("---\nname: knowledge:topic:0\n")
     );
-    for surface in [".codex/skills", ".pi/skills"] {
+    {
         assert!(
             workspace
-                .join(surface)
+                .join(".pi/skills")
                 .join("knowledge:topic:0/SKILL.md")
                 .is_file()
         );
@@ -204,7 +200,14 @@ fn registry_workspace_projection_updates_plain_target_directories() {
     fs::create_dir_all(unrelated.parent().unwrap()).unwrap();
     fs::write(&unrelated, "preserve").unwrap();
 
-    fs::write(&source_path, "Latest module text.\n").unwrap();
+    let duplicate = workspace.join(".codex/skills/knowledge:topic:0/SKILL.md");
+    fs::create_dir_all(duplicate.parent().unwrap()).unwrap();
+    fs::write(&duplicate, "prior projector copy").unwrap();
+    let agents = workspace.join(".codex/agents/local.toml");
+    fs::create_dir_all(agents.parent().unwrap()).unwrap();
+    fs::write(&agents, "local").unwrap();
+    let latest_source = "---\nvisibility: skill\n---\nLatest module text.\n";
+    fs::write(&source_path, latest_source).unwrap();
     let latest = support::registry(&r, &revisions()).unwrap();
     let refreshed = projector.project(&latest).unwrap();
     assert_eq!(
@@ -217,11 +220,8 @@ fn registry_workspace_projection_updates_plain_target_directories() {
     );
     assert_eq!(
         fs::read_to_string(workspace.join(".agents/skills/knowledge:topic:0/SKILL.md")).unwrap(),
-        "Latest module text.\n"
+        latest_source
     );
-    // A directory not named in the previous generated inventory is user-owned.
-    assert_eq!(fs::read_to_string(&stale).unwrap(), "stale");
-    assert_eq!(fs::read_to_string(unrelated).unwrap(), "preserve");
     assert!(
         fs::read_dir(workspace.join(".agents/skills/knowledge:topic:0"))
             .unwrap()
@@ -232,6 +232,26 @@ fn registry_workspace_projection_updates_plain_target_directories() {
                 .ends_with(".tmp"))
     );
 
+    assert!(!workspace.join(".codex/skills").exists());
+    assert_eq!(fs::read_to_string(agents).unwrap(), "local");
+    fs::write(
+        &source_path,
+        "---\nvisibility: start\n---\nLatest module text.\n",
+    )
+    .unwrap();
+    let start_only = support::registry(&r, &revisions()).unwrap();
+    projector.project(&start_only).unwrap();
+    assert!(!workspace.join(".agents/skills/knowledge:topic:0").exists());
+    assert_eq!(
+        start_only
+            .resolve_exact(&["knowledge:topic:0".into()])
+            .unwrap()
+            .len(),
+        1
+    );
+    // A directory not named in the previous generated inventory is user-owned.
+    assert_eq!(fs::read_to_string(&stale).unwrap(), "stale");
+    assert_eq!(fs::read_to_string(unrelated).unwrap(), "preserve");
     let outside = temp.path().join("outside");
     fs::create_dir_all(&outside).unwrap();
     let linked_workspace = temp.path().join("linked-workspace");
@@ -254,29 +274,48 @@ fn registry_projection_covers_all_module_kinds_and_harness_surfaces() {
         source(
             &r[index % 3],
             &format!("{}/item-{index}/0.md", kind.word()),
-            "---\ndescription: fixture\n  user-only: true  \n---\n{% if claude %}\nclaude\n{% endif %}\n{% if codex %}\ncodex\n{% endif %}\n{% if pi %}\npi\n{% endif %}\n{% if opencode %}\nopencode\n{% endif %}\n",
+            "---\ndescription: fixture\nvisibility: skill\nuser-only: true\n---\n{% if claude %}\nclaude\n{% endif %}\n{% if codex %}\ncodex\n{% endif %}\n{% if pi %}\npi\n{% endif %}\n{% if opencode %}\nopencode\n{% endif %}\n",
         );
     }
     let registry = support::registry(&r, &revisions()).unwrap();
-    let ids = registry.skill_names().unwrap();
-    assert_eq!(ids.len(), 11);
-    assert!(ids.iter().any(|id| id == "notion:item-8:0"));
-    assert!(ids.iter().any(|id| id == "state:item-9:0"));
-    assert!(ids.iter().any(|id| id == "rationale:item-10:0"));
+    let admitted_ids = registry.skill_names().unwrap();
+    let expected_ids = MODULE_KINDS
+        .iter()
+        .enumerate()
+        .map(|(index, kind)| format!("{}:item-{index}:0", kind.word()))
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(admitted_ids.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(
+        admitted_ids
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>(),
+        expected_ids
+    );
+    assert!(admitted_ids.iter().any(|id| id == "state:item-9:0"));
+    assert!(admitted_ids.iter().any(|id| id == "rationale:item-10:0"));
     let workspace = temp.path().join("workspace");
     WorkspaceProjector::new(&workspace)
         .write(&registry)
         .unwrap();
     let inventory = fs::read_to_string(workspace.join("modules")).unwrap();
     let lines = inventory.lines().collect::<Vec<_>>();
+    assert_eq!(lines.len(), 4);
+    assert!(lines.iter().any(|line| line.starts_with("state:item-9:0 ")));
     let mut sorted = lines.clone();
     sorted.sort();
     assert_eq!(lines, sorted);
-    for id in ids {
+    for id in admitted_ids {
+        if !["vision:", "knowledge:", "role:", "state:"]
+            .iter()
+            .any(|prefix| id.starts_with(prefix))
+        {
+            assert!(!workspace.join(".agents/skills").join(&id).exists());
+            continue;
+        }
         for (surface, marker) in [
             (".claude/skills", "claude"),
             (".agents/skills", "codex"),
-            (".codex/skills", "codex"),
             (".pi/skills", "pi"),
             (".opencode/skills", "opencode"),
         ] {
@@ -288,7 +327,8 @@ fn registry_projection_covers_all_module_kinds_and_harness_surfaces() {
                 "unrendered directive in {surface}/{id}"
             );
         }
-        for surface in [".agents/skills", ".codex/skills"] {
+        {
+            let surface = ".agents/skills";
             assert!(
                 workspace
                     .join(surface)
@@ -325,7 +365,7 @@ fn explicit_versions_are_distinct_and_dependencies_select_exactly_one() {
             .iter()
             .map(|m| m.module_identity.identity_text().unwrap())
             .collect::<Vec<_>>(),
-        ["vision:topic:0", "knowledge:consumer:0"]
+        ["vision:topic:0.0.0", "knowledge:consumer:0.0.0"]
     );
     assert_eq!(selected[0].source_relative_path.0, "vision/topic/0.md");
     assert_eq!(selected[0].module_identity.module_subject.0, "topic");
@@ -350,8 +390,7 @@ fn versioned_identity_validation_has_no_implicit_or_alias_form() {
         "vision:topic:0",
         "knowledge:a-b:42",
         "spirit:core:1",
-        "vision:topic:0-1",
-        "knowledge:a-b:2-42",
+        "vision:topic:0.1.2",
     ] {
         assert!(valid_id(id), "{id}");
     }
@@ -363,6 +402,9 @@ fn versioned_identity_validation_has_no_implicit_or_alias_form() {
         "vision:topic:00",
         "vision:topic:01",
         "vision:topic:0-0",
+        "vision:topic:0-1",
+        "vision:topic:all",
+        "vision:topic:0.1",
         "vision:topic:2-1",
         "vision:topic:00-1",
         "vision:topic:0-01",
@@ -384,6 +426,8 @@ fn versioned_identity_validation_has_no_implicit_or_alias_form() {
 #[test]
 fn dependencies_refuse_old_aliases_and_missing_versions() {
     for dependency in [
+        "vision:topic:0-1",
+        "vision:topic:all",
         "vision:topic",
         "vision-topic",
         "vision-topic-0",

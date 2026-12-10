@@ -1,10 +1,10 @@
-use curriculum::registry::IdentityText;
+use curriculum::registry::{IdentityText, ReferenceText};
 mod support;
 use curriculum::{registry::SkillRegistry, startup};
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::*;
 use std::{fs, path::PathBuf};
-use support::identity;
+use support::reference;
 fn digest(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
@@ -49,13 +49,13 @@ fn fixture(base: &std::path::Path) -> ([PathBuf; 3], SkillRegistry, StartupSelec
                 faculty_domain: FacultyDomain("Book".into()),
             },
             system_modules: SystemModules(vec![
-                identity("spirit:core:0"),
-                identity("intent:seat:0"),
+                reference("spirit:core:0"),
+                reference("intent:seat:0"),
             ]),
             user_modules: UserModules(
                 std::iter::once("vision:core:0".to_owned())
                     .chain(ids)
-                    .map(|id| identity(&id))
+                    .map(|id| reference(&id))
                     .collect(),
             ),
             flow_id_vector: vec![],
@@ -80,8 +80,11 @@ fn composes_all_selected_text_in_memory_once_with_exact_hashes_and_placement() {
         .filter(|row| row.startup_placement == StartupPlacement::User)
         .map(|row| row.module_identity.identity_text().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(system_ids, ["spirit:core:0", "intent:seat:0"]);
-    assert_eq!(user_ids.first().map(String::as_str), Some("vision:core:0"));
+    assert_eq!(system_ids, ["spirit:core:0.0.0", "intent:seat:0.0.0"]);
+    assert_eq!(
+        user_ids.first().map(String::as_str),
+        Some("vision:core:0.0.0")
+    );
     assert!(
         user_ids
             .iter()
@@ -157,7 +160,7 @@ fn accepts_module_and_role_as_metadata_in_both_prompt_placements() {
     }
     let registry =
         support::registry(&roots, &["a".repeat(40), "b".repeat(40), "c".repeat(40)]).unwrap();
-    selection.user_modules = UserModules(vec![identity(authored[1].1)]);
+    selection.user_modules = UserModules(vec![reference(authored[1].1)]);
 
     for target in [Target::Claude, Target::Codex] {
         selection.target = target;
@@ -166,8 +169,10 @@ fn accepts_module_and_role_as_metadata_in_both_prompt_placements() {
             .iter()
             .zip([result.system_text.0, result.user_text.0])
         {
+            let (kind, subject) = id.strip_suffix(":0").unwrap().split_once(':').unwrap();
+            let kind = kind[..1].to_uppercase() + &kind[1..];
             assert!(prompt.contains(&format!(
-                "<!-- module: {id} -->\n{description}\n\n{body}\n<!-- end-module: {id} -->"
+                "# {{ {kind} {subject} 0.0.0 }}\n## {description}\n\n{body}"
             )));
             assert!(
                 !prompt
@@ -184,7 +189,8 @@ fn claude_and_codex_modules_start_with_descriptions_and_keep_rendered_body_bytes
     let (roots, registry, mut selection) = fixture(tmp.path());
     let mut expected = std::collections::BTreeMap::new();
     for (index, module) in registry.listed_modules().unwrap().into_iter().enumerate() {
-        let id = module.module_identity.identity_text().unwrap();
+        let canonical = module.module_identity.identity_text().unwrap();
+        let id = canonical.strip_suffix(".0.0").unwrap().to_owned();
         let source = fs::read_to_string(&module.module_file.0).unwrap();
         let (metadata, body) = match source.strip_prefix("---\n") {
             Some(rest) => rest.split_once("\n---\n").unwrap(),
@@ -223,7 +229,8 @@ fn claude_and_codex_modules_start_with_descriptions_and_keep_rendered_body_bytes
         let composed = startup::compose(&registry, &tmp.path().join("flows"), &selection).unwrap();
         assert_eq!(composed.context_provenance_vector.len(), expected.len());
         for row in &composed.context_provenance_vector {
-            let id = row.module_identity.identity_text().unwrap();
+            let canonical = row.module_identity.identity_text().unwrap();
+            let id = canonical.strip_suffix(".0.0").unwrap().to_owned();
             let (description, body) = &expected[&id];
             let rendered_body = if id == "compensation:user00:0" {
                 format!("{target_body}\n```json\n{{\"nested\":{{\"value\":1}}}}\n```\n")
@@ -235,10 +242,24 @@ fn claude_and_codex_modules_start_with_descriptions_and_keep_rendered_body_bytes
                 StartupPlacement::System => &composed.system_text.0,
                 StartupPlacement::User => &composed.user_text.0,
             };
+            let mut parts = id.split(':');
+            let kind = match parts.next().unwrap() {
+                "spirit" => "Spirit",
+                "intent" => "Intent",
+                "vision" => "Vision",
+                "compensation" => "Compensation",
+                kind => panic!("unexpected fixture kind: {kind}"),
+            };
+            let subject = parts.next().unwrap();
             let segment =
-                format!("\n<!-- module: {id} -->\n{interior}\n<!-- end-module: {id} -->\n");
+                format!("# {{ {kind} {subject} 0.0.0 }}\n## {description}\n\n{rendered_body}");
             assert_eq!(text.matches(&segment).count(), 1, "{id}");
             assert_eq!(row.rendered_sha256.0, digest(&interior), "{id}");
+            let ContextRendering::Markdown(evidence) = &row.context_rendering else {
+                panic!("missing Markdown evidence: {id}");
+            };
+            assert_eq!(evidence.segment_byte_length.0, segment.len() as i64);
+            assert_eq!(evidence.segment_sha256.0, digest(&segment));
             assert_eq!(row.body_sha256.0, digest(body), "{id}");
         }
         assert_eq!(
@@ -266,16 +287,39 @@ fn compose_description_case(raw: &str, target: Target) -> Result<StartupComposit
     startup::compose(&registry, &tmp.path().join("flows"), &selection)
 }
 
-fn assert_description_interior(result: &StartupComposition, interior: &str) {
+fn assert_description_interior(
+    result: &StartupComposition,
+    rendered_description: Option<&str>,
+    heading: Option<&str>,
+) {
     let id = "compensation:user00:0";
-    let segment = format!("\n<!-- module: {id} -->\n{interior}\n<!-- end-module: {id} -->\n");
+    let segment = match heading {
+        Some(heading) => format!("# {{ Compensation user00 0.0.0 }}\n## {heading}\n\nBODY\n"),
+        None => "# { Compensation user00 0.0.0 }\n\nBODY\n".into(),
+    };
     assert_eq!(result.user_text.0.matches(&segment).count(), 1);
     let row = result
         .context_provenance_vector
         .iter()
-        .find(|row| row.module_identity.identity_text().unwrap() == id)
+        .find(|row| row.module_identity.identity_text().unwrap() == format!("{id}.0.0"))
         .unwrap();
-    assert_eq!(row.rendered_sha256.0, digest(interior));
+    let interior = match rendered_description {
+        Some(rendered_description) => format!("{rendered_description}\n\nBODY\n"),
+        None => "BODY\n".into(),
+    };
+    assert_eq!(row.rendered_sha256.0, digest(&interior));
+    let ContextRendering::Markdown(evidence) = &row.context_rendering else {
+        panic!("missing Markdown evidence: {id}");
+    };
+    assert_eq!(
+        evidence
+            .rendered_description_option
+            .as_ref()
+            .map(|description| description.0.as_str()),
+        rendered_description
+    );
+    assert_eq!(evidence.segment_byte_length.0, segment.len() as i64);
+    assert_eq!(evidence.segment_sha256.0, digest(&segment));
     assert_eq!(row.body_sha256.0, digest("BODY\n"));
     assert_eq!(result.user_payload_sha256.0, digest(&result.user_text.0));
 }
@@ -285,7 +329,7 @@ fn whitespace_only_descriptions_have_no_head() {
     for target in [Target::Claude, Target::Codex] {
         for raw in [r#"" ""#, r#""\t\n  ""#, "'   '", "   ", "|\n  \n  "] {
             let result = compose_description_case(raw, target.clone()).unwrap();
-            assert_description_interior(&result, "BODY\n");
+            assert_description_interior(&result, None, None);
         }
     }
 }
@@ -294,37 +338,50 @@ fn whitespace_only_descriptions_have_no_head() {
 fn block_descriptions_decode_yaml_folding_indentation_and_chomping() {
     // Expected values follow YAML 1.2.2 section 8.1, not this implementation.
     let cases = [
-        (">\n  folded\n  text", "folded text\n"),
-        (">-\n  folded\n  text\n", "folded text"),
-        (">+\n  folded\n  text\n\n", "folded text\n\n\n"),
-        ("|\n  literal\n  text\n", "literal\ntext\n"),
-        ("|-\n  literal\n  text", "literal\ntext"),
-        ("|+\n  literal\n  text\n\n", "literal\ntext\n\n\n"),
+        (">\n  folded\n  text", "folded text\n", "folded text"),
+        (">-\n  folded\n  text\n", "folded text", "folded text"),
+        (
+            ">+\n  folded\n  text\n\n",
+            "folded text\n\n\n",
+            "folded text",
+        ),
+        ("|\n  literal\n  text\n", "literal\ntext\n", "literal text"),
+        ("|-\n  literal\n  text", "literal\ntext", "literal text"),
+        (
+            "|+\n  literal\n  text\n\n",
+            "literal\ntext\n\n\n",
+            "literal text",
+        ),
         (
             ">2- # header comment\n  first\n    indented\n  last",
             "first\n  indented\nlast",
+            "first   indented last",
         ),
         (
             "|2-\n    extra indentation\n  # content",
             "  extra indentation\n# content",
+            "  extra indentation # content",
         ),
         (
             ">-\n\n  first\n\n  second\n  third",
             "\nfirst\nsecond third",
+            " first second third",
         ),
         (
             ">-\n  first\n\n    indented\n\n  last",
             "first\n\n  indented\n\nlast",
+            "first    indented  last",
         ),
         (
             "|\n  # content, not a comment\n  trailing  ",
             "# content, not a comment\ntrailing  \n",
+            "# content, not a comment trailing  ",
         ),
     ];
     for target in [Target::Claude, Target::Codex] {
-        for (raw, decoded) in cases {
+        for (raw, decoded, heading) in cases {
             let result = compose_description_case(raw, target.clone()).unwrap();
-            assert_description_interior(&result, &format!("{decoded}\n\nBODY\n"));
+            assert_description_interior(&result, Some(decoded), Some(heading));
         }
     }
 }
@@ -333,11 +390,11 @@ fn block_descriptions_decode_yaml_folding_indentation_and_chomping() {
 fn descriptions_use_body_target_rendering_and_refusals() {
     let conditional = r#""{% if claude %}\nClaude head\n{% else %}\nCodex head\n{% endif %}""#;
     for (target, expected) in [
-        (Target::Claude, "Claude head\n"),
-        (Target::Codex, "Codex head\n"),
+        (Target::Claude, "Claude head"),
+        (Target::Codex, "Codex head"),
     ] {
         let result = compose_description_case(conditional, target.clone()).unwrap();
-        assert_description_interior(&result, &format!("{expected}\n\nBODY\n"));
+        assert_description_interior(&result, Some(&format!("{expected}\n")), Some(expected));
         for (raw, error) in [
             (r#""{{ name }}""#, "unresolved context variable"),
             (
@@ -355,10 +412,10 @@ fn descriptions_use_body_target_rendering_and_refusals() {
         let omitted =
             compose_description_case(r#""{% if pi %}\nOmitted\n{% endif %}""#, target.clone())
                 .unwrap();
-        assert_description_interior(&omitted, "BODY\n");
+        assert_description_interior(&omitted, None, None);
         let raw =
             compose_description_case(r#""{% raw %}\n{{ name }}\n{% endraw %}""#, target).unwrap();
-        assert_description_interior(&raw, "{{ name }}\n\n\nBODY\n");
+        assert_description_interior(&raw, Some("{{ name }}\n"), Some("{{ name }}"));
     }
 }
 #[test]
@@ -376,17 +433,17 @@ fn caller_paths_inline_text_unknown_duplicates_wrong_placement_and_changed_sourc
         "vision:core:0:1",
     ] {
         let mut s = selection.clone();
-        s.user_modules = UserModules(vec![identity(bad)]);
+        s.user_modules = UserModules(vec![reference(bad)]);
         assert!(startup::compose(&registry, &tmp.path().join("flows"), &s).is_err());
     }
     let mut s = selection.clone();
     s.user_modules.0.push(s.user_modules.0[0].clone());
     assert!(startup::compose(&registry, &tmp.path().join("flows"), &s).is_err());
     let mut s = selection.clone();
-    s.user_modules.0.push(identity("vision:core:0"));
+    s.user_modules.0.push(reference("vision:core:0"));
     assert!(startup::compose(&registry, &tmp.path().join("flows"), &s).is_err());
     let mut s = selection.clone();
-    s.system_modules = SystemModules(vec![identity("compensation:user00:0")]);
+    s.system_modules = SystemModules(vec![reference("compensation:user00:0")]);
     s.user_modules.0.clear();
     assert!(startup::compose(&registry, &tmp.path().join("flows"), &s).is_err());
     write_source(roots[2].join("compensation/user00/0.md"), "Changed").unwrap();
@@ -410,8 +467,8 @@ fn undeclared_shared_dependency_placement_refuses_instead_of_duplicate_injection
             faculty_role: FacultyRole("Operation".into()),
             faculty_domain: FacultyDomain("Book".into()),
         },
-        system_modules: SystemModules(vec![identity("vision:system:0")]),
-        user_modules: UserModules(vec![identity("compensation:user00:0")]),
+        system_modules: SystemModules(vec![reference("vision:system:0")]),
+        user_modules: UserModules(vec![reference("compensation:user00:0")]),
         flow_id_vector: vec![],
     };
     assert!(startup::compose(&registry, &tmp.path().join("flows"), &selection).is_err());
@@ -447,8 +504,8 @@ fn spirit_intent_cannot_be_user_even_without_frontmatter_placement() {
         let mut s = selection.clone();
         s.system_modules
             .0
-            .retain(|m| m.identity_text().map(|text| text != id).unwrap_or(false));
-        s.user_modules.0.push(identity(id));
+            .retain(|m| m.reference_text().map(|text| text != id).unwrap_or(false));
+        s.user_modules.0.push(reference(id));
         assert!(startup::compose(&registry, &tmp.path().join("flows"), &s).is_err());
     }
     let mut s = selection;
@@ -471,7 +528,7 @@ fn manifest_distinguishes_authored_and_target_rendered_module_hashes() {
         .find(|m| {
             m.module_identity
                 .identity_text()
-                .map(|id| id == "compensation:user00:0")
+                .map(|id| id == "compensation:user00:0.0.0")
                 .unwrap_or(false)
         })
         .unwrap();
@@ -560,12 +617,12 @@ fn write_source(
 }
 
 #[test]
-fn startup_uses_actual_span_provenance_and_deduplicates_a_shared_span() {
+fn startup_deduplicates_prefixes_that_select_the_same_concrete_point() {
     let tmp = tempfile::tempdir().unwrap();
     let (roots, _, mut selection) = fixture(tmp.path());
     write_source(
-        roots[2].join("compensation/user00/0-1.md"),
-        "---\ndependencies: [ vision:core:0 ]\nplacement: user\n---\nBODY_00_SPAN\n",
+        roots[2].join("compensation/user00/0.1.0.md"),
+        "---\ndependencies: [ vision:core:0 ]\nplacement: user\n---\nBODY_00_DOTTED\n",
     )
     .unwrap();
     let manifest = roots[2].join("modules.datom");
@@ -574,7 +631,7 @@ fn startup_uses_actual_span_provenance_and_deduplicates_a_shared_span() {
     fs::write(
         &manifest,
         format!(
-            "{declarations}\n  {{ {{ Compensation user00 Span.{{ 0 1 }} }} «compensation/user00/0-1.md» }} ]\n"
+            "{declarations}\n  {{ {{ Compensation user00 Number.{{ 0 1 0 }} }} «compensation/user00/0.1.0.md» }} ]\n"
         ),
     )
     .unwrap();
@@ -583,10 +640,17 @@ fn startup_uses_actual_span_provenance_and_deduplicates_a_shared_span() {
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
     )
     .unwrap();
-    selection
-        .user_modules
-        .0
-        .push(identity("compensation:user00:1"));
+    use curriculum::registry::ModuleReferenceConversion;
+    for id in [
+        "compensation:user00:0.1",
+        "compensation:user00:0.1.0",
+        "compensation:user00:0.0.0",
+    ] {
+        selection
+            .user_modules
+            .0
+            .push(id.module_reference().unwrap());
+    }
     let result = startup::compose(&registry, &tmp.path().join("flows"), &selection).unwrap();
     let actual = result
         .context_provenance_vector
@@ -600,9 +664,12 @@ fn startup_uses_actual_span_provenance_and_deduplicates_a_shared_span() {
         })
         .map(|module| module.module_identity.identity_text().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(actual, ["compensation:user00:0", "compensation:user00:0-1"]);
+    assert_eq!(
+        actual,
+        ["compensation:user00:0.1.0", "compensation:user00:0.0.0"]
+    );
     assert_eq!(result.user_text.0.matches("BODY_00_EXACT").count(), 1);
-    assert_eq!(result.user_text.0.matches("BODY_00_SPAN").count(), 1);
+    assert_eq!(result.user_text.0.matches("BODY_00_DOTTED").count(), 1);
 }
 
 #[test]
@@ -625,7 +692,7 @@ fn user_dependency_on_explicit_system_modules_is_deduplicated_by_actual_identity
                 .filter(|module| module
                     .module_identity
                     .identity_text()
-                    .map(|id| id == identity)
+                    .map(|id| id == format!("{identity}.0.0"))
                     .unwrap_or(false))
                 .count(),
             1

@@ -1,14 +1,14 @@
 //! Role metadata contains IDs only. Authored text is resolved by the same registry.
 use crate::{
     faculty::NamesFaculty,
+    context_render::{ModuleContext, RenderedModule},
     generated::{RoleDefinition, Roles},
-    registry::{IdentityText, SkillRegistry, valid_id, valid_segment},
+    registry::{ReferenceText, SkillRegistry, valid_segment},
     startup_metadata::sha256,
 };
 use signal_curriculum_nexus::{
-    ContextPayloadSha256, ContextProvenance, ContextText, DescriptionPayloadSha256,
-    DescriptionText, RenderedSha256, RoleCallers, RoleComposition, RoleSelection, RoleTools,
-    StartupPlacement, Surface, Target,
+    ContextPayloadSha256, ContextRendering, ContextText, DescriptionPayloadSha256, DescriptionText,
+    RoleCallers, RoleComposition, RoleSelection, RoleTools, StartupPlacement, Surface, Target,
 };
 
 pub fn validate(roles: &Roles) -> Result<(), String> {
@@ -28,8 +28,8 @@ pub fn validate(roles: &Roles) -> Result<(), String> {
         }
         let mut ids = std::collections::BTreeSet::new();
         for id in std::iter::once(&role.description_module.0).chain(&role.context_modules.0) {
-            let text = id.identity_text().map_err(|_| "invalid role module ID")?;
-            if !valid_id(&text) || !ids.insert(text) {
+            let text = id.reference_text().map_err(|_| "invalid role module ID")?;
+            if !ids.insert(text) {
                 return Err("invalid or duplicate role module ID".into());
             }
         }
@@ -92,88 +92,44 @@ pub fn compose(
         .iter()
         .find(|r| r.role_name == selection.role_name && r.surface == selection.surface)
         .ok_or("unknown role/surface")?;
-    let ids: Vec<String> = std::iter::once(&role.description_module.0)
+    let roots = std::iter::once(&role.description_module.0)
         .chain(&role.context_modules.0)
-        .map(|id| id.identity_text())
-        .collect::<Result<Vec<_>, _>>()?;
-    // Deliberately binding-only: no dependency closure, universal module or
-    // ambient file. A numeric binding can select several actual modules.
-    let modules = registry
-        .resolved_exact_sources(&ids)
-        .map_err(|e| e.to_string())?;
-    let description_identities = registry
-        .resolved_exact_sources(std::slice::from_ref(
-            &role.description_module.0.identity_text()?,
-        ))
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|module| module.module_identity.identity_text())
-        .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+        .map(|reference| Ok((reference, reference.reference_text()?)))
+        .collect::<Result<Vec<_>, String>>()?;
+    // Binding only: no dependency closure or ambient files. The description
+    // reference is first and resolves exactly one concrete module.
+    let sources = registry
+        .unique_bindings(
+            roots
+                .iter()
+                .map(|(reference, spelling)| registry.resolve_reference(reference, spelling)),
+        )
+        .map_err(|error| error.to_string())?;
     let target = match role.surface {
         Surface::ClaudeAgent => Target::Claude,
         Surface::CodexAgent => Target::Codex,
         Surface::PiAgent => Target::Pi,
     };
-    let sources = registry.resolve_exact(&ids).map_err(|e| e.to_string())?;
-    let rendered: Vec<String> = sources
-        .iter()
-        .map(|source| crate::context_render::render_module(&target, &source.body))
-        .collect::<Result<_, _>>()?;
-    let description_text = modules
-        .iter()
-        .zip(&rendered)
-        .filter(|(module, _)| {
-            module
-                .module_identity
-                .identity_text()
-                .map(|id| description_identities.contains(&id))
-                .unwrap_or(false)
-        })
-        .map(|(_, body)| body.as_str())
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let context_modules = modules
-        .iter()
-        .zip(&rendered)
-        .filter(|(module, _)| {
-            module
-                .module_identity
-                .identity_text()
-                .map(|id| !description_identities.contains(&id))
-                .unwrap_or(false)
-        })
-        .collect::<Vec<_>>();
-    let mut context_text = format!(
-        "These are your skills, given here; do not reload them.\n\nModule IDs: {}\n",
-        context_modules
-            .iter()
-            .map(|(module, _)| module.module_identity.identity_text())
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ")
-    );
-    for (module, body) in context_modules {
-        context_text.push_str(&format!(
-            "\n<!-- module: {} -->\n{}\n<!-- end-module: {} -->\n",
-            module.module_identity.identity_text()?,
-            body,
-            module.module_identity.identity_text()?
-        ));
+    let mut sources = sources.into_iter();
+    let description = sources.next().ok_or("role description was not resolved")?;
+    let description_rendered = RenderedModule::from_source(&target, &description.body)?;
+    let description_text = description_rendered.interior();
+    let mut provenance = vec![description_rendered.provenance(
+        registry.describe(&description).map_err(|e| e.to_string())?,
+        StartupPlacement::System,
+        0,
+        ContextRendering::SeparateDescription,
+    )];
+    let mut context = ModuleContext::default();
+    for source in sources {
+        let rendered = RenderedModule::from_source(&target, &source.body)?;
+        let declared_name = source.name.clone();
+        let module = registry.describe(&source).map_err(|e| e.to_string())?;
+        let ordinal = context.len() + 1;
+        let rendering = context.push(&declared_name, &module, &rendered)?;
+        provenance.push(rendered.provenance(module, StartupPlacement::System, ordinal, rendering));
     }
-    let provenance = modules
-        .into_iter()
-        .enumerate()
-        .map(|(ordinal, m)| ContextProvenance {
-            module_identity: m.module_identity,
-            repository_name: m.repository_name,
-            source_revision: m.source_revision,
-            source_relative_path: m.source_relative_path,
-            source_sha256: m.source_sha256,
-            body_sha256: m.body_sha256,
-            rendered_sha256: RenderedSha256(sha256(rendered[ordinal].as_bytes())),
-            startup_placement: StartupPlacement::System,
-            integer: ordinal as i64,
-        })
-        .collect();
+    let context_text = context.role_text();
     Ok(RoleComposition {
         role_name: role.role_name.clone(),
         surface: role.surface.clone(),

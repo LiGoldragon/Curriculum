@@ -3,7 +3,12 @@
 A versioned context registry and Nexus for psyche-belief, mind-belief and field-belief. It resolves module IDs and composes startup and role prompts in memory. See ARCHITECTURE.md for the declared roots, wire contract, placement, hashes and guard boundaries; signal-curriculum-nexus is the wire contract, and curriculum.ethos, memory.ethos and emission.ethos the authoritative schema of Curriculum's own files, its memory and its one external call.
 
 
-A module is named `kind:topic:number` for a singleton or `kind:topic:first-last` for an inclusive increasing span. Its source file is named `number.md` or `first-last.md`, respectively, and exactly one declaration owns that file. Declarations use `Single.number` or `Span.{ first last }`. A numeric caller or dependency binding receives the singleton and every declared span containing that number; an explicit span binding selects that exact span. Generated skill names retain the actual complete three-field identity.
+A concrete module is identified by `kind:topic:V.S.R`. Its `Number.{ V S R }`
+declaration names `V.S.R.md`. A legacy `Single.N` declaration still names
+exact `N.0.0` and keeps the declared name `kind:topic:N`, whether its source
+is `N.md` or `N.0.0.md`. Requests and dependencies with fewer than three
+numbers select the highest numeric point under that prefix. An exact
+request never moves to a different point.
 The Nexus accepts no caller-selected context file or inline prompt, and performs no legacy skills-directory lookup or file projection. There is no implicit context source. Flow requests startup composition; launcher adapters do not implement another composer. Consumers must deploy the schema, generated code, immutable source cohort and ID-only role declarations together. Existing live cohorts remain pinned until the replacement is checked.
 
 ## Publication admission

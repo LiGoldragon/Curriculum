@@ -302,12 +302,17 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.3.26";
+        version = "0.3.27";
         edition = "2024";
         crateBin = [
           {
             name = "curriculum";
             path = "src/main.rs";
+            requiredFeatures = [ "datom" ];
+          }
+          {
+            name = "curriculum-context-export";
+            path = "src/context_export_main.rs";
             requiredFeatures = [ "datom" ];
           }
           {
@@ -330,9 +335,14 @@ rec {
         dependencies = [
           {
             name = "datom-codec";
-            packageId = "datom-codec";
+            packageId = "datom-codec 0.35.0";
             optional = true;
             features = [ "rkyv" ];
+          }
+          {
+            name = "meta-signal-curriculum-nexus";
+            packageId = "meta-signal-curriculum-nexus";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "mio";
@@ -344,7 +354,7 @@ rec {
           }
           {
             name = "protos";
-            packageId = "protos";
+            packageId = "protos 0.34.2";
             optional = true;
           }
           {
@@ -352,6 +362,12 @@ rec {
             packageId = "rkyv";
             usesDefaultFeatures = false;
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "rustix";
+            packageId = "rustix";
+            target = { target, features }: ("linux" == target."os" or null);
+            features = [ "fs" "net" "process" ];
           }
           {
             name = "sha2";
@@ -368,7 +384,7 @@ rec {
           {
             name = "tokio";
             packageId = "tokio";
-            features = [ "rt-multi-thread" "net" "io-util" "signal" "time" ];
+            features = [ "rt-multi-thread" "net" "io-util" "signal" "time" "macros" ];
           }
         ];
         buildDependencies = [
@@ -388,7 +404,7 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
-      "datom-codec" = rec {
+      "datom-codec 0.33.1" = rec {
         crateName = "datom-codec";
         version = "0.33.1";
         edition = "2024";
@@ -402,12 +418,12 @@ rec {
         dependencies = [
           {
             name = "datom-codec-derive";
-            packageId = "datom-codec-derive";
+            packageId = "datom-codec-derive 0.32.3";
             rename = "derive";
           }
           {
             name = "protos";
-            packageId = "protos";
+            packageId = "protos 0.33.0";
           }
           {
             name = "rkyv";
@@ -422,7 +438,41 @@ rec {
         };
         resolvedDefaultFeatures = [ "rkyv" ];
       };
-      "datom-codec-derive" = rec {
+      "datom-codec 0.35.0" = rec {
+        crateName = "datom-codec";
+        version = "0.35.0";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/datom-codec";
+          rev = "8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f";
+          sha256 = "0cszqvhc6vs0n0ryqapnzlgga6fsj9nkbk0yil6mvd8vi9y2w33k";
+        };
+        libName = "datom_codec";
+        dependencies = [
+          {
+            name = "datom-codec-derive";
+            packageId = "datom-codec-derive 0.33.0";
+            rename = "derive";
+          }
+          {
+            name = "protos";
+            packageId = "protos 0.34.2";
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+        ];
+        features = {
+          "rkyv" = [ "dep:rkyv" "protos/rkyv" ];
+        };
+        resolvedDefaultFeatures = [ "rkyv" ];
+      };
+      "datom-codec-derive 0.32.3" = rec {
         crateName = "datom-codec-derive";
         version = "0.32.3";
         edition = "2024";
@@ -431,6 +481,35 @@ rec {
           url = "https://github.com/LiGoldragon/datom-codec";
           rev = "09a0526949b043f921b6d3ce115b7f455291f2e2";
           sha256 = "18cplyk9f5nrqs35fgqpimfi507l38qvkmkx3z2qm2vwi1rlii2d";
+        };
+        procMacro = true;
+        libName = "datom_codec_derive";
+        dependencies = [
+          {
+            name = "proc-macro2";
+            packageId = "proc-macro2";
+          }
+          {
+            name = "quote";
+            packageId = "quote";
+          }
+          {
+            name = "syn";
+            packageId = "syn 2.0.119";
+            features = [ "full" ];
+          }
+        ];
+
+      };
+      "datom-codec-derive 0.33.0" = rec {
+        crateName = "datom-codec-derive";
+        version = "0.33.0";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/datom-codec";
+          rev = "8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f";
+          sha256 = "0cszqvhc6vs0n0ryqapnzlgga6fsj9nkbk0yil6mvd8vi9y2w33k";
         };
         procMacro = true;
         libName = "datom_codec_derive";
@@ -570,7 +649,7 @@ rec {
         dependencies = [
           {
             name = "datom-codec";
-            packageId = "datom-codec";
+            packageId = "datom-codec 0.33.1";
             features = [ "rkyv" ];
           }
           {
@@ -583,7 +662,7 @@ rec {
           }
           {
             name = "protos";
-            packageId = "protos";
+            packageId = "protos 0.33.0";
             features = [ "rkyv" ];
           }
           {
@@ -1202,7 +1281,7 @@ rec {
           "default" = [ "std" "general" "errno" ];
           "rustc-dep-of-std" = [ "core" "no_std" ];
         };
-        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "ioctl" "no_std" ];
+        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "if_ether" "ioctl" "net" "netlink" "no_std" "prctl" "xdp" ];
       };
       "log" = rec {
         crateName = "log";
@@ -1246,6 +1325,49 @@ rec {
           "use_std" = [ "std" ];
         };
         resolvedDefaultFeatures = [ "alloc" "default" "std" ];
+      };
+      "meta-signal-curriculum-nexus" = rec {
+        crateName = "meta-signal-curriculum-nexus";
+        version = "0.1.1";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus";
+          rev = "41521e90149b1f1f5c7cab74bccbc804fd505b69";
+          sha256 = "15x897dvfhfhidz2xkimyl3s7i427w7b0l1wcjfrhkm918021kmj";
+        };
+        libName = "meta_signal_curriculum_nexus";
+        dependencies = [
+          {
+            name = "mio";
+            packageId = "mio";
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "net" "io-util" "time" "signal" "macros" "tracing" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+        ];
+        buildDependencies = [
+          {
+            name = "ethos-zero";
+            packageId = "ethos-zero";
+          }
+        ];
+        features = {
+          "datom" = [ "dep:datom-codec" "dep:protos" ];
+        };
+        resolvedDefaultFeatures = [ "default" ];
       };
       "mio" = rec {
         crateName = "mio";
@@ -1453,7 +1575,7 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "proc-macro" ];
       };
-      "protos" = rec {
+      "protos 0.33.0" = rec {
         crateName = "protos";
         version = "0.33.0";
         edition = "2024";
@@ -1462,6 +1584,30 @@ rec {
           url = "https://github.com/LiGoldragon/protos";
           rev = "c93b598025984f8a73e70aa18b8e8a6fdfdfdfd8";
           sha256 = "00rwpzkxqmwhmxr2dkv9ay9wfvjxbprvvv23lfxmqamm2264r2gb";
+        };
+        dependencies = [
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+        ];
+        features = {
+          "rkyv" = [ "dep:rkyv" ];
+        };
+        resolvedDefaultFeatures = [ "rkyv" ];
+      };
+      "protos 0.34.2" = rec {
+        crateName = "protos";
+        version = "0.34.2";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/protos";
+          rev = "88d3cdb6a59ac7399c81a672e2c469a85e4743cb";
+          sha256 = "00m91l33ajdlrbrrz8m1wm4v2jj943rdfk9122kha32dyzzpk4v2";
         };
         dependencies = [
           {
@@ -1843,7 +1989,7 @@ rec {
           "thread" = [ "linux-raw-sys/prctl" ];
           "use-libc" = [ "libc_errno" "libc" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "default" "fs" "std" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "fs" "net" "process" "std" ];
       };
       "rustversion" = rec {
         crateName = "rustversion";
@@ -1993,24 +2139,24 @@ rec {
       };
       "signal-curriculum-nexus" = rec {
         crateName = "signal-curriculum-nexus";
-        version = "0.3.3";
+        version = "0.12.4";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "302b7a4d622ff612ab92f0585d07012d7c3e9f8a";
-          sha256 = "1jybafg7493qh6bxv046lcx5zmb6ywkr0dj0vrgk8i5zd29h8mci";
+          rev = "7d31d92dfe97c76567d334306c49bdaa8ab1816e";
+          sha256 = "1jfywlgygqgbak6bmza8q6zxl6igq8djlwsx294wv11sy0w5q7m7";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [
           {
             name = "datom-codec";
-            packageId = "datom-codec";
+            packageId = "datom-codec 0.35.0";
             optional = true;
           }
           {
             name = "protos";
-            packageId = "protos";
+            packageId = "protos 0.34.2";
             optional = true;
           }
           {

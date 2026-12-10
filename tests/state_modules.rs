@@ -1,5 +1,5 @@
 use curriculum::{
-    registry::{ModuleIdentityConversion, SkillRegistry},
+    registry::{ModuleIdentityConversion, ModuleReferenceConversion, SkillRegistry},
     startup,
 };
 use signal_curriculum_nexus::{
@@ -72,8 +72,8 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
             faculty_domain: FacultyDomain("Heartbeat".into()),
         },
         system_modules: SystemModules(vec![
-            "spirit:core:0".module_identity().unwrap(),
-            "intent:main-flow:0".module_identity().unwrap(),
+            "spirit:core:0".module_reference().unwrap(),
+            "intent:main-flow:0".module_reference().unwrap(),
         ]),
         user_modules: UserModules(vec![]),
         flow_id_vector: vec![],
@@ -89,7 +89,10 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
             .all(|row| row.module_identity != identity)
     );
 
-    selection.system_modules.0.push(identity);
+    selection
+        .system_modules
+        .0
+        .push("state:hosts:0".module_reference().unwrap());
     assert_eq!(
         startup::compose(&registry, temporary.path(), &selection).unwrap_err(),
         "module has the wrong startup placement: state:hosts:0"

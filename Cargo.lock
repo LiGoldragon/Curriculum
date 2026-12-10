@@ -79,14 +79,16 @@ dependencies = [
 
 [[package]]
 name = "curriculum"
-version = "0.3.26"
+version = "0.3.27"
 dependencies = [
- "datom-codec",
+ "datom-codec 0.35.0",
  "ethos-zero",
+ "meta-signal-curriculum-nexus",
  "mio",
  "nexus",
- "protos",
+ "protos 0.34.2",
  "rkyv",
+ "rustix",
  "sha2",
  "signal-curriculum-nexus",
  "tempfile",
@@ -99,8 +101,18 @@ name = "datom-codec"
 version = "0.33.1"
 source = "git+https://github.com/LiGoldragon/datom-codec?rev=09a0526#09a0526949b043f921b6d3ce115b7f455291f2e2"
 dependencies = [
- "datom-codec-derive",
- "protos",
+ "datom-codec-derive 0.32.3",
+ "protos 0.33.0",
+ "rkyv",
+]
+
+[[package]]
+name = "datom-codec"
+version = "0.35.0"
+source = "git+https://github.com/LiGoldragon/datom-codec?rev=8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f#8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f"
+dependencies = [
+ "datom-codec-derive 0.33.0",
+ "protos 0.34.2",
  "rkyv",
 ]
 
@@ -108,6 +120,16 @@ dependencies = [
 name = "datom-codec-derive"
 version = "0.32.3"
 source = "git+https://github.com/LiGoldragon/datom-codec?rev=09a0526#09a0526949b043f921b6d3ce115b7f455291f2e2"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "datom-codec-derive"
+version = "0.33.0"
+source = "git+https://github.com/LiGoldragon/datom-codec?rev=8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f#8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -157,10 +179,10 @@ name = "ethos-zero"
 version = "28.0.0"
 source = "git+https://github.com/LiGoldragon/ethos-zero?rev=970459d#970459d100ddee5f62a76c05642ecfabefba6329"
 dependencies = [
- "datom-codec",
+ "datom-codec 0.33.1",
  "prettyplease",
  "proc-macro2",
- "protos",
+ "protos 0.33.0",
  "quote",
  "rkyv",
  "syn 3.0.5",
@@ -366,6 +388,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "meta-signal-curriculum-nexus"
+version = "0.1.1"
+source = "git+https://github.com/LiGoldragon/meta-signal-curriculum-nexus?rev=41521e90149b1f1f5c7cab74bccbc804fd505b69#41521e90149b1f1f5c7cab74bccbc804fd505b69"
+dependencies = [
+ "ethos-zero",
+ "mio",
+ "rkyv",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "mio"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -443,6 +477,14 @@ dependencies = [
 name = "protos"
 version = "0.33.0"
 source = "git+https://github.com/LiGoldragon/protos?rev=c93b598#c93b598025984f8a73e70aa18b8e8a6fdfdfdfd8"
+dependencies = [
+ "rkyv",
+]
+
+[[package]]
+name = "protos"
+version = "0.34.2"
+source = "git+https://github.com/LiGoldragon/protos?rev=88d3cdb6a59ac7399c81a672e2c469a85e4743cb#88d3cdb6a59ac7399c81a672e2c469a85e4743cb"
 dependencies = [
  "rkyv",
 ]
@@ -592,12 +634,12 @@ dependencies = [
 
 [[package]]
 name = "signal-curriculum-nexus"
-version = "0.3.3"
-source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=302b7a4d622ff612ab92f0585d07012d7c3e9f8a#302b7a4d622ff612ab92f0585d07012d7c3e9f8a"
+version = "0.12.4"
+source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=7d31d92dfe97c76567d334306c49bdaa8ab1816e#7d31d92dfe97c76567d334306c49bdaa8ab1816e"
 dependencies = [
- "datom-codec",
+ "datom-codec 0.35.0",
  "ethos-zero",
- "protos",
+ "protos 0.34.2",
  "rkyv",
 ]
 

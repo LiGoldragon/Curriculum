@@ -39,9 +39,17 @@ pub fn identity(text: &str) -> signal_curriculum_nexus::ModuleIdentity {
     signal_curriculum_nexus::ModuleIdentity {
         module_kind,
         module_subject,
-        versions: signal_curriculum_nexus::Versions::Single(signal_curriculum_nexus::Version(
-            version,
-        )),
+        number: number(version),
+    }
+}
+
+pub fn reference(text: &str) -> signal_curriculum_nexus::ModuleReference {
+    use signal_curriculum_nexus::{ModuleReference, ReferenceVersion};
+    let parsed = identity(text);
+    ModuleReference {
+        module_kind: parsed.module_kind,
+        module_subject: parsed.module_subject,
+        reference_version: ReferenceVersion::Single(parsed.number.version),
     }
 }
 
@@ -49,7 +57,16 @@ fn invalid_identity(text: &str) -> signal_curriculum_nexus::ModuleIdentity {
     signal_curriculum_nexus::ModuleIdentity {
         module_kind: signal_curriculum_nexus::ModuleKind::Vision,
         module_subject: signal_curriculum_nexus::ModuleSubject(text.into()),
-        versions: signal_curriculum_nexus::Versions::Single(signal_curriculum_nexus::Version(0)),
+        number: number(0),
+    }
+}
+
+fn number(version: i64) -> signal_curriculum_nexus::Number {
+    use signal_curriculum_nexus::{Number, Revision, Subversion, Version};
+    Number {
+        version: Version(version),
+        subversion: Subversion(0),
+        revision: Revision(0),
     }
 }
 

@@ -4,7 +4,7 @@ use curriculum::{generated::*, registry::SkillRegistry, roles};
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::*;
 use std::fs;
-use support::identity;
+use support::reference;
 fn fixture(base: &std::path::Path) -> (SkillRegistry, Roles, RoleSelection) {
     let roots = [base.join("psyche"), base.join("mind"), base.join("field")];
     for root in &roots {
@@ -33,10 +33,10 @@ fn fixture(base: &std::path::Path) -> (SkillRegistry, Roles, RoleSelection) {
             model_id: ModelId("sonnet".into()),
             effort: Effort::Medium,
             permission: Permission::Unrestricted,
-            description_module: DescriptionModule(identity("role:illustrator-description:0")),
+            description_module: DescriptionModule(reference("role:illustrator-description:0")),
             context_modules: ContextModules(vec![
-                identity("role:illustrator-svg:0"),
-                identity("compensation:illustration:0"),
+                reference("role:illustrator-svg:0"),
+                reference("compensation:illustration:0"),
             ]),
             role_tools: RoleTools::Explicit(vec![]),
             role_callers: RoleCallers::Only(vec![CallerFaculty {
@@ -148,14 +148,32 @@ fn role_modules_share_description_heads_and_exact_hashes_on_claude_and_codex() {
         for (row, (id, description, authored_body, rendered_body)) in
             result.context_provenance_vector.iter().zip(expected)
         {
-            assert_eq!(row.module_identity.identity_text().unwrap(), id);
+            assert_eq!(
+                row.module_identity.identity_text().unwrap(),
+                format!("{id}.0.0")
+            );
             let interior = format!("{description}\n\n{rendered_body}");
             if id == "role:illustrator-description:0" {
                 assert_eq!(result.description_text.0, interior);
+                assert!(matches!(
+                    row.context_rendering,
+                    signal_curriculum_nexus::ContextRendering::SeparateDescription
+                ));
             } else {
-                let segment =
-                    format!("\n<!-- module: {id} -->\n{interior}\n<!-- end-module: {id} -->\n");
+                let header = match id {
+                    "role:illustrator-svg:0" => "# { Role illustrator-svg 0.0.0 }",
+                    "compensation:illustration:0" => "# { Compensation illustration 0.0.0 }",
+                    _ => unreachable!(),
+                };
+                let segment = format!("{header}\n## {description}\n\n{rendered_body}");
                 assert_eq!(result.context_text.0.matches(&segment).count(), 1, "{id}");
+                let signal_curriculum_nexus::ContextRendering::Markdown(evidence) =
+                    &row.context_rendering
+                else {
+                    panic!("missing Markdown evidence: {id}");
+                };
+                assert_eq!(evidence.segment_byte_length.0, segment.len() as i64);
+                assert_eq!(evidence.segment_sha256.0, digest(&segment));
             }
             assert_eq!(row.rendered_sha256.0, digest(&interior), "{id}");
             assert_eq!(row.body_sha256.0, digest(authored_body), "{id}");
@@ -180,7 +198,7 @@ fn inline_paths_missing_ambiguous_roles_and_invalid_caller_tool_data_refuse() {
         "role:missing:0",
     ] {
         let mut d = data.clone();
-        d.role_definition_vector[0].context_modules = ContextModules(vec![identity(value)]);
+        d.role_definition_vector[0].context_modules = ContextModules(vec![reference(value)]);
         assert!(roles::compose(&registry, &d, &selection).is_err());
     }
     let mut d = data.clone();
@@ -209,14 +227,14 @@ fn a_role_naming_a_module_the_belief_repositories_lack_is_refused_naming_the_mod
     d.role_definition_vector[0]
         .context_modules
         .0
-        .push(identity("knowledge:book-making:0"));
+        .push(reference("knowledge:book-making:0"));
     assert_eq!(
         roles::compose(&registry, &d, &selection).unwrap_err(),
         "missing module knowledge:book-making:0"
     );
     let mut d = data;
     d.role_definition_vector[0].description_module =
-        DescriptionModule(identity("role:absent-description:0"));
+        DescriptionModule(reference("role:absent-description:0"));
     assert_eq!(
         roles::compose(&registry, &d, &selection).unwrap_err(),
         "missing module role:absent-description:0"
@@ -233,7 +251,7 @@ fn write_source(
 }
 
 #[test]
-fn role_binding_composes_all_actual_spans_once_with_actual_provenance() {
+fn role_prefixes_select_one_point_and_keep_the_authored_markers() {
     let tmp = tempfile::tempdir().unwrap();
     let roots = [
         tmp.path().join("psyche"),
@@ -245,15 +263,15 @@ fn role_binding_composes_all_actual_spans_once_with_actual_provenance() {
         fs::write(root.join("modules.datom"), "[]\n").unwrap();
     }
     write_source(roots[2].join("descriptions/0.md"), "Description.").unwrap();
-    write_source(roots[2].join("descriptions/0-2.md"), "Second.").unwrap();
+    write_source(roots[2].join("descriptions/0.2.0.md"), "Second.").unwrap();
     write_source(roots[2].join("context/1.md"), "Single.").unwrap();
-    write_source(roots[2].join("context/0-2.md"), "Span.").unwrap();
+    write_source(roots[2].join("context/1.2.0.md"), "Newer.").unwrap();
     fs::write(
         roots[2].join("modules.datom"),
         "[ { { Role description Single.0 } «descriptions/0.md» }
-  { { Role description Span.{ 0 2 } } «descriptions/0-2.md» }
+  { { Role description Number.{ 0 2 0 } } «descriptions/0.2.0.md» }
   { { Role context Single.1 } «context/1.md» }
-  { { Role context Span.{ 0 2 } } «context/0-2.md» } ]\n",
+  { { Role context Number.{ 1 2 0 } } «context/1.2.0.md» } ]\n",
     )
     .unwrap();
     let registry = SkillRegistry::from_context_repositories(
@@ -268,8 +286,8 @@ fn role_binding_composes_all_actual_spans_once_with_actual_provenance() {
             model_id: ModelId("luna".into()),
             effort: Effort::Medium,
             permission: Permission::Unrestricted,
-            description_module: DescriptionModule(identity("role:description:0")),
-            context_modules: ContextModules(vec![identity("role:context:1")]),
+            description_module: DescriptionModule(reference("role:description:0")),
+            context_modules: ContextModules(vec![reference("role:context:1")]),
             role_tools: RoleTools::Explicit(vec![]),
             role_callers: RoleCallers::Only(vec![CallerFaculty {
                 faculty_role: FacultyRole("Code".into()),
@@ -292,21 +310,16 @@ fn role_binding_composes_all_actual_spans_once_with_actual_provenance() {
             .iter()
             .map(|module| module.module_identity.identity_text().unwrap())
             .collect::<Vec<_>>(),
-        [
-            "role:description:0",
-            "role:description:0-2",
-            "role:context:1",
-            "role:context:0-2"
-        ]
+        ["role:description:0.2.0", "role:context:1.2.0"]
     );
-    assert_eq!(result.description_text.0, "Description.\n\nSecond.");
+    assert_eq!(result.description_text.0, "Second.");
     assert!(
         result
             .context_text
             .0
-            .contains("Module IDs: role:context:1, role:context:0-2")
+            .contains("Module IDs: role:context:1.2.0")
     );
-    assert_eq!(result.context_text.0.matches("Span.").count(), 1);
+    assert_eq!(result.context_text.0.matches("Newer.").count(), 1);
 }
 
 #[test]
@@ -360,5 +373,37 @@ fn role_allowlist_names_distinct_faculties_not_models() {
             roles::validate(&roles).unwrap_err(),
             "invalid or duplicate caller faculty"
         );
+    }
+}
+
+#[cfg(feature = "datom")]
+#[test]
+fn role_file_rejects_retired_selectors_at_the_datom_boundary() {
+    use curriculum::generated::RolesDocument;
+    use datom_codec::{Actualizing, Budget, Potential};
+    use protos::ReaderBudget;
+
+    for selector in ["Span.{ 0 1 }", "All", "all"] {
+        let description = format!("{{ Role description {selector} }}");
+        let context = "{ Role context Single.0 }";
+        for (description, context) in [
+            (description.as_str(), context),
+            (context, description.as_str()),
+        ] {
+            let text = format!(
+                "Roles.{{ [ {{ worker CodexAgent sol High Restricted {description} [ {context} ] Inherit Any }} ] }}"
+            );
+            assert!(
+                Potential::<RolesDocument>::from(text)
+                    .actualize(&mut Budget {
+                        remaining: 8192,
+                        reader: ReaderBudget::try_from(8192).unwrap(),
+                        depth: 0,
+                        maximum_depth: 64,
+                    })
+                    .is_err(),
+                "{selector}"
+            );
+        }
     }
 }

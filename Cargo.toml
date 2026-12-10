@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.3.26"
+version = "0.3.27"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -32,18 +32,27 @@ name = "curriculum-publication"
 path = "src/publication_main.rs"
 required-features = ["datom"]
 
+[[bin]]
+name = "curriculum-context-export"
+path = "src/context_export_main.rs"
+required-features = ["datom"]
+
 [dependencies]
 sha2 = "=0.10.9"
-datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526", features = ["rkyv"], optional = true }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f", features = ["rkyv"], optional = true }
 nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "69946db066bb70bdbc1fd7dbf5e6c88dcf05c363" }
 # The wire contract: Input, Output and the Answering capabilities.
-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "302b7a4d622ff612ab92f0585d07012d7c3e9f8a" }
-protos = { git = "https://github.com/LiGoldragon/protos", rev = "c93b598", optional = true }
+signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "7d31d92dfe97c76567d334306c49bdaa8ab1816e" }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "88d3cdb6a59ac7399c81a672e2c469a85e4743cb", optional = true }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "signal", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "signal", "time", "macros"] }
 # The build base builds mio with its default log feature everywhere; this crate carries that edge.
 mio = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+meta-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus", rev = "41521e90149b1f1f5c7cab74bccbc804fd505b69" }
+rustix = { version = "=1.1.4", features = ["fs", "net", "process"] }
 
 # curriculum.ethos, memory.ethos and emission.ethos are generated into
 # src/generated.rs, src/memory.rs and src/emission.rs by ethos-zero; the build script fails when the committed Rust
@@ -58,6 +67,11 @@ tempfile = "3"
 [[test]]
 name = "nexus_roundtrip"
 path = "tests/nexus_roundtrip.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "context_export"
+path = "tests/context_export.rs"
 required-features = ["datom"]
 
 [lints.rust]

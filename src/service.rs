@@ -1,13 +1,12 @@
 use crate::{
     memory::SkillMemory,
-    registry::{
-        ExpandsSkills, IdentityText, ModuleIdentityConversion, SkillRegistry, SourceConfiguration,
-    },
+    registry::{ReferenceText, ResolvedSkill, SkillRegistry, SourceConfiguration},
 };
 use nexus::{Admission, Changed, MemoryHandle, Nexus, Operating, Remembering, Signaling};
 use signal_curriculum_nexus::{
-    Answerable, Answering, Input, Module, ModuleDescription, ModuleIdentity, Output,
-    ResolvedModule, RoleComposition, RoleSelection, StartupComposition, StartupSelection,
+    Answerable, Answering, Input, MatchedStartupComposition, MatchedStartupSelection, Module,
+    ModuleDescription, ModuleIdentity, ModuleReference, Output, ResolvedModule, RoleComposition,
+    RoleSelection, StartupComposition, StartupRefusal, StartupSelection,
 };
 use std::path::PathBuf;
 
@@ -51,6 +50,22 @@ pub struct Curriculum {
     memory: SkillMemory,
 }
 
+impl Curriculum {
+    fn resolve_references(
+        &self,
+        requested: &[ModuleReference],
+    ) -> Result<Vec<ResolvedSkill>, String> {
+        let spellings = references(requested)?;
+        let selected = requested
+            .iter()
+            .zip(&spellings)
+            .map(|(reference, spelling)| self.registry.resolve_reference(reference, spelling));
+        self.registry
+            .expand_bindings(selected)
+            .map_err(|error| error.to_string())
+    }
+}
+
 impl Answering for Curriculum {
     fn modules(&self) -> Result<Vec<Module>, Output> {
         self.registry
@@ -66,27 +81,26 @@ impl Answering for Curriculum {
 
     fn resolve_skills(
         &self,
-        module_identity_vector: &Vec<ModuleIdentity>,
+        module_reference_vector: &Vec<ModuleReference>,
     ) -> Result<Vec<ModuleIdentity>, Output> {
-        let identities = identities(module_identity_vector).map_err(Output::Rejected)?;
-        let skills = self
-            .registry
-            .expand_skills(&identities)
-            .map_err(|e| Output::Rejected(e.to_string()))?;
-        skills
+        Ok(self
+            .resolve_references(module_reference_vector)
+            .map_err(Output::Rejected)?
             .into_iter()
-            .map(|skill| skill.name.as_str().module_identity())
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(Output::Rejected)
+            .map(|skill| skill.identity)
+            .collect())
     }
 
     fn resolve_sources(
         &self,
-        module_identity_vector: &Vec<ModuleIdentity>,
+        module_reference_vector: &Vec<ModuleReference>,
     ) -> Result<Vec<ResolvedModule>, Output> {
-        self.registry
-            .resolved_sources(&identities(module_identity_vector).map_err(Output::Rejected)?)
-            .map_err(|e| Output::Rejected(e.to_string()))
+        self.resolve_references(module_reference_vector)
+            .map_err(Output::Rejected)?
+            .into_iter()
+            .map(|skill| self.registry.describe(&skill))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| Output::Rejected(error.to_string()))
     }
 
     fn compose_startup(
@@ -106,6 +120,42 @@ impl Answering for Curriculum {
                 Output::Rejected("no server-declared ID-only roles metadata".into())
             })?;
         crate::roles::compose(&self.registry, roles, role_selection).map_err(Output::Rejected)
+    }
+
+    /// The typed startup on the ordinary wire: the one matched composition,
+    /// refused through `Rejected`, whose text diagnoses and is not parsed.
+    fn compose_matched_startup(
+        &self,
+        matched_startup_selection: &MatchedStartupSelection,
+    ) -> Result<MatchedStartupComposition, Output> {
+        let records_root = std::env::var_os("CURRICULUM_RECORDS_DIR")
+            .map(PathBuf::from)
+            .ok_or_else(|| Output::Rejected("missing CURRICULUM_RECORDS_DIR".into()))?;
+        crate::compose_matched_startup(
+            &self.registry,
+            &records_root,
+            matched_startup_selection.clone(),
+        )
+        .map_err(|refusal| Output::Rejected(refusal.diagnosis()))
+    }
+}
+
+/// The text a refused matched startup carries in `Rejected`.
+trait DiagnosesRefusal {
+    fn diagnosis(&self) -> String;
+}
+
+impl DiagnosesRefusal for StartupRefusal {
+    fn diagnosis(&self) -> String {
+        match self {
+            StartupRefusal::InvalidSelection(reason) => format!("invalid selection: {reason}"),
+            StartupRefusal::Unheld(selector) => format!("unheld module: {}", selector.0),
+            StartupRefusal::RecordMissing(reason) => format!("record missing: {reason}"),
+            StartupRefusal::RegistryUnavailable(reason) => {
+                format!("registry unavailable: {reason}")
+            }
+            StartupRefusal::SourceIntegrity(reason) => format!("source integrity: {reason}"),
+        }
     }
 }
 
@@ -127,9 +177,11 @@ impl Operating<SkillMemory> for CurriculumOperation {
     }
 }
 
-/// The registry names a module by its identity's text.
-fn identities(ids: &[ModuleIdentity]) -> Result<Vec<String>, String> {
-    ids.iter().map(|id| id.identity_text()).collect()
+fn references(references: &[ModuleReference]) -> Result<Vec<String>, String> {
+    references
+        .iter()
+        .map(|reference| reference.reference_text())
+        .collect()
 }
 
 pub struct CurriculumSignal;
@@ -193,7 +245,8 @@ impl Nexus for CurriculumNexus {
 #[cfg(test)]
 mod tests {
     use signal_curriculum_nexus::{
-        Input, ModuleIdentity, ModuleKind, ModuleSubject, Output, Version, Versions,
+        Input, ModuleIdentity, ModuleKind, ModuleReference, ModuleSubject, Number, Output,
+        ReferenceVersion, Revision, Subversion, Version,
     };
 
     use super::CurriculumSignal;
@@ -203,13 +256,21 @@ mod tests {
         ModuleIdentity {
             module_kind: kind,
             module_subject: ModuleSubject(subject.into()),
-            versions: Versions::Single(Version(0)),
+            number: Number {
+                version: Version(0),
+                subversion: Subversion(0),
+                revision: Revision(0),
+            },
         }
     }
 
     #[test]
     fn signal_decodes_and_answers_only_archived_types() {
-        let input = Input::ResolveSkills(vec![identity(ModuleKind::Knowledge, "main-flow")]);
+        let input = Input::ResolveSkills(vec![ModuleReference {
+            module_kind: ModuleKind::Knowledge,
+            module_subject: ModuleSubject("main-flow".into()),
+            reference_version: ReferenceVersion::Single(Version(0)),
+        }]);
         let encoded = rkyv::to_bytes::<rkyv::rancor::Error>(&input).expect("archive input");
         assert_eq!(CurriculumSignal.decode(&encoded), Some(input));
         assert_eq!(

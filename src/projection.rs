@@ -127,7 +127,7 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
                     Ok(RoleSourceProvenance {
                         module_identity_text: ModuleIdentityText(
                             item.module_identity
-                                .identity_text()
+                                .authored_identity_text(Path::new(&item.source_relative_path.0))
                                 .map_err(Error::Identity)?,
                         ),
                         repository_name: item.repository_name.clone(),
@@ -342,10 +342,10 @@ mod tests {
         projection_types::{CurriculumSocket, RoleProjection, WorkspaceRoot},
     };
     use signal_curriculum_nexus::{
-        BodySha256, ContextPayloadSha256, ContextProvenance, ContextText, DescriptionPayloadSha256,
-        DescriptionText, ModelId, ModuleIdentity, ModuleKind, ModuleSubject, RenderedSha256,
-        RepositoryName, RoleCallers, RoleName, SourceRelativePath, SourceRevision, SourceSha256,
-        StartupPlacement, Version, Versions,
+        BodySha256, ContextPayloadSha256, ContextProvenance, ContextRendering, ContextText,
+        DescriptionPayloadSha256, DescriptionText, ModelId, ModuleIdentity, ModuleKind,
+        ModuleSubject, Number, RenderedSha256, RepositoryName, Revision, RoleCallers, RoleName,
+        SourceRelativePath, SourceRevision, SourceSha256, StartupPlacement, Subversion, Version,
     };
     use std::{os::unix::net::UnixListener, thread};
     use tempfile::TempDir;
@@ -387,16 +387,21 @@ mod tests {
                 module_identity: ModuleIdentity {
                     module_kind: ModuleKind::Notion,
                     module_subject: ModuleSubject("module".into()),
-                    versions: Versions::Single(Version(0)),
+                    number: Number {
+                        version: Version(0),
+                        subversion: Subversion(0),
+                        revision: Revision(0),
+                    },
                 },
                 repository_name: RepositoryName("psyche-skills".into()),
                 source_revision: SourceRevision("revision".into()),
-                source_relative_path: SourceRelativePath("skills/role-module.md".into()),
+                source_relative_path: SourceRelativePath("notion/module/0.md".into()),
                 source_sha256: SourceSha256("source".into()),
                 body_sha256: BodySha256("body".into()),
                 rendered_sha256: RenderedSha256("rendered".into()),
                 startup_placement: StartupPlacement::System,
                 integer: 0,
+                context_rendering: ContextRendering::SeparateDescription,
             }],
             description_payload_sha256: DescriptionPayloadSha256("description".into()),
             context_payload_sha256: ContextPayloadSha256("context".into()),

@@ -1,4 +1,9 @@
 mod support;
+use curriculum::registry::IdentityText;
+use datom_codec::{Actualizing, Budget, Potential};
+use protos::ReaderBudget;
+use sha2::{Digest, Sha256};
+use signal_curriculum_nexus::Output;
 use std::{
     fs,
     process::{Child, Command, Stdio},
@@ -73,15 +78,42 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
         "---\ndescription: instruction\ndependencies: [rationale:representation:0]\nplacement: user\n---\nEXACT_USER_BODY\n{\"message\":{\"usage\":{\"input_tokens\":2}}}\n",
     )
     .unwrap();
+    let state_modules = [
+        ("astra-staffing", "EXACT_ASTRA_STAFFING_STATE"),
+        ("hosts", "EXACT_HOSTS_STATE"),
+        ("openai-abundance", "EXACT_OPENAI_ABUNDANCE_STATE"),
+        ("timeline", "EXACT_TIMELINE_STATE"),
+    ];
+    for (subject, body) in state_modules {
+        write_source(roots[2].join(format!("state/{subject}/0.md")), body).unwrap();
+    }
     let roles = base.join("roles.datom");
     write_source(
         &roles,
-        "Roles.{ [ { book ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { Compensation illustration Single.0 } { Notion role-witness Single.0 } ] Explicit.[ Read Bash Agent Artifact ArtifactComments ] Only.[ { Operation Book } ] } ] }",
+        "Roles.{ [ { book ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { Compensation illustration Single.0 } { Notion role-witness Single.0 } ] Explicit.[ Read Bash Agent Artifact ArtifactComments ] Only.[ { Operation Book } ] } { statebook ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] Explicit.[ Read ] Any } ] }",
     )
     .unwrap();
     for root in &roots {
         support::declare(root);
     }
+    write_source(
+        roots[0].join("vision/wire/0.3.1.md"),
+        "Earlier wire fixture.\n",
+    )
+    .unwrap();
+    let wire_selected = "Selected wire fixture.\n";
+    write_source(roots[0].join("vision/wire/0.3.2.md"), wire_selected).unwrap();
+    let declarations = roots[0].join("modules.datom");
+    let original = fs::read_to_string(&declarations).unwrap();
+    fs::write(
+        declarations,
+        format!(
+            "{} {{ {{ Vision wire Number.{{ 0 3 1 }} }} «vision/wire/0.3.1.md» }} \
+             {{ {{ Vision wire Number.{{ 0 3 2 }} }} «vision/wire/0.3.2.md» }} ]",
+            original.trim_end().strip_suffix(']').unwrap(),
+        ),
+    )
+    .unwrap();
     let current_psyche_revision = "a".repeat(40);
     let child = Command::new(env!("CARGO_BIN_EXE_curriculum-nexus"))
         .env("XDG_RUNTIME_DIR", &runtime)
@@ -166,6 +198,48 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     assert!(!ordinary_text.contains("Rationale"));
     assert!(!ordinary_text.contains("RATIONALE_SOURCE_BODY"));
 
+    for (_, body) in state_modules {
+        assert!(!text.contains(body), "State entered startup composition");
+    }
+    let state_user = invoke(
+        &runtime,
+        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { State hosts Single.0 } ] [] }",
+    );
+    assert!(state_user.status.success());
+    let state_user_text = String::from_utf8(state_user.stdout).unwrap();
+    assert!(state_user_text.contains("EXACT_HOSTS_STATE"));
+    assert!(state_user_text.contains("field-belief"));
+    assert!(state_user_text.contains("state/hosts/0.md"));
+    let state_system = invoke(
+        &runtime,
+        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] [] [] }",
+    );
+    assert!(!state_system.status.success());
+    assert!(
+        String::from_utf8_lossy(&state_system.stderr)
+            .contains("module has the wrong startup placement: state:hosts:0")
+    );
+    let modules = invoke(&runtime, "ModulesVerbose");
+    assert!(modules.status.success());
+    let module_text = String::from_utf8_lossy(&modules.stdout);
+    assert!(module_text.starts_with("ModulesVerbose."));
+    assert_eq!(module_text.matches("State").count(), state_modules.len());
+    for (subject, _) in state_modules {
+        assert!(module_text.contains(subject));
+    }
+    for (subject, body) in state_modules {
+        let state = invoke(
+            &runtime,
+            &format!("ResolveSources.[ {{ State {subject} Single.0 }} ]"),
+        );
+        assert!(state.status.success());
+        assert!(String::from_utf8_lossy(&state.stdout).contains(body));
+    }
+    assert!(
+        !invoke(&runtime, "ResolveSources.[ { State absent Single.0 } ]")
+            .status
+            .success()
+    );
     let sources = invoke(
         &runtime,
         "ResolveSources.[ { Compensation illustration Single.0 } ]",
@@ -177,10 +251,43 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     let psyche_sources = invoke(&runtime, "ResolveSources.[ { Intent seat Single.0 } ]");
     assert!(psyche_sources.status.success());
     assert!(String::from_utf8_lossy(&psyche_sources.stdout).contains(&current_psyche_revision));
+    let prefix = invoke(&runtime, "ResolveSources.[ { Vision wire Pair.{ 0 3 } } ]");
+    assert!(prefix.status.success());
+    let reply = Potential::<Output>::from(String::from_utf8(prefix.stdout).unwrap())
+        .actualize(&mut Budget {
+            remaining: 1_048_576,
+            reader: ReaderBudget::try_from(1_048_576).unwrap(),
+            depth: 0,
+            maximum_depth: 1024,
+        })
+        .unwrap();
+    let Output::SourcesResolved(rows) = reply else {
+        panic!("expected a typed sources reply");
+    };
+    let [row] = rows.as_slice() else {
+        panic!("expected exactly one resolved source");
+    };
+    assert_eq!(
+        row.module_identity.identity_text().unwrap(),
+        "vision:wire:0.3.2"
+    );
+    assert_eq!(row.source_revision.0, current_psyche_revision);
+    assert_eq!(row.source_relative_path.0, "vision/wire/0.3.2.md");
+    assert_eq!(
+        row.source_sha256.0,
+        format!("{:x}", Sha256::digest(wire_selected))
+    );
     let role = invoke(&runtime, "ComposeRole.{ book ClaudeAgent }");
     assert!(role.status.success());
-    assert!(String::from_utf8_lossy(&role.stdout).contains("Only."));
-    assert!(String::from_utf8_lossy(&role.stdout).contains("EXACT_USER_BODY"));
+    let role_text = String::from_utf8_lossy(&role.stdout);
+    assert!(role_text.contains("Only."));
+    assert!(role_text.contains("EXACT_USER_BODY"));
+    for (_, body) in state_modules {
+        assert!(!role_text.contains(body), "State entered role composition");
+    }
+    let state_role = invoke(&runtime, "ComposeRole.{ statebook ClaudeAgent }");
+    assert!(state_role.status.success());
+    assert!(String::from_utf8_lossy(&state_role.stdout).contains("EXACT_HOSTS_STATE"));
     assert!(
         String::from_utf8_lossy(&role.stdout)
             .contains(r#"{"message":{"usage":{"input_tokens":2}}}"#)
@@ -216,6 +323,8 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     assert!(provenance.contains(&"b".repeat(40)));
 
     for old in [
+        "ResolveSources.[ { Vision wire Span.{ 0 1 } } ]",
+        "ResolveSkills.[ { Vision wire All } ]",
         "RebuildSkills",
         "CheckSkills",
         "EditSkills.{ [] [] [] }",

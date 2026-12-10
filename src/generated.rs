@@ -7,7 +7,29 @@
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct ModuleDeclarations(pub std::vec::Vec<signal_curriculum_nexus::Module>);
+pub enum DeclaredNumber {
+    Single(signal_curriculum_nexus::Version),
+    Number(signal_curriculum_nexus::Number),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct DeclaredModuleIdentity {
+    pub module_kind: signal_curriculum_nexus::ModuleKind,
+    pub module_subject: signal_curriculum_nexus::ModuleSubject,
+    pub declared_number: DeclaredNumber,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ModuleDeclaration {
+    pub declared_module_identity: DeclaredModuleIdentity,
+    pub module_file: signal_curriculum_nexus::ModuleFile,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ModuleDeclarations(pub std::vec::Vec<ModuleDeclaration>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -54,11 +76,11 @@ pub struct ProjectionCandidate {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct DescriptionModule(pub signal_curriculum_nexus::ModuleIdentity);
+pub struct DescriptionModule(pub signal_curriculum_nexus::ModuleReference);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct ContextModules(pub std::vec::Vec<signal_curriculum_nexus::ModuleIdentity>);
+pub struct ContextModules(pub std::vec::Vec<signal_curriculum_nexus::ModuleReference>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -84,4 +106,71 @@ pub struct Roles {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum RolesDocument {
     Roles(Roles),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct RepositorySnapshot {
+    pub repository_name: signal_curriculum_nexus::RepositoryName,
+    pub source_root: signal_curriculum_nexus::SourceRoot,
+    pub source_revision: signal_curriculum_nexus::SourceRevision,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ContextSnapshots {
+    pub first_repository_snapshot: RepositorySnapshot,
+    pub second_repository_snapshot: RepositorySnapshot,
+    pub third_repository_snapshot: RepositorySnapshot,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum OfflineContextRequest {
+    Inspect(ContextSnapshots),
+    Resolve(OfflineContextSelection),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct OfflineContextSelection {
+    pub context_snapshots: ContextSnapshots,
+    pub module_selector_vector: std::vec::Vec<signal_curriculum_nexus::ModuleSelector>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct DeclaredModuleName(pub String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum SkillProjection {
+    Projected,
+    NotProjected,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct AdmittedModule {
+    pub declared_module_name: DeclaredModuleName,
+    pub module_identity: signal_curriculum_nexus::ModuleIdentity,
+    pub repository_name: signal_curriculum_nexus::RepositoryName,
+    pub source_revision: signal_curriculum_nexus::SourceRevision,
+    pub source_relative_path: signal_curriculum_nexus::SourceRelativePath,
+    pub source_sha256: signal_curriculum_nexus::SourceSha256,
+    pub skill_projection: SkillProjection,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ModuleSelection {
+    pub module_selector: signal_curriculum_nexus::ModuleSelector,
+    pub admitted_module: AdmittedModule,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum OfflineContextReply {
+    Inspected(std::vec::Vec<AdmittedModule>),
+    Resolved(std::vec::Vec<ModuleSelection>),
 }

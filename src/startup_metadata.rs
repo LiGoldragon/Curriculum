@@ -19,6 +19,29 @@ pub(crate) fn framed_source(source: &str) -> Result<(&str, &str), String> {
     Ok((header, body))
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Visibility {
+    Start,
+    Skill,
+}
+
+impl Visibility {
+    pub(crate) fn from_header(header: &str) -> Result<Self, String> {
+        let mut fields = header
+            .lines()
+            .filter_map(|line| line.strip_prefix("visibility:"));
+        let value = fields.next().map(str::trim);
+        if fields.next().is_some() {
+            return Err("duplicate visibility field".into());
+        }
+        match value {
+            None | Some("start") => Ok(Self::Start),
+            Some("skill") => Ok(Self::Skill),
+            Some(other) => Err(format!("visibility must be skill or start, got {other}")),
+        }
+    }
+}
+
 pub(crate) fn instructions(source: &str) -> Result<&str, String> {
     let (header, body) = framed_source(source)?;
     let mut keys = std::collections::BTreeSet::new();

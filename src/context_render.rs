@@ -1,15 +1,142 @@
 //! Existing target/raw syntax, now strict about malformed and unknown directives.
-use signal_curriculum_nexus::Target;
+use crate::startup_metadata::sha256;
+use signal_curriculum_nexus::{
+    ContextProvenance, ContextRendering, MarkdownSegment, RenderedDescription, RenderedSha256,
+    ResolvedModule, SegmentByteLength, SegmentSha256, StartupPlacement, Target,
+    markdown::{AuthoredModuleName, SEGMENT_SEPARATOR, prelude},
+};
 
-/// The complete interior of a composed module, shared by both producers.
-pub(crate) fn render_module(target: &Target, source: &str) -> Result<String, String> {
-    let body = crate::startup_metadata::instructions(source)?;
-    let rendered_body = render(target, body)?;
-    let description = render(target, &crate::startup_metadata::description(source)?)?;
-    if description.trim().is_empty() {
-        Ok(rendered_body)
-    } else {
-        Ok(format!("{description}\n\n{rendered_body}"))
+/// Target rendering precedes presentation. The standalone role description
+/// and the kept interior hash retain their previous text.
+pub(crate) struct RenderedModule {
+    description: Option<RenderedDescription>,
+    body: String,
+}
+
+impl RenderedModule {
+    pub(crate) fn from_source(target: &Target, source: &str) -> Result<Self, String> {
+        let body = render(target, crate::startup_metadata::instructions(source)?)?;
+        let description = render(target, &crate::startup_metadata::description(source)?)?;
+        Ok(Self {
+            body,
+            description: (!description.trim().is_empty())
+                .then_some(RenderedDescription(description)),
+        })
+    }
+
+    pub(crate) fn interior(&self) -> String {
+        match &self.description {
+            Some(description) => format!("{}\n\n{}", description.0, self.body),
+            None => self.body.clone(),
+        }
+    }
+
+    pub(crate) fn provenance(
+        &self,
+        source: ResolvedModule,
+        placement: StartupPlacement,
+        ordinal: i64,
+        rendering: ContextRendering,
+    ) -> ContextProvenance {
+        ContextProvenance {
+            module_identity: source.module_identity,
+            repository_name: source.repository_name,
+            source_revision: source.source_revision,
+            source_relative_path: source.source_relative_path,
+            source_sha256: source.source_sha256,
+            body_sha256: source.body_sha256,
+            rendered_sha256: RenderedSha256(sha256(self.interior().as_bytes())),
+            startup_placement: placement,
+            integer: ordinal,
+            context_rendering: rendering,
+        }
+    }
+}
+
+struct Segment {
+    identity: String,
+    text: String,
+}
+
+/// The ordered pieces of one startup placement or the context of one role.
+#[derive(Default)]
+pub(crate) struct ModuleContext {
+    segments: Vec<Segment>,
+}
+
+impl ModuleContext {
+    /// Appends one module's segment. Its ID in the prelude is the registry's
+    /// declared name, the one name selectors resolve and mappings key on;
+    /// the source basename decides only the title and is checked against it.
+    pub(crate) fn push(
+        &mut self,
+        declared_name: &str,
+        module: &ResolvedModule,
+        rendered: &RenderedModule,
+    ) -> Result<ContextRendering, String> {
+        let name =
+            AuthoredModuleName::from_source(&module.module_identity, &module.source_relative_path)
+                .ok_or_else(|| {
+                    format!(
+                        "module name does not match source {}",
+                        module.source_relative_path.0
+                    )
+                })?;
+        let identity = declared_name.to_owned();
+        let description = rendered.description.clone();
+        let mut text = name
+            .opening(description.as_ref())
+            .ok_or_else(|| format!("invalid Markdown description for {identity}"))?;
+        text.push_str(&rendered.body);
+        let evidence = MarkdownSegment {
+            rendered_description_option: description,
+            segment_byte_length: SegmentByteLength(
+                i64::try_from(text.len())
+                    .map_err(|_| format!("module segment too large: {identity}"))?,
+            ),
+            segment_sha256: SegmentSha256(sha256(text.as_bytes())),
+        };
+        self.segments.push(Segment { identity, text });
+        Ok(ContextRendering::Markdown(evidence))
+    }
+
+    pub(crate) fn len(&self) -> i64 {
+        self.segments.len() as i64
+    }
+
+    /// The first startup part owns the full prelude; each part owns the
+    /// separator immediately before its Markdown segment.
+    pub(crate) fn startup_parts(self) -> Vec<String> {
+        if self.segments.is_empty() {
+            return Vec::new();
+        }
+        let ids: Vec<_> = self
+            .segments
+            .iter()
+            .map(|segment| segment.identity.clone())
+            .collect();
+        let mut opening = prelude(&ids);
+        self.segments
+            .into_iter()
+            .map(|segment| {
+                let mut part = std::mem::take(&mut opening);
+                part.push_str(SEGMENT_SEPARATOR);
+                part.push_str(&segment.text);
+                part
+            })
+            .collect()
+    }
+
+    pub(crate) fn startup_text(self) -> String {
+        self.startup_parts().concat()
+    }
+
+    pub(crate) fn role_text(self) -> String {
+        if self.segments.is_empty() {
+            format!("{}\n", prelude(&[]))
+        } else {
+            self.startup_text()
+        }
     }
 }
 

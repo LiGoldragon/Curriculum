@@ -35,7 +35,9 @@ fn verbose_lists_every_current_authored_module_with_exact_source_and_description
         );
         let found: Vec<_> = verbose
             .iter()
-            .filter(|entry| entry.module.module_identity.identity_text().unwrap() == *identity)
+            .filter(|entry| {
+                entry.module.module_identity.identity_text().unwrap() == format!("{identity}.0.0")
+            })
             .collect();
         assert_eq!(found.len(), 1, "{identity}");
         assert_eq!(PathBuf::from(&found[0].module.module_file.0), path);
@@ -56,9 +58,11 @@ fn literal_flat_current_manifests_remain_an_explicit_compatibility_boundary() {
         .unwrap();
         root
     });
-    assert!(SkillRegistry::from_context_repositories(
-        &roots,
-        &["a".repeat(40), "b".repeat(40), "c".repeat(40)]
-    )
-    .is_err());
+    assert!(
+        SkillRegistry::from_context_repositories(
+            &roots,
+            &["a".repeat(40), "b".repeat(40), "c".repeat(40)]
+        )
+        .is_err()
+    );
 }

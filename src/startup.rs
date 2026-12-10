@@ -1,14 +1,14 @@
 //! In-memory startup composition from the server's three authored repositories.
 //! Callers supply module IDs and a faculty name, never paths or text.
 use crate::{
+    context_render::{ModuleContext, RenderedModule},
     faculty::NamesFaculty,
-    registry::{ExpandsSkills, IdentityText, ModuleIdentityConversion, SkillRegistry},
+    registry::{ReferenceText, SkillRegistry},
     startup_metadata::sha256,
 };
 use signal_curriculum_nexus::{
-    ContextProvenance, FlowId, ModuleKind, RecordsPayloadSha256, RecordsText, RenderedSha256,
-    StartupComposition, StartupPlacement, StartupSelection, SystemPayloadSha256, SystemText,
-    UserPayloadSha256, UserText,
+    FlowId, ModuleKind, RecordsPayloadSha256, RecordsText, StartupComposition, StartupPlacement,
+    StartupSelection, SystemPayloadSha256, SystemText, UserPayloadSha256, UserText,
 };
 use std::{collections::BTreeSet, path::Path};
 
@@ -21,67 +21,62 @@ pub fn compose(
         return Err("invalid startup caller faculty".into());
     }
     let mut explicit = BTreeSet::new();
-    for (identities, placement) in [
+    let mut roots = Vec::new();
+    for (references, placement) in [
         (&selection.system_modules.0, StartupPlacement::System),
         (&selection.user_modules.0, StartupPlacement::User),
     ] {
-        for identity in identities {
-            let name = identity.identity_text()?;
-            if !crate::registry::valid_id(&name) || !explicit.insert(name.clone()) {
+        for reference in references {
+            let spelling = reference.reference_text()?;
+            if !explicit.insert(spelling.clone()) {
                 return Err("invalid, duplicate or cross-placement module ID".into());
             }
-            if identity.module_kind.startup_placement().as_ref() != Some(&placement) {
-                return Err(format!("module has the wrong startup placement: {name}"));
+            if module_placement(&reference.module_kind).as_ref() != Some(&placement) {
+                return Err(format!(
+                    "module has the wrong startup placement: {spelling}"
+                ));
             }
+            roots.push((reference, spelling));
         }
     }
-    if explicit.is_empty() {
+    if roots.is_empty() {
         return Err("startup requires at least one authored module".into());
     }
-    let roots: Vec<String> = selection
-        .system_modules
-        .0
-        .iter()
-        .chain(&selection.user_modules.0)
-        .map(|id| id.identity_text())
-        .collect::<Result<Vec<_>, _>>()?;
-    let snapshot = registry.expand_skills(&roots).map_err(|e| e.to_string())?;
-    let mut system = Vec::new();
-    let mut user = Vec::new();
+    let snapshot = registry
+        .expand_bindings(
+            roots
+                .iter()
+                .map(|(reference, spelling)| registry.resolve_reference(reference, spelling)),
+        )
+        .map_err(|error| error.to_string())?;
+    let mut system = ModuleContext::default();
+    let mut user = ModuleContext::default();
+    let mut spirit = false;
+    let mut intent = false;
     let mut provenance = Vec::new();
     for source in snapshot {
-        let kind = source.name.as_str().module_identity()?.module_kind;
-        let Some(placement) = kind.startup_placement() else {
+        let Some(placement) = module_placement(&source.identity.module_kind) else {
             continue;
         };
-        let module = registry.describe(&source).map_err(|e| e.to_string())?;
+        let module = registry
+            .describe(&source)
+            .map_err(|error| error.to_string())?;
+        spirit |= module.module_identity.module_kind == ModuleKind::Spirit;
+        intent |= module.module_identity.module_kind == ModuleKind::Intent;
         let output = match placement {
             StartupPlacement::System => &mut system,
             StartupPlacement::User => &mut user,
         };
-        let ordinal = output.len() as i64;
-        let rendered = crate::context_render::render_module(&selection.target, &source.body)?;
-        let rendered_sha256 = RenderedSha256(sha256(rendered.as_bytes()));
-        output.push((source.name, rendered));
-        provenance.push(ContextProvenance {
-            module_identity: module.module_identity,
-            repository_name: module.repository_name,
-            source_revision: module.source_revision,
-            source_relative_path: module.source_relative_path,
-            source_sha256: module.source_sha256,
-            body_sha256: module.body_sha256,
-            rendered_sha256,
-            startup_placement: placement,
-            integer: ordinal,
-        });
+        let rendered = RenderedModule::from_source(&selection.target, &source.body)?;
+        let ordinal = output.len();
+        let rendering = output.push(&source.name, &module, &rendered)?;
+        provenance.push(rendered.provenance(module, placement, ordinal, rendering));
     }
-    if !system.iter().any(|(id, _)| id.starts_with("spirit:"))
-        || !system.iter().any(|(id, _)| id.starts_with("intent:"))
-    {
+    if !spirit || !intent {
         return Err("startup requires explicit Spirit and seat-intent SYSTEM context".into());
     }
-    let system_text = render(&system);
-    let user_text = render(&user);
+    let system_text = system.startup_text();
+    let user_text = user.startup_text();
     let records_text = records(records_root, &selection.flow_id_vector)?;
     Ok(StartupComposition {
         system_payload_sha256: SystemPayloadSha256(sha256(system_text.as_bytes())),
@@ -94,7 +89,7 @@ pub fn compose(
     })
 }
 
-fn records(root: &Path, flows: &[FlowId]) -> Result<String, String> {
+pub(crate) fn records(root: &Path, flows: &[FlowId]) -> Result<String, String> {
     let root =
         std::fs::canonicalize(root).map_err(|_| "record missing: records root".to_owned())?;
     let mut output = String::new();
@@ -164,36 +159,12 @@ fn records(root: &Path, flows: &[FlowId]) -> Result<String, String> {
     Ok(output)
 }
 
-fn render(modules: &[(String, String)]) -> String {
-    if modules.is_empty() {
-        return String::new();
-    }
-    let mut text = format!(
-        "These are your skills, given here; do not reload them.\n\nModule IDs: {}\n",
-        modules
-            .iter()
-            .map(|(id, _)| id.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    for (id, body) in modules {
-        text.push_str(&format!(
-            "\n<!-- module: {id} -->\n{body}\n<!-- end-module: {id} -->\n"
-        ));
-    }
-    text
-}
-trait PlacesStartupModule {
-    fn startup_placement(&self) -> Option<StartupPlacement>;
-}
-
-impl PlacesStartupModule for ModuleKind {
-    fn startup_placement(&self) -> Option<StartupPlacement> {
-        match self {
-            Self::Spirit | Self::Intent => Some(StartupPlacement::System),
-            Self::Rationale => None,
-            _ => Some(StartupPlacement::User),
-        }
+/// Where a module of this kind is placed in a startup; a Rationale is placed nowhere.
+pub(crate) fn module_placement(kind: &ModuleKind) -> Option<StartupPlacement> {
+    match kind {
+        ModuleKind::Spirit | ModuleKind::Intent => Some(StartupPlacement::System),
+        ModuleKind::Rationale => None,
+        _ => Some(StartupPlacement::User),
     }
 }
 fn flow_id(value: &str) -> bool {

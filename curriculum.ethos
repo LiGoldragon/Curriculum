@@ -2,15 +2,19 @@
 ; signal-curriculum-nexus.
 ;
 ; A source's modules.datom is a ModuleDeclarations: each module's kind,
-; subject and versions, and the file holding its text. The roles file is a
+; subject and declared number, and the file holding its text. The roles file is a
 ; RolesDocument: each role's surface, model, effort and permission, and its
-; modules by identity. A workspace projection writes every module into each
+; modules by reference. A workspace projection writes every module into each
 ; SkillDirectory, rendered for the Target that directory's harness reads,
 ; and answers a ProjectionCandidate.
 Library
-[ :signal_curriculum_nexus:[ ModuleIdentity ModuleSubject ModuleKind Version Versions ModuleFile Module
-                              RepositoryName SourceRevision RoleName Surface ModelId Effort Permission RoleTools RoleCallers ] ]
-[ ModuleDeclarations.Vector<Module>
+[ :signal_curriculum_nexus:[ ModuleReference ModuleSubject ModuleKind Version Number ModuleFile
+                              RepositoryName SourceRevision RoleName Surface ModelId Effort Permission RoleTools RoleCallers
+                              ModuleIdentity ModuleSelector SourceRoot SourceRelativePath SourceSha256 ] ]
+[ DeclaredNumber.[ Single.Version Number.Number ]
+  DeclaredModuleIdentity.{ ModuleKind ModuleSubject DeclaredNumber }
+  ModuleDeclaration.{ DeclaredModuleIdentity ModuleFile }
+  ModuleDeclarations.Vector<ModuleDeclaration>
   SkillDirectory.[ Claude Agents Codex Pi OpenCode ]
   DeploymentDestination.String
   RepositoryRevision.{ RepositoryName SourceRevision }
@@ -18,10 +22,19 @@ Library
   PublishedContentDigest.String
   RendererVersion.String
   ProjectionCandidate.{ DeploymentDestination Vector<RepositoryRevision> PublishedInventoryDigest PublishedContentDigest RendererVersion }
-  DescriptionModule.ModuleIdentity
-  ContextModules.Vector<ModuleIdentity>
+  DescriptionModule.ModuleReference
+  ContextModules.Vector<ModuleReference>
   RoleDefinition.{ RoleName Surface ModelId Effort Permission DescriptionModule ContextModules RoleTools RoleCallers }
   Roles.{ Vector<RoleDefinition> }
-  RolesDocument.[ Roles ] ]
+  RolesDocument.[ Roles ]
+  RepositorySnapshot.{ RepositoryName SourceRoot SourceRevision }
+  ContextSnapshots.{ RepositorySnapshot RepositorySnapshot RepositorySnapshot }
+  OfflineContextRequest.[ Inspect.ContextSnapshots Resolve.OfflineContextSelection ]
+  OfflineContextSelection.{ ContextSnapshots Vector<ModuleSelector> }
+  DeclaredModuleName.String
+  SkillProjection.[ Projected NotProjected ]
+  AdmittedModule.{ DeclaredModuleName ModuleIdentity RepositoryName SourceRevision SourceRelativePath SourceSha256 SkillProjection }
+  ModuleSelection.{ ModuleSelector AdmittedModule }
+  OfflineContextReply.[ Inspected.Vector<AdmittedModule> Resolved.Vector<ModuleSelection> ] ]
 []
 []
