@@ -3,7 +3,8 @@ use curriculum::{
     startup,
 };
 use signal_curriculum_nexus::{
-    CallerMetaflow, ModuleKind, StartupSelection, SystemModules, Target, UserModules,
+    CallerFaculty, FacultyDomain, FacultyRole, ModuleKind, StartupSelection, SystemModules, Target,
+    UserModules,
 };
 use std::{fs, path::Path};
 
@@ -66,10 +67,9 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
 
     let mut selection = StartupSelection {
         target: Target::Codex,
-        caller_metaflow: CallerMetaflow {
-            first_string: "Field".into(),
-            second_string: "core".into(),
-            third_string: "Sol".into(),
+        caller_faculty: CallerFaculty {
+            faculty_role: FacultyRole("Operation".into()),
+            faculty_domain: FacultyDomain("Heartbeat".into()),
         },
         system_modules: SystemModules(vec![
             "spirit:core:0".module_identity().unwrap(),

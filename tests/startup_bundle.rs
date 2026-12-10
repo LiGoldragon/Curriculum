@@ -44,10 +44,9 @@ fn fixture(base: &std::path::Path) -> ([PathBuf; 3], SkillRegistry, StartupSelec
         registry,
         StartupSelection {
             target: Target::Claude,
-            caller_metaflow: CallerMetaflow {
-                first_string: "Field".into(),
-                second_string: "Publisher".into(),
-                third_string: "Quaternary".into(),
+            caller_faculty: CallerFaculty {
+                faculty_role: FacultyRole("Operation".into()),
+                faculty_domain: FacultyDomain("Book".into()),
             },
             system_modules: SystemModules(vec![
                 identity("spirit:core:0"),
@@ -407,10 +406,9 @@ fn undeclared_shared_dependency_placement_refuses_instead_of_duplicate_injection
         support::registry(&roots, &["a".repeat(40), "b".repeat(40), "c".repeat(40)]).unwrap();
     let selection = StartupSelection {
         target: Target::Claude,
-        caller_metaflow: CallerMetaflow {
-            first_string: "Field".into(),
-            second_string: "Publisher".into(),
-            third_string: "Quaternary".into(),
+        caller_faculty: CallerFaculty {
+            faculty_role: FacultyRole("Operation".into()),
+            faculty_domain: FacultyDomain("Book".into()),
         },
         system_modules: SystemModules(vec![identity("vision:system:0")]),
         user_modules: UserModules(vec![identity("compensation:user00:0")]),
@@ -693,4 +691,37 @@ fn context_variables_require_a_complete_identifier_placeholder() {
         .unwrap(),
         ""
     );
+}
+
+#[test]
+fn startup_caller_is_a_role_and_domain_with_flow_word_spelling() {
+    let temp = tempfile::tempdir().unwrap();
+    let (_, registry, mut selection) = fixture(temp.path());
+    let records = temp.path().join("flows");
+    for (role, domain) in [
+        ("Design", "System"),
+        ("Operation", "CriomOS"),
+        ("AddedRole", "NexusOne"),
+    ] {
+        selection.caller_faculty = CallerFaculty {
+            faculty_role: FacultyRole(role.into()),
+            faculty_domain: FacultyDomain(domain.into()),
+        };
+        assert!(startup::compose(&registry, &records, &selection).is_ok());
+    }
+    for (role, domain) in [
+        ("design", "System"),
+        ("Design", "system"),
+        ("", "System"),
+        ("Design", "Ethos-One"),
+    ] {
+        selection.caller_faculty = CallerFaculty {
+            faculty_role: FacultyRole(role.into()),
+            faculty_domain: FacultyDomain(domain.into()),
+        };
+        assert_eq!(
+            startup::compose(&registry, &records, &selection).unwrap_err(),
+            "invalid startup caller faculty"
+        );
+    }
 }

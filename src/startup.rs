@@ -1,6 +1,7 @@
 //! In-memory startup composition from the server's three authored repositories.
-//! Callers supply module IDs and a metaflow address, never paths or text.
+//! Callers supply module IDs and a faculty name, never paths or text.
 use crate::{
+    faculty::NamesFaculty,
     registry::{ExpandsSkills, IdentityText, ModuleIdentityConversion, SkillRegistry},
     startup_metadata::sha256,
 };
@@ -16,26 +17,8 @@ pub fn compose(
     records_root: &Path,
     selection: &StartupSelection,
 ) -> Result<StartupComposition, String> {
-    let caller = &selection.caller_metaflow;
-    if !word(&caller.first_string)
-        || !word(&caller.second_string)
-        || !matches!(
-            caller.third_string.as_str(),
-            "Primary"
-                | "Secondary"
-                | "Tertiary"
-                | "Quaternary"
-                | "Fable"
-                | "Opus"
-                | "Sonnet"
-                | "Haiku"
-                | "Astra"
-                | "Sol"
-                | "Luna"
-                | "Terra"
-        )
-    {
-        return Err("invalid metaflow address".into());
+    if !selection.caller_faculty.is_valid_name() {
+        return Err("invalid startup caller faculty".into());
     }
     let mut explicit = BTreeSet::new();
     for (identities, placement) in [
@@ -218,10 +201,4 @@ fn flow_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-}
-fn word(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }

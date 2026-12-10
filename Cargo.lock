@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "curriculum"
-version = "0.3.25"
+version = "0.3.26"
 dependencies = [
  "datom-codec",
  "ethos-zero",
@@ -592,8 +592,8 @@ dependencies = [
 
 [[package]]
 name = "signal-curriculum-nexus"
-version = "0.3.2"
-source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=0376ad5522d0773530cadf6076b35251cd64ee52#0376ad5522d0773530cadf6076b35251cd64ee52"
+version = "0.3.3"
+source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=302b7a4d622ff612ab92f0585d07012d7c3e9f8a#302b7a4d622ff612ab92f0585d07012d7c3e9f8a"
 dependencies = [
  "datom-codec",
  "ethos-zero",

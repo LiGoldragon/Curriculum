@@ -1,5 +1,6 @@
 //! Role metadata contains IDs only. Authored text is resolved by the same registry.
 use crate::{
+    faculty::NamesFaculty,
     generated::{RoleDefinition, Roles},
     registry::{IdentityText, SkillRegistry, valid_id, valid_segment},
     startup_metadata::sha256,
@@ -66,30 +67,18 @@ pub fn validate(roles: &Roles) -> Result<(), String> {
                 return Err("empty caller allowlist".into());
             }
             for caller in callers {
-                if !word(&caller.first_string)
-                    || !word(&caller.second_string)
-                    || !matches!(
-                        caller.third_string.as_str(),
-                        "Primary" | "Secondary" | "Tertiary" | "Quaternary"
-                    )
+                if !caller.is_valid_name()
                     || !seen.insert((
-                        &caller.first_string,
-                        &caller.second_string,
-                        &caller.third_string,
+                        caller.faculty_role.0.as_str(),
+                        caller.faculty_domain.0.as_str(),
                     ))
                 {
-                    return Err("invalid or duplicate caller tuple".into());
+                    return Err("invalid or duplicate caller faculty".into());
                 }
             }
         }
     }
     Ok(())
-}
-fn word(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 pub fn compose(

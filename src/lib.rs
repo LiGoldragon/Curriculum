@@ -1,5 +1,6 @@
 #[cfg(feature = "datom")]
 pub mod client;
+mod faculty;
 pub mod generated;
 pub mod memory;
 pub mod registry;

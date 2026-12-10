@@ -108,10 +108,9 @@ fn notions_resolve_with_spans_and_compose_as_knowledge_with_actual_provenance() 
     fs::create_dir(temp.path().join("flows")).unwrap();
     let selection = StartupSelection {
         target: Target::Codex,
-        caller_metaflow: CallerMetaflow {
-            first_string: "Mind".into(),
-            second_string: "flowNexus".into(),
-            third_string: "Opus".into(),
+        caller_faculty: CallerFaculty {
+            faculty_role: FacultyRole("Code".into()),
+            faculty_domain: FacultyDomain("FlowNexus".into()),
         },
         system_modules: SystemModules(vec![
             identity("spirit:core:0"),

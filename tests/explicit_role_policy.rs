@@ -39,10 +39,9 @@ fn fixture(base: &std::path::Path) -> (SkillRegistry, Roles, RoleSelection) {
                 identity("compensation:illustration:0"),
             ]),
             role_tools: RoleTools::Explicit(vec![]),
-            role_callers: RoleCallers::Only(vec![CallerMetaflow {
-                first_string: "Field".into(),
-                second_string: "Publisher".into(),
-                third_string: "Quaternary".into(),
+            role_callers: RoleCallers::Only(vec![CallerFaculty {
+                faculty_role: FacultyRole("Operation".into()),
+                faculty_domain: FacultyDomain("Book".into()),
             }]),
         }],
     };
@@ -63,8 +62,12 @@ fn role_uses_only_selected_authored_ids_and_preserves_policy_through_wire() {
     assert_eq!(result.model_id.0, "sonnet");
     assert!(matches!(result.effort, Effort::Medium));
     assert!(matches!(&result.role_tools,RoleTools::Explicit(v) if v.is_empty()));
-    assert!(
-        matches!(&result.role_callers,RoleCallers::Only(v) if v.len()==1 && v[0].second_string=="Publisher")
+    assert_eq!(
+        result.role_callers,
+        RoleCallers::Only(vec![CallerFaculty {
+            faculty_role: FacultyRole("Operation".into()),
+            faculty_domain: FacultyDomain("Book".into()),
+        }])
     );
     assert_eq!(result.context_text.0.matches("AUTHORED_RULES").count(), 1);
     assert!(!result.context_text.0.contains("UNSELECTED_NOISE"));
@@ -268,10 +271,9 @@ fn role_binding_composes_all_actual_spans_once_with_actual_provenance() {
             description_module: DescriptionModule(identity("role:description:0")),
             context_modules: ContextModules(vec![identity("role:context:1")]),
             role_tools: RoleTools::Explicit(vec![]),
-            role_callers: RoleCallers::Only(vec![CallerMetaflow {
-                first_string: "Mind".into(),
-                second_string: "Curriculum".into(),
-                third_string: "Tertiary".into(),
+            role_callers: RoleCallers::Only(vec![CallerFaculty {
+                faculty_role: FacultyRole("Code".into()),
+                faculty_domain: FacultyDomain("ContextModules".into()),
             }]),
         }],
     };
@@ -331,4 +333,32 @@ fn inventory_is_independent_while_role_refuses_duplicate_execution_metadata() {
     );
     let error = roles::compose(&registry, &data, &selection).unwrap_err();
     assert!(error.contains("duplicate frontmatter key"), "{error}");
+}
+
+#[test]
+fn role_allowlist_names_distinct_faculties_not_models() {
+    let temp = tempfile::tempdir().unwrap();
+    let (_, mut roles, _) = fixture(temp.path());
+    let faculty = |role: &str, domain: &str| CallerFaculty {
+        faculty_role: FacultyRole(role.into()),
+        faculty_domain: FacultyDomain(domain.into()),
+    };
+    let design = faculty("Design", "System");
+    roles.role_definition_vector[0].role_callers = RoleCallers::Only(vec![
+        design.clone(),
+        faculty("Direction", "System"),
+        faculty("Design", "EthosOne"),
+    ]);
+    assert!(roles::validate(&roles).is_ok());
+    for callers in [
+        vec![design.clone(), design.clone()],
+        vec![faculty("Design", "ethosOne")],
+        vec![faculty("design", "System")],
+    ] {
+        roles.role_definition_vector[0].role_callers = RoleCallers::Only(callers);
+        assert_eq!(
+            roles::validate(&roles).unwrap_err(),
+            "invalid or duplicate caller faculty"
+        );
+    }
 }
