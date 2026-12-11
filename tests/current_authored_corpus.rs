@@ -1,13 +1,16 @@
-use curriculum::registry::{IdentityText, SkillRegistry};
-use sha2::{Digest, Sha256};
+use curriculum::registry::SkillRegistry;
 use std::{fs, path::PathBuf};
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/current-main-25858e")
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn verbose_lists_every_current_authored_module_with_exact_source_and_description() {
+    use curriculum::registry::IdentityText;
+    use sha2::{Digest, Sha256};
+
     let base = fixture();
     let roots = ["psyche-belief", "mind-belief", "field-belief"].map(|name| base.join(name));
     let revisions = [

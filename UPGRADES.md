@@ -4,10 +4,11 @@ The deployable is one package built with the `text` feature: the Nexus
 `curriculum-nexus`, its translator `curriculum-translator`, the pair
 launcher `curriculum-pair` that starts the two together, the CLIs
 `curriculum` and `curriculum-meta`, the deployment compiler
-`curriculum-compile-deployment`, and the offline tools `curriculum-project`,
-`curriculum-publication` and `curriculum-context-export`. The pair reads
-nothing from the environment: the place and the admission are the
-launcher's arguments, and every setting is the configuration's.
+`curriculum-compile-deployment`, the role projector `curriculum-project`,
+the separate publication listener `curriculum-publication` and the offline
+reader `curriculum-context-export`. The pair reads nothing from the
+environment: the place and the admission are the launcher's arguments,
+and every setting is the configuration's.
 
 The service runs `curriculum-pair '<Place>' <nexus-executable>
 <translator-executable> <frame-deadline-ms> <frame-capacity-bytes>
@@ -180,3 +181,29 @@ The translator client (0.7.2), serving (0.9.6) and contract (0.2.0) come
 from `86999b7`; the shared translator root stays at `834a40c`. The ordinary
 contract 0.15.1 and meta contract 0.2.1 follow those dependency pins.
 Neither Signal greeting changes.
+
+## 0.4.4: generated ordinary and meta greetings
+
+The pair uses Signal 16.0.0 (f8483cd), Nexus 0.17.0 with serving
+0.12.0 (7708f8f) and translator 0.13.0 at ec49803. The translator
+contract, serving and client come from 2d7f0e5, the one source of the
+traits for both the pair and the two contracts.
+
+The public socket uses signal-curriculum-nexus 0.16.0 and the meta socket
+uses meta-signal-curriculum-nexus 0.3.0. Both greet with the digest emitted
+by Ethos Zero 41. The public greeting moves from -5275047450217114094
+to 3627833359946613208; the meta greeting moves from 2127066822640884895
+to -4594611752806075107. A 0.4.3 greeted peer cannot query either socket.
+The requests, replies, settings and Matrix format have not changed. The
+pair launcher now exits successfully after a requested stop.
+
+Move the Nexus, translator, pair launcher, text CLIs and role projector
+together. The translator greets both Nexus sockets; the CLIs speak text to
+the translator. `curriculum-project` greets the public socket directly.
+Flow’s public client must speak the same greeted exchange before switching
+it to this pair. A Flow that sends bare frames cannot use this socket.
+The deployment compiler and the offline context exporter do not greet it.
+The publication listener and its delivery client use a separate socket.
+
+The authored-corpus listing test now runs only with the datom reader it
+requires. The flat-manifest compatibility test still runs without it.
