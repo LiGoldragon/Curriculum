@@ -3,18 +3,19 @@
 
 use crate::{
     context_render::{ModuleContext, RenderedModule},
-    registry::{ModuleReferenceConversion, RegistryError, SkillRegistry},
     faculty::NamesFaculty,
+    registry::{ModuleReferenceConversion, SkillRegistry},
     startup,
     startup_metadata::sha256,
 };
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::{
-    CompositionOrdinal, ContextProvenance, MatchedStartupComposition, MatchedStartupSelection,
-    ModuleIdentity, ModuleKind, ModuleSelector, NativePart, NativePartSha256, NativePartText,
-    PlacementOrdinal, RecordsPayloadSha256, RecordsText, SelectorMapping, SelectorOrdinal,
-    SelectorRefusal, SelectorResolution, SelectorStanding, StartupPlacement, StartupRefusal,
-    SystemParts, SystemPayloadSha256, UserParts, UserPayloadSha256,
+    CompositionOrdinal, ContextProvenance, IntegrityFailure, MatchedStartupComposition,
+    MatchedStartupSelection, ModuleIdentity, ModuleKind, ModuleSelector, NativePart,
+    NativePartSha256, NativePartText, PlacementOrdinal, RecordsPayloadSha256, RecordsText,
+    RequestFault, SelectorMapping, SelectorOrdinal, SelectorRefusal, SelectorResolution,
+    SelectorStanding, StartupPlacement, StartupRefusal, SystemParts, SystemPayloadSha256,
+    UserParts, UserPayloadSha256,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -22,7 +23,8 @@ use std::{
 };
 
 fn ordinal(index: usize) -> Result<i64, StartupRefusal> {
-    i64::try_from(index).map_err(|_| StartupRefusal::SourceIntegrity("too many modules".into()))
+    i64::try_from(index)
+        .map_err(|_| StartupRefusal::SourceIntegrity(IntegrityFailure::TooManyModules))
 }
 
 #[derive(Default)]
@@ -60,12 +62,12 @@ pub fn compose(
 ) -> Result<MatchedStartupComposition, StartupRefusal> {
     if !selection.caller_faculty.is_valid_name() {
         return Err(StartupRefusal::InvalidSelection(
-            "invalid startup caller faculty".into(),
+            RequestFault::InvalidCallerFaculty,
         ));
     }
     if selection.declared_selector_vector.is_empty() {
         return Err(StartupRefusal::InvalidSelection(
-            "startup requires at least one authored module".into(),
+            RequestFault::NothingSelected,
         ));
     }
 
@@ -81,30 +83,26 @@ pub fn compose(
                 .module_reference()
                 .map_err(StartupRefusal::InvalidSelection)?;
             if !seen.insert(&selector.0) {
-                return Err(StartupRefusal::InvalidSelection(
-                    "duplicate module selector".into(),
-                ));
+                return Err(StartupRefusal::InvalidSelection(RequestFault::Duplicate(
+                    selector.clone(),
+                )));
             }
             if startup::module_placement(&parsed.module_kind).as_ref()
                 != Some(&declared.startup_placement)
             {
-                return Err(StartupRefusal::InvalidSelection(format!(
-                    "module has the wrong startup placement: {}",
-                    selector.0
-                )));
+                return Err(StartupRefusal::InvalidSelection(
+                    RequestFault::WrongPlacement(selector.clone()),
+                ));
             }
             registry
-                .resolve_reference(&parsed, &selector.0)
-                .map_err(|error| match error {
-                    RegistryError::Missing(_) => StartupRefusal::Unheld(selector.clone()),
-                    other => StartupRefusal::SourceIntegrity(other.to_string()),
-                })
+                .resolve_reference(&parsed)
+                .ok_or_else(|| StartupRefusal::Unheld(selector.clone()))
         })
         .collect::<Result<Vec<_>, _>>()?;
 
     let sources = registry
-        .expand_bindings(explicit.iter().copied().map(Ok))
-        .map_err(|error| StartupRefusal::SourceIntegrity(error.to_string()))?;
+        .expand_bindings(explicit.iter().copied())
+        .map_err(StartupRefusal::SourceIntegrity)?;
     let mut system = Placement::default();
     let mut user = Placement::default();
     let mut actual = HashMap::new();
@@ -117,12 +115,12 @@ pub fn compose(
         };
         let index = composed;
         composed += 1;
-        let rendered = RenderedModule::from_source(&selection.target, &source.body)
+        let rendered = RenderedModule::from_entry(&selection.target, &source)
             .map_err(StartupRefusal::SourceIntegrity)?;
         let name = source.name.clone();
         let module = registry
             .describe(&source)
-            .map_err(|error| StartupRefusal::SourceIntegrity(error.to_string()))?;
+            .map_err(StartupRefusal::SourceIntegrity)?;
         let kind = &module.module_identity.module_kind;
         has_spirit |= *kind == ModuleKind::Spirit;
         has_intent |= *kind == ModuleKind::Intent;
@@ -143,16 +141,19 @@ pub fn compose(
     }
     if !has_spirit || !has_intent {
         return Err(StartupRefusal::InvalidSelection(
-            "startup requires explicit Spirit and seat-intent SYSTEM context".into(),
+            RequestFault::NoSpiritOrIntent,
         ));
     }
     let selector_mapping_vector = explicit
         .iter()
+        .zip(&selection.declared_selector_vector)
         .enumerate()
-        .map(|(index, source)| {
+        .map(|(index, (source, declared))| {
             let (startup_placement, placement_ordinal) =
                 actual.get(&source.name).ok_or_else(|| {
-                    StartupRefusal::SourceIntegrity("selector omitted from closure".into())
+                    StartupRefusal::SourceIntegrity(IntegrityFailure::SelectorOmitted(
+                        declared.module_selector.clone(),
+                    ))
                 })?;
             Ok(SelectorMapping {
                 selector_ordinal: SelectorOrdinal(ordinal(index)?),
@@ -183,12 +184,13 @@ pub(crate) fn selector(
 ) -> SelectorResolution {
     let selector_standing = match module_selector.0.as_str().module_reference() {
         Err(_) => SelectorStanding::InvalidSelector,
-        Ok(reference) => match registry.resolve_reference(&reference, &module_selector.0) {
-            Err(RegistryError::Missing(_)) => SelectorStanding::Unheld,
-            Err(error) => integrity(error),
-            Ok(root) => match check_closure(registry, root) {
+        Ok(reference) => match registry.resolve_reference(&reference) {
+            None => SelectorStanding::Unheld,
+            Some(root) => match check_closure(registry, root) {
                 Ok(identity) => SelectorStanding::Held(identity),
-                Err(error) => integrity(error),
+                Err(failure) => {
+                    SelectorStanding::Refused(SelectorRefusal::SourceIntegrity(failure))
+                }
             },
         },
     };
@@ -201,9 +203,9 @@ pub(crate) fn selector(
 fn check_closure(
     registry: &SkillRegistry,
     root: &crate::registry::SkillEntry,
-) -> Result<ModuleIdentity, RegistryError> {
+) -> Result<ModuleIdentity, IntegrityFailure> {
     let root_identity = registry.describe(root)?.module_identity;
-    for dependency in registry.expand_bindings([Ok(root)])? {
+    for dependency in registry.expand_bindings([root])? {
         if dependency.name != root.name {
             registry.describe(&dependency)?;
         }
@@ -211,16 +213,14 @@ fn check_closure(
     Ok(root_identity)
 }
 
-fn integrity(error: RegistryError) -> SelectorStanding {
-    SelectorStanding::Refused(SelectorRefusal::SourceIntegrity(error.to_string()))
-}
-
 #[cfg(all(test, feature = "datom"))]
 mod tests {
     use super::*;
+    use crate::registry::ModuleIdentityConversion;
     use signal_curriculum_nexus::{
-        CallerFaculty, DeclaredSelector, FacultyDomain, FacultyRole, FlowId, StartupSelection, SystemModules, Target,
-        UserModules,
+        CallerFaculty, DeclaredSelector, FacultyDomain, FacultyRole, Flow_Data, FlowId,
+        HeldModule_Data, ModuleFault, RecordFailure, RecordFault, StartupSelection, SystemModules,
+        Target, UserModules,
     };
     use std::fs;
 
@@ -392,16 +392,20 @@ mod tests {
         let (tmp, registry) = fixture();
         let mut selection = request();
         selection.declared_selector_vector[2].startup_placement = StartupPlacement::System;
-        assert!(matches!(
+        assert_eq!(
             compose(&registry, tmp.path(), selection),
-            Err(StartupRefusal::InvalidSelection(_))
-        ));
+            Err(StartupRefusal::InvalidSelection(
+                RequestFault::WrongPlacement(ModuleSelector("vision:notes:2.3".into()))
+            ))
+        );
         let mut selection = request();
         selection.declared_selector_vector[3] = selection.declared_selector_vector[2].clone();
-        assert!(matches!(
+        assert_eq!(
             compose(&registry, tmp.path(), selection),
-            Err(StartupRefusal::InvalidSelection(_))
-        ));
+            Err(StartupRefusal::InvalidSelection(RequestFault::Duplicate(
+                ModuleSelector("vision:notes:2.3".into())
+            )))
+        );
     }
 
     #[test]
@@ -413,10 +417,63 @@ mod tests {
         assert!(no_records.records_text.0.is_empty());
         assert_eq!(no_records.records_payload_sha256.0, sha256(b""));
         selection.flow_id_vector.push(FlowId("absent".into()));
-        assert!(matches!(
+        assert_eq!(
             compose(&registry, tmp.path(), selection),
-            Err(StartupRefusal::RecordMissing(_))
-        ));
+            Err(StartupRefusal::RecordMissing(RecordFailure::Flow(
+                Flow_Data {
+                    flow_id: FlowId("absent".into()),
+                    record_fault: RecordFault::NoFlowDirectory,
+                }
+            )))
+        );
+    }
+
+    #[test]
+    fn a_selection_that_cannot_be_composed_is_refused_by_its_fault() {
+        let (tmp, registry) = fixture();
+        let refused = |selection| compose(&registry, tmp.path(), selection);
+        let mut selection = request();
+        selection.caller_faculty.faculty_role = FacultyRole("design".into());
+        assert_eq!(
+            refused(selection),
+            Err(StartupRefusal::InvalidSelection(
+                RequestFault::InvalidCallerFaculty
+            ))
+        );
+        let mut selection = request();
+        selection.declared_selector_vector.clear();
+        assert_eq!(
+            refused(selection),
+            Err(StartupRefusal::InvalidSelection(
+                RequestFault::NothingSelected
+            ))
+        );
+        let mut selection = request();
+        selection.declared_selector_vector[2].module_selector =
+            ModuleSelector("vision:notes:2-3".into());
+        assert_eq!(
+            refused(selection),
+            Err(StartupRefusal::InvalidSelection(
+                RequestFault::InvalidSelector(ModuleSelector("vision:notes:2-3".into()))
+            ))
+        );
+        let mut selection = request();
+        selection.declared_selector_vector[2].module_selector =
+            ModuleSelector("vision:absent:2".into());
+        assert_eq!(
+            refused(selection),
+            Err(StartupRefusal::Unheld(ModuleSelector(
+                "vision:absent:2".into()
+            )))
+        );
+        let mut selection = request();
+        selection.declared_selector_vector = selection.declared_selector_vector.split_off(2);
+        assert_eq!(
+            refused(selection),
+            Err(StartupRefusal::InvalidSelection(
+                RequestFault::NoSpiritOrIntent
+            ))
+        );
     }
 
     #[test]
@@ -446,9 +503,14 @@ mod tests {
         .unwrap();
         let refused = selector(&registry, opaque.clone());
         assert_eq!(refused.module_selector, opaque);
-        assert!(matches!(
+        assert_eq!(
             refused.selector_standing,
-            SelectorStanding::Refused(SelectorRefusal::SourceIntegrity(_))
-        ));
+            SelectorStanding::Refused(SelectorRefusal::SourceIntegrity(
+                IntegrityFailure::HeldModule(HeldModule_Data {
+                    module_identity: "vision:notes:2.3.4".module_identity().unwrap(),
+                    module_fault: ModuleFault::SourceChanged,
+                })
+            ))
+        );
     }
 }

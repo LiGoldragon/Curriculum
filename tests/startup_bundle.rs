@@ -2,10 +2,17 @@ use curriculum::registry::{IdentityText, ReferenceText};
 mod support;
 use curriculum::{registry::SkillRegistry, startup};
 use sha2::{Digest, Sha256};
-use signal_curriculum_nexus::*;
 use signal_curriculum_nexus::markdown::{ModuleBody, Nested};
+use signal_curriculum_nexus::*;
 use std::{fs, path::PathBuf};
 use support::reference;
+/// The fault of the held module that a refusal names.
+fn module_fault(refusal: Refusal) -> ModuleFault {
+    let Refusal::SourceIntegrity(IntegrityFailure::HeldModule(held)) = refusal else {
+        panic!("expected the fault of a held module, found {refusal:?}");
+    };
+    held.module_fault
+}
 fn digest(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
@@ -252,11 +259,10 @@ fn claude_and_codex_modules_start_with_descriptions_and_keep_rendered_body_bytes
                 kind => panic!("unexpected fixture kind: {kind}"),
             };
             let subject = parts.next().unwrap();
-            let segment =
-                format!(
-                    "# {{ {kind} {subject} 0.0.0 }}\n\n## {description}\n\n{}",
-                    ModuleBody(&rendered_body).nested()
-                );
+            let segment = format!(
+                "# {{ {kind} {subject} 0.0.0 }}\n\n## {description}\n\n{}",
+                ModuleBody(&rendered_body).nested()
+            );
             assert_eq!(text.matches(&segment).count(), 1, "{id}");
             assert_eq!(row.rendered_sha256.0, digest(&interior), "{id}");
             let ContextRendering::Markdown(evidence) = &row.context_rendering else {
@@ -277,7 +283,7 @@ fn claude_and_codex_modules_start_with_descriptions_and_keep_rendered_body_bytes
     }
 }
 
-fn compose_description_case(raw: &str, target: Target) -> Result<StartupComposition, String> {
+fn compose_description_case(raw: &str, target: Target) -> Result<StartupComposition, Refusal> {
     let tmp = tempfile::tempdir().unwrap();
     let (roots, _, mut selection) = fixture(tmp.path());
     write_source(
@@ -399,18 +405,14 @@ fn descriptions_use_body_target_rendering_and_refusals() {
     ] {
         let result = compose_description_case(conditional, target.clone()).unwrap();
         assert_description_interior(&result, Some(&format!("{expected}\n")), Some(expected));
-        for (raw, error) in [
-            (r#""{{ name }}""#, "unresolved context variable"),
-            (
-                r#""{% unknown %}""#,
-                "unsupported context template directive",
-            ),
-            (r#""{% if claude %}""#, "unterminated context template"),
+        for (raw, fault) in [
+            (r#""{{ name }}""#, TemplateFault::UnresolvedVariable),
+            (r#""{% unknown %}""#, TemplateFault::UnsupportedDirective),
+            (r#""{% if claude %}""#, TemplateFault::Unterminated),
         ] {
-            assert!(
-                compose_description_case(raw, target.clone())
-                    .unwrap_err()
-                    .contains(error)
+            assert_eq!(
+                module_fault(compose_description_case(raw, target.clone()).unwrap_err()),
+                ModuleFault::Template(fault)
             );
         }
         let omitted =
@@ -576,7 +578,10 @@ fn selected_words_and_notion_records_are_verified_in_flow_and_file_order() {
     selection.flow_id_vector = vec![FlowId("missing".into())];
     assert_eq!(
         startup::compose(&registry, &tmp.path().join("flows"), &selection),
-        Err("record missing: missing".into())
+        Err(Refusal::RecordMissing(RecordFailure::Flow(Flow_Data {
+            flow_id: FlowId("missing".into()),
+            record_fault: RecordFault::NoFlowDirectory,
+        })))
     );
 }
 
@@ -607,7 +612,10 @@ fn malformed_selected_record_retains_a_typed_failure() {
 
     assert_eq!(
         startup::compose(&registry, &tmp.path().join("flows"), &selection),
-        Err("record missing: malformed".into())
+        Err(Refusal::RecordMissing(RecordFailure::Flow(Flow_Data {
+            flow_id: FlowId("malformed".into()),
+            record_fault: RecordFault::FileNotText,
+        })))
     );
 }
 
@@ -720,10 +728,22 @@ fn inventory_is_independent_while_startup_refuses_duplicate_execution_metadata()
     let registry =
         support::registry(&roots, &["a".repeat(40), "b".repeat(40), "c".repeat(40)]).unwrap();
     assert_eq!(registry.listed_modules().unwrap().len(), 25);
-    let verbose = registry.listed_modules_verbose().unwrap_err().to_string();
-    assert!(verbose.contains("vision:core:0") && verbose.contains("vision/core/0.md"));
+    let core = support::identity("vision:core:0");
+    assert_eq!(
+        registry.listed_modules_verbose().unwrap_err(),
+        IntegrityFailure::HeldModule(HeldModule_Data {
+            module_identity: core.clone(),
+            module_fault: ModuleFault::Frontmatter(FrontmatterFault::DuplicateDescription),
+        })
+    );
     let error = startup::compose(&registry, &tmp.path().join("flows"), &selection).unwrap_err();
-    assert!(error.contains("duplicate frontmatter key"), "{error}");
+    assert_eq!(
+        error,
+        Refusal::SourceIntegrity(IntegrityFailure::HeldModule(HeldModule_Data {
+            module_identity: core,
+            module_fault: ModuleFault::Frontmatter(FrontmatterFault::DuplicateKey),
+        }))
+    );
 }
 
 #[test]
@@ -746,7 +766,7 @@ fn context_variables_require_a_complete_identifier_placeholder() {
         ] {
             assert_eq!(
                 context_render::render(&target, variable).unwrap_err(),
-                "unresolved context variable; no caller-inline substitution is allowed"
+                TemplateFault::UnresolvedVariable
             );
         }
         assert_eq!(
@@ -792,7 +812,89 @@ fn startup_caller_is_a_role_and_domain_with_flow_word_spelling() {
         };
         assert_eq!(
             startup::compose(&registry, &records, &selection).unwrap_err(),
-            "invalid startup caller faculty"
+            Refusal::InvalidRequest(RequestFault::InvalidCallerFaculty)
         );
     }
+}
+
+// The fixture reads declarations, which a build without the datom feature cannot.
+#[cfg(feature = "datom")]
+#[test]
+fn a_record_that_cannot_be_read_is_refused_by_the_fault_at_its_flow() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, registry, mut selection) = fixture(tmp.path());
+    let flows = tmp.path().join("flows");
+    let refused = |selection: &StartupSelection, root: &std::path::Path| {
+        startup::compose(&registry, root, selection).unwrap_err()
+    };
+    let at_flow = |flow: &str, record_fault| {
+        Refusal::RecordMissing(RecordFailure::Flow(Flow_Data {
+            flow_id: FlowId(flow.into()),
+            record_fault,
+        }))
+    };
+
+    selection.flow_id_vector = vec![];
+    assert_eq!(
+        refused(&selection, &tmp.path().join("no-records-root")),
+        Refusal::RecordMissing(RecordFailure::RootUnavailable)
+    );
+
+    selection.flow_id_vector = vec![FlowId("not/a/flow".into())];
+    assert_eq!(
+        refused(&selection, &flows),
+        at_flow("not/a/flow", RecordFault::InvalidFlowId)
+    );
+
+    fs::create_dir(tmp.path().join("elsewhere")).unwrap();
+    symlink(tmp.path().join("elsewhere"), flows.join("linked")).unwrap();
+    selection.flow_id_vector = vec![FlowId("linked".into())];
+    assert_eq!(
+        refused(&selection, &flows),
+        at_flow("linked", RecordFault::NoFlowDirectory)
+    );
+
+    write_source(
+        flows.join("topic/words"),
+        "a file where a directory belongs",
+    )
+    .unwrap();
+    selection.flow_id_vector = vec![FlowId("topic".into())];
+    assert_eq!(
+        refused(&selection, &flows),
+        at_flow("topic", RecordFault::TopicNotDirectory)
+    );
+
+    fs::create_dir_all(flows.join("directory/words/entry.md")).unwrap();
+    selection.flow_id_vector = vec![FlowId("directory".into())];
+    assert_eq!(
+        refused(&selection, &flows),
+        at_flow("directory", RecordFault::FileNotRegular)
+    );
+
+    // The operating system's own refusals, unless the permissions bind nobody.
+    let locked = flows.join("locked/words");
+    fs::create_dir_all(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    selection.flow_id_vector = vec![FlowId("locked".into())];
+    if fs::read_dir(&locked).is_err() {
+        assert_eq!(
+            refused(&selection, &flows),
+            at_flow("locked", RecordFault::TopicUnreadable)
+        );
+    }
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+
+    write_source(flows.join("sealed/words/record.md"), "sealed\n").unwrap();
+    let sealed = flows.join("sealed/words/record.md");
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).unwrap();
+    selection.flow_id_vector = vec![FlowId("sealed".into())];
+    if fs::read(&sealed).is_err() {
+        assert_eq!(
+            refused(&selection, &flows),
+            at_flow("sealed", RecordFault::FileUnreadable)
+        );
+    }
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o600)).unwrap();
 }

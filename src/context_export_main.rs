@@ -1,5 +1,5 @@
 //! Offline export of exactly the files admitted by three typed context sources.
-use curriculum::SkillRegistry;
+use curriculum::{SkillRegistry, client::PresentsOutput};
 use std::{
     collections::BTreeSet,
     env, fs,
@@ -119,7 +119,7 @@ fn plan(sources: &[Source; 3]) -> Result<Vec<CopyPlan>, String> {
     let roots = sources.each_ref().map(|source| source.root.clone());
     let revisions = sources.each_ref().map(|source| source.revision.clone());
     let registry = SkillRegistry::from_context_repositories(&roots, &revisions)
-        .map_err(|error| error.to_string())?;
+        .map_err(|failure| failure.datom_text())?;
     if let Some(report) = registry.reports().first() {
         return Err(format!("declaration was not admitted: {report}"));
     }
@@ -131,7 +131,7 @@ fn plan(sources: &[Source; 3]) -> Result<Vec<CopyPlan>, String> {
     let mut destinations = BTreeSet::new();
     let mut plans: Vec<CopyPlan> = registry
         .admitted_sources()
-        .map_err(|error| error.to_string())?
+        .map_err(|failure| failure.datom_text())?
         .into_iter()
         .map(|module| {
             let source = module.path.clone();

@@ -8,8 +8,8 @@ use signal_curriculum_nexus::Output;
 fn main() -> ExitCode {
     let client = CurriculumClient::from_arguments(std::env::args().skip(1));
     match client.run() {
-        Ok(Output::Rejected(error)) => {
-            eprintln!("{error}");
+        Ok(Output::Rejected(refusal)) => {
+            eprintln!("{}", refusal.datom_text());
             ExitCode::FAILURE
         }
         Ok(output) => {

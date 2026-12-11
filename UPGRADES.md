@@ -43,3 +43,29 @@ ordinary wire is not compatible with Signal 0.3.x: module identities carry
 `Number.{ V S R }`, requests carry module references, provenance carries its
 rendering, and `Rejected` moves to the eighth output. Switch Curriculum and
 Flow's Signal pin together.
+
+## 0.3.30: typed refusals
+
+Every refusal Curriculum answers is typed, built from the vocabulary of
+signal-curriculum-nexus 0.13.0, and none carries a message string.
+`Rejected` carries a `Refusal`, not text: `Undecodable`, `MemoryUnavailable`,
+`RegistryUnavailable`, `InvalidRequest`, `UnknownModule`, `UnknownRole`,
+`RecordMissing` and `SourceIntegrity`. On the CST1 socket the payloads of
+`StartupRefusal` and `SelectorRefusal` are typed in the same vocabulary, and
+`Unheld.ModuleSelector` stays. A matched startup refused on the ordinary wire
+maps into `Refusal` by type, and its `Unheld` selector becomes `UnknownModule`
+with that selector's module reference. `Diagnostic` alone carries text, and
+only text from outside Curriculum: an operating-system error, a refresh
+program's start failure, or the Datom reader's account of a declarations file.
+
+A held module that fails verification or description in `Modules` or
+`ModulesVerbose` is `SourceIntegrity.HeldModule`, not `RegistryUnavailable`.
+A client that matched "missing module" now matches `UnknownModule`, and one
+that matched "record missing" now matches `RecordMissing`. The `curriculum`
+CLI prints a refusal as its Datom text.
+
+Module declarations, roles files and the registry's sources are unchanged. The
+wire is not compatible with Curriculum 0.3.29: `Rejected` and the CST1
+refusals changed their payloads, so the offer digest moved with the contract.
+Server and clients switch together: Curriculum, Flow and every client of its
+Signal contract.

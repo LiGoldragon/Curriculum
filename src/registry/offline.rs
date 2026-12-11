@@ -1,5 +1,8 @@
 //! Inspect or bind the registry from one caller-pinned source cohort.
-use super::{RegistryError, ResolvesBindings, SkillEntry, SkillRegistry, invalid};
+use super::{
+    DeclarationFinding, DeclarationReport, FaultsHeldModule, NamesSourcePath, SkillEntry,
+    SkillRegistry,
+};
 use crate::{
     client::{BudgetedActualizing, DatomFaulting, PresentsOutput},
     generated::{
@@ -8,26 +11,79 @@ use crate::{
     },
     startup_metadata::sha256,
 };
-use datom_codec::Potential;
-use signal_curriculum_nexus::{SourceRelativePath, SourceSha256};
+use datom_codec::{Datomizable, Potential};
+use signal_curriculum_nexus::{
+    ModuleFault, ModuleFile, ModuleSelector, Refusal, SourceFailure, SourcePath,
+    SourceRelativePath, SourceSha256,
+};
 use std::{collections::HashSet, path::PathBuf};
+
+/// Why the offline reader refused: what the registry refuses with, or what only
+/// a cohort pinned by a caller can fail.
+#[derive(Clone, Debug, Eq, PartialEq, Datomizable)]
+pub enum OfflineFailure {
+    /// The sources could not be read as a registry.
+    Source(SourceFailure),
+    /// A selector or a held module was refused as it is by the Nexus.
+    Refused(Refusal),
+    /// A repository name is not a valid segment, or is given twice, at this root.
+    InvalidRepositoryName(SourcePath),
+    /// A declaration put no module in the registry.
+    Unadmitted(UnadmittedDeclaration),
+    /// A module's path cannot be written as text.
+    PathNotText(SourcePath),
+}
+
+/// A declaration of a pinned cohort that admitted no module.
+#[derive(Clone, Debug, Eq, PartialEq, Datomizable)]
+pub struct UnadmittedDeclaration {
+    pub declarations: SourcePath,
+    pub name: ModuleSelector,
+    pub finding: UnadmittedFinding,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Datomizable)]
+pub enum UnadmittedFinding {
+    /// The declared file does not exist.
+    Absent(ModuleFile),
+    /// The declared file is not a plain file inside the source, reached through no link.
+    Unplaceable(ModuleFile),
+    /// The declared kind, subject and version make no valid name.
+    InvalidName,
+}
+
+impl From<&DeclarationReport> for UnadmittedDeclaration {
+    fn from(report: &DeclarationReport) -> Self {
+        let file = |path: &PathBuf| ModuleFile(path.to_string_lossy().into_owned());
+        Self {
+            declarations: report.declarations.source_path(),
+            name: ModuleSelector(report.name.clone()),
+            finding: match &report.finding {
+                DeclarationFinding::Absent(path) => UnadmittedFinding::Absent(file(path)),
+                DeclarationFinding::Unplaceable(path) => UnadmittedFinding::Unplaceable(file(path)),
+                DeclarationFinding::InvalidName => UnadmittedFinding::InvalidName,
+            },
+        }
+    }
+}
 
 pub fn run(request: &str) -> Result<String, String> {
     Potential::<OfflineContextRequest>::from(request)
         .actualize_with_limit(i64::try_from(request.len()).map_err(|error| error.to_string())?)
         .map_err(|error| error.datom_fault().to_string())
-        .and_then(|request| request.answer().map_err(|error| error.to_string()))
+        .and_then(|request| request.answer().map_err(|failure| failure.datom_text()))
         .map(|reply| reply.datom_text())
 }
 
 impl OfflineContextRequest {
-    pub fn answer(self) -> Result<OfflineContextReply, RegistryError> {
+    pub fn answer(self) -> Result<OfflineContextReply, OfflineFailure> {
         match self {
             Self::Inspect(snapshots) => {
                 let context = PinnedContext::open(snapshots)?;
                 let modules = context
                     .registry
-                    .admitted_sources()?
+                    .admitted_sources()
+                    .map_err(|failure| OfflineFailure::Refused(Refusal::SourceIntegrity(failure)))?
                     .into_iter()
                     .map(|module| context.describe(module))
                     .collect::<Result<_, _>>()?;
@@ -39,8 +95,13 @@ impl OfflineContextRequest {
                     .module_selector_vector
                     .into_iter()
                     .map(|selector| {
-                        let module = context.registry.resolve_binding(&selector.0)?;
-                        module.verify_source()?;
+                        let module = context
+                            .registry
+                            .resolve_binding(&selector.0)
+                            .map_err(OfflineFailure::Refused)?;
+                        module.verify_source().map_err(|failure| {
+                            OfflineFailure::Refused(Refusal::SourceIntegrity(failure))
+                        })?;
                         Ok(ModuleSelection {
                             module_selector: selector,
                             admitted_module: context.describe(module)?,
@@ -59,7 +120,7 @@ struct PinnedContext {
 }
 
 impl PinnedContext {
-    fn open(source: ContextSnapshots) -> Result<Self, RegistryError> {
+    fn open(source: ContextSnapshots) -> Result<Self, OfflineFailure> {
         let snapshots = [
             source.first_repository_snapshot,
             source.second_repository_snapshot,
@@ -70,9 +131,8 @@ impl PinnedContext {
             if !super::valid_segment(&snapshot.repository_name.0)
                 || !names.insert(&snapshot.repository_name)
             {
-                return Err(invalid(
-                    &PathBuf::from(&snapshot.source_root.0),
-                    "invalid or duplicate repository name",
+                return Err(OfflineFailure::InvalidRepositoryName(
+                    PathBuf::from(&snapshot.source_root.0).source_path(),
                 ));
             }
         }
@@ -82,9 +142,10 @@ impl PinnedContext {
         let revisions = snapshots
             .each_ref()
             .map(|snapshot| snapshot.source_revision.0.clone());
-        let registry = SkillRegistry::from_context_repositories(&roots, &revisions)?;
+        let registry = SkillRegistry::from_context_repositories(&roots, &revisions)
+            .map_err(OfflineFailure::Source)?;
         if let Some(report) = registry.reports().first() {
-            return Err(invalid(&report.declarations, report));
+            return Err(OfflineFailure::Unadmitted(report.into()));
         }
         Ok(Self {
             registry,
@@ -92,7 +153,7 @@ impl PinnedContext {
         })
     }
 
-    fn describe(&self, module: &SkillEntry) -> Result<AdmittedModule, RegistryError> {
+    fn describe(&self, module: &SkillEntry) -> Result<AdmittedModule, OfflineFailure> {
         let (index, relative) = self
             .registry
             .roots
@@ -105,11 +166,15 @@ impl PinnedContext {
                     .ok()
                     .map(|path| (index, path))
             })
-            .ok_or_else(|| invalid(&module.path, "outside configured roots"))?;
+            .ok_or_else(|| {
+                OfflineFailure::Refused(Refusal::SourceIntegrity(
+                    ModuleFault::OutsideRoots.in_module(&module.identity),
+                ))
+            })?;
         let snapshot = &self.snapshots[index];
         let relative = relative
             .to_str()
-            .ok_or_else(|| invalid(&module.path, "source path is not UTF-8"))?;
+            .ok_or_else(|| OfflineFailure::PathNotText(module.path.source_path()))?;
         Ok(AdmittedModule {
             declared_module_name: DeclaredModuleName(module.name.clone()),
             module_identity: module.identity.clone(),

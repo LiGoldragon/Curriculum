@@ -3,7 +3,9 @@ use curriculum::registry::IdentityText;
 use datom_codec::{Actualizing, Budget, Potential};
 use protos::ReaderBudget;
 use sha2::{Digest, Sha256};
-use signal_curriculum_nexus::Output;
+use signal_curriculum_nexus::{
+    IntegrityFailure, ModuleFault, ModuleSelector, Output, Refusal, RequestFault, TemplateFault,
+};
 use std::{
     fs,
     process::{Child, Command, Stdio},
@@ -15,6 +17,24 @@ impl Drop for Running {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+/// The refusal the curriculum CLI wrote to stderr: it prints a refusal as its datom text.
+fn presented_refusal(stderr: &[u8]) -> Refusal {
+    Potential::<Refusal>::from(String::from_utf8(stderr.to_vec()).unwrap().trim())
+        .actualize(&mut Budget {
+            remaining: 1_048_576,
+            reader: ReaderBudget::try_from(1_048_576).unwrap(),
+            depth: 0,
+            maximum_depth: 1024,
+        })
+        .unwrap()
+}
+/// The fault of the held module that a refusal names.
+fn module_fault(refusal: Refusal) -> ModuleFault {
+    let Refusal::SourceIntegrity(IntegrityFailure::HeldModule(held)) = refusal else {
+        panic!("expected the fault of a held module, found {refusal:?}");
+    };
+    held.module_fault
 }
 fn invoke(runtime: &std::path::Path, text: &str) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_curriculum"))
@@ -184,8 +204,10 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
         let refusal = invoke(&runtime, request);
         assert!(!refusal.status.success());
         assert_eq!(
-            String::from_utf8(refusal.stderr).unwrap().trim(),
-            "module has the wrong startup placement: rationale:representation:0"
+            presented_refusal(&refusal.stderr),
+            Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
+                "rationale:representation:0".into()
+            )))
         );
     }
     let ordinary = invoke(
@@ -215,9 +237,11 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] [] [] }",
     );
     assert!(!state_system.status.success());
-    assert!(
-        String::from_utf8_lossy(&state_system.stderr)
-            .contains("module has the wrong startup placement: state:hosts:0")
+    assert_eq!(
+        presented_refusal(&state_system.stderr),
+        Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
+            "state:hosts:0".into()
+        )))
     );
     let modules = invoke(&runtime, "ModulesVerbose");
     assert!(modules.status.success());
@@ -390,10 +414,9 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     ] {
         let refused = invoke(&runtime, request);
         assert!(!refused.status.success());
-        let diagnostic = String::from_utf8(refused.stderr).unwrap();
-        assert!(
-            diagnostic.contains("unresolved context variable"),
-            "{diagnostic}"
+        assert_eq!(
+            module_fault(presented_refusal(&refused.stderr)),
+            ModuleFault::Template(TemplateFault::UnresolvedVariable)
         );
         // The default CLI presents a refusal on stderr. Read the wire itself
         // to assert its typed shape independently of that presentation.
@@ -408,8 +431,12 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
             })
             .unwrap();
         let output = signal_reply(&socket, &input);
-        assert!(
-            matches!(output, signal_curriculum_nexus::Output::Rejected(reason) if reason.contains("unresolved context variable"))
+        let Output::Rejected(refusal) = output else {
+            panic!("expected a refusal, found {output:?}");
+        };
+        assert_eq!(
+            module_fault(refusal),
+            ModuleFault::Template(TemplateFault::UnresolvedVariable)
         );
     }
 }

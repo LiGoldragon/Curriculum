@@ -2,7 +2,8 @@
 //! fixture root is then given a modules.datom declaring every such file, so
 //! the registry reads them by their declarations.
 #![allow(dead_code)]
-use curriculum::registry::{MODULE_KINDS, RegistryError, SkillRegistry, Worded};
+use curriculum::registry::{MODULE_KINDS, SkillRegistry, Worded};
+use signal_curriculum_nexus::SourceFailure;
 use std::{fs, path::Path, path::PathBuf};
 
 pub fn identity(text: &str) -> signal_curriculum_nexus::ModuleIdentity {
@@ -114,7 +115,7 @@ pub fn declare(root: &Path) {
 pub fn registry(
     roots: &[PathBuf; 3],
     revisions: &[String; 3],
-) -> Result<SkillRegistry, RegistryError> {
+) -> Result<SkillRegistry, SourceFailure> {
     for root in roots {
         declare(root);
     }

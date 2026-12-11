@@ -64,21 +64,22 @@ fn text_reader_rejects_malformed_triples_and_does_not_invent_ranges_or_all() {
     ] {
         let id = format!("vision:flow-nexus:{number}");
         assert!(!valid_id(&id), "{id}");
-        assert!(id.module_identity().is_err(), "{id}");
+        assert!(id.module_identity().is_none(), "{id}");
     }
 }
 
 #[cfg(feature = "datom")]
 mod declarations_and_startup {
     use super::*;
-    use curriculum::registry::{ExpandsSkills, RegistryError, SkillRegistry};
+    use curriculum::registry::{ExpandsSkills, SkillRegistry};
     use datom_codec::{Actualizing, Budget, Potential};
     use protos::ReaderBudget;
     use sha2::{Digest, Sha256};
     use signal_curriculum_nexus::{
-        CallerFaculty, DeclaredSelector, FacultyDomain, FacultyRole, MatchedStartupComposition, MatchedStartupSelection,
-        ModuleSelector, ReferenceVersion, RoleName, RoleSelection, StartupPlacement,
-        StartupSelection, Surface, Target,
+        CallerFaculty, DeclaredSelector, FacultyDomain, FacultyRole, MatchedStartupComposition,
+        MatchedStartupSelection, MisnamedFile_Data, ModuleFile, ModuleSelector, ReferenceVersion,
+        Refusal, RequestFault, RoleName, RoleSelection, SourceFailure, SourceFault,
+        StartupPlacement, StartupSelection, Surface, Target,
     };
     use std::{fs, path::PathBuf};
 
@@ -104,7 +105,7 @@ mod declarations_and_startup {
             fs::write(path, text).unwrap();
         }
 
-        fn read(&self) -> Result<SkillRegistry, RegistryError> {
+        fn read(&self) -> Result<SkillRegistry, SourceFailure> {
             SkillRegistry::from_context_repositories(
                 &self.roots,
                 &["a", "b", "c"].map(|hex| hex.repeat(40)),
@@ -133,21 +134,50 @@ mod declarations_and_startup {
             }
             assert_eq!(
                 sources.read().unwrap_err(),
-                RegistryError::Duplicate(duplicate.into())
+                SourceFailure::DuplicateModule(duplicate.module_identity().unwrap())
             );
         }
     }
 
     #[test]
     fn declaration_checks_exact_filename_and_rejects_malformed_typed_components() {
+        let negative = |version, subversion, revision| {
+            SourceFault::NegativeVersion(ReferenceVersion::Exact(Number {
+                version: Version(version),
+                subversion: Subversion(subversion),
+                revision: Revision(revision),
+            }))
+        };
+        let misnamed = |selector: &str, file: &str| {
+            SourceFault::MisnamedFile(MisnamedFile_Data {
+                module_selector: ModuleSelector(selector.into()),
+                module_file: ModuleFile(file.into()),
+            })
+        };
         for (version, filename, expected) in [
-            ("Number.{ 2 3 5 }", "2.md", "must be named 2.3.5.md"),
-            ("Single.2", "2.1.0.md", "must be named 2.md or 2.0.0.md"),
-            ("Single.2", "2.0.1.md", "must be named 2.md or 2.0.0.md"),
-            ("Number.{ 2 0 0 }", "2.md", "must be named 2.0.0.md"),
-            ("Number.{ -2 3 5 }", "-2.3.5.md", "nonnegative components"),
-            ("Number.{ 2 -3 5 }", "2.-3.5.md", "nonnegative components"),
-            ("Number.{ 2 3 -5 }", "2.3.-5.md", "nonnegative components"),
+            (
+                "Number.{ 2 3 5 }",
+                "2.md",
+                misnamed("vision:flow-nexus:2.3.5", "vision/flow-nexus/2.md"),
+            ),
+            (
+                "Single.2",
+                "2.1.0.md",
+                misnamed("vision:flow-nexus:2", "vision/flow-nexus/2.1.0.md"),
+            ),
+            (
+                "Single.2",
+                "2.0.1.md",
+                misnamed("vision:flow-nexus:2", "vision/flow-nexus/2.0.1.md"),
+            ),
+            (
+                "Number.{ 2 0 0 }",
+                "2.md",
+                misnamed("vision:flow-nexus:2.0.0", "vision/flow-nexus/2.md"),
+            ),
+            ("Number.{ -2 3 5 }", "-2.3.5.md", negative(-2, 3, 5)),
+            ("Number.{ 2 -3 5 }", "2.-3.5.md", negative(2, -3, 5)),
+            ("Number.{ 2 3 -5 }", "2.3.-5.md", negative(2, 3, -5)),
         ] {
             let sources = Sources::empty();
             let path = format!("vision/flow-nexus/{filename}");
@@ -157,8 +187,15 @@ mod declarations_and_startup {
                 "modules.datom",
                 &format!("[ {{ {{ Vision flow-nexus {version} }} «{path}» }} ]"),
             );
-            let error = sources.read().unwrap_err().to_string();
-            assert!(error.contains(expected), "{error}");
+            let SourceFailure::InvalidSource(failure) = sources.read().unwrap_err() else {
+                panic!("expected an invalid source");
+            };
+            assert!(
+                std::path::Path::new(&failure.source_path.0).ends_with("psyche/modules.datom"),
+                "{}",
+                failure.source_path.0
+            );
+            assert_eq!(failure.source_fault, expected, "{version} {filename}");
         }
     }
 
@@ -213,7 +250,7 @@ mod declarations_and_startup {
                 .push(id.module_reference().unwrap());
             assert_eq!(
                 curriculum::startup::compose(&registry, &records, &selection).unwrap_err(),
-                format!("module has the wrong startup placement: {id}")
+                Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(id.into())))
             );
             selection.system_modules.0.pop();
         }
@@ -411,7 +448,7 @@ mod declarations_and_startup {
             }
             assert_eq!(
                 sources.read().unwrap_err(),
-                RegistryError::Duplicate(duplicate.into())
+                SourceFailure::DuplicateModule(duplicate.module_identity().unwrap())
             );
         }
     }
@@ -478,14 +515,16 @@ mod declarations_and_startup {
             names(&registry, "vision:triple-only:5"),
             ["vision:triple-only:5.0.0"]
         );
-        for id in [
-            "vision:unlisted:2.3.5",
-            "vision:flow-nexus:1-3",
-            "vision:flow-nexus:all",
-        ] {
+        assert_eq!(
+            registry
+                .expand_skills(&["vision:unlisted:2.3.5".into()])
+                .unwrap_err(),
+            Refusal::UnknownModule("vision:unlisted:2.3.5".module_reference().unwrap())
+        );
+        for id in ["vision:flow-nexus:1-3", "vision:flow-nexus:all"] {
             assert_eq!(
                 registry.expand_skills(&[id.into()]).unwrap_err(),
-                RegistryError::Missing(id.into())
+                Refusal::InvalidRequest(RequestFault::InvalidSelector(ModuleSelector(id.into())))
             );
         }
     }
@@ -549,7 +588,12 @@ mod declarations_and_startup {
             revision: Revision(-5),
         });
         let error = curriculum::startup::compose(&registry, &records, &malformed).unwrap_err();
-        assert!(error.contains("nonnegative components"), "{error}");
+        assert_eq!(
+            error,
+            Refusal::InvalidRequest(RequestFault::InvalidReference(
+                malformed.user_modules.0[1].clone()
+            ))
+        );
     }
 
     #[test]

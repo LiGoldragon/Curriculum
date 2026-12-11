@@ -9,8 +9,8 @@ use std::{
 use datom_codec::Potential;
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::{
-    Effort, Input, Output as CurriculumOutput, Permission, RoleComposition, RoleSelection,
-    RoleTools, Surface,
+    Effort, Input, Output as CurriculumOutput, Permission, Refusal, RoleComposition, RoleSelection,
+    RoleTools, SourceRelativePath, Surface,
 };
 use thiserror::Error;
 
@@ -39,12 +39,12 @@ enum Error {
     Write(PathBuf, io::Error),
     #[error("read-back differs at {0}")]
     Different(PathBuf),
-    #[error("role composition was refused: {0}")]
-    RoleRejected(String),
+    #[error("role composition was refused: {}", .0.datom_text())]
+    RoleRejected(Refusal),
     #[error("Curriculum returned a different role, surface or reply")]
     RoleMismatch,
-    #[error("invalid module identity in role provenance: {0}")]
-    Identity(String),
+    #[error("invalid module identity in role provenance: {}", .0.0)]
+    Identity(SourceRelativePath),
 }
 
 pub fn run(args: impl IntoIterator<Item = String>) -> (std::process::ExitCode, String) {
@@ -128,7 +128,9 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
                         module_identity_text: ModuleIdentityText(
                             item.module_identity
                                 .authored_identity_text(Path::new(&item.source_relative_path.0))
-                                .map_err(Error::Identity)?,
+                                .ok_or_else(|| {
+                                    Error::Identity(item.source_relative_path.clone())
+                                })?,
                         ),
                         repository_name: item.repository_name.clone(),
                         source_revision: item.source_revision.clone(),
@@ -205,7 +207,7 @@ fn composed(socket: &Path, selection: &RoleSelection) -> Result<(RoleComposition
             let text = render(&composition);
             Ok((composition, text))
         }
-        CurriculumOutput::Rejected(reason) => Err(Error::RoleRejected(reason)),
+        CurriculumOutput::Rejected(refusal) => Err(Error::RoleRejected(refusal)),
         _ => Err(Error::RoleMismatch),
     }
 }
@@ -519,7 +521,10 @@ mod tests {
             socket.clone(),
             vec![
                 composition("known", Surface::PiAgent),
-                CurriculumOutput::Rejected("unknown role/surface".into()),
+                CurriculumOutput::Rejected(Refusal::UnknownRole(RoleSelection {
+                    role_name: RoleName("missing".into()),
+                    surface: Surface::PiAgent,
+                })),
             ],
         );
         let workspace = root.path().join("workspace");
@@ -531,7 +536,7 @@ mod tests {
         let result = project(request);
         server.join().expect("source");
         assert!(
-            matches!(result, Err(Error::RoleRejected(reason)) if reason == "unknown role/surface")
+            matches!(result, Err(Error::RoleRejected(Refusal::UnknownRole(role))) if role.role_name.0 == "missing")
         );
         assert!(!workspace.exists());
     }

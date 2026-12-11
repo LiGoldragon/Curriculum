@@ -1,17 +1,18 @@
 //! Role metadata contains IDs only. Authored text is resolved by the same registry.
 use crate::{
-    faculty::NamesFaculty,
     context_render::{ModuleContext, RenderedModule},
+    faculty::NamesFaculty,
     generated::{RoleDefinition, Roles},
     registry::{ReferenceText, SkillRegistry, valid_segment},
     startup_metadata::sha256,
 };
 use signal_curriculum_nexus::{
     ContextPayloadSha256, ContextRendering, ContextText, DescriptionPayloadSha256, DescriptionText,
-    RoleCallers, RoleComposition, RoleSelection, RoleTools, StartupPlacement, Surface, Target,
+    Refusal, RegistryFailure, RoleCallers, RoleComposition, RoleFault, RoleSelection, RoleTools,
+    StartupPlacement, Surface, Target,
 };
 
-pub fn validate(roles: &Roles) -> Result<(), String> {
+pub fn validate(roles: &Roles) -> Result<(), RoleFault> {
     let mut seen = std::collections::BTreeSet::new();
     for role in &roles.role_definition_vector {
         let surface = format!("{:?}", role.surface);
@@ -24,17 +25,19 @@ pub fn validate(roles: &Roles) -> Result<(), String> {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
         {
-            return Err("invalid or duplicate role metadata".into());
+            return Err(RoleFault::InvalidMetadata);
         }
         let mut ids = std::collections::BTreeSet::new();
         for id in std::iter::once(&role.description_module.0).chain(&role.context_modules.0) {
-            let text = id.reference_text().map_err(|_| "invalid role module ID")?;
+            let text = id
+                .reference_text()
+                .map_err(|_| RoleFault::InvalidModuleId)?;
             if !ids.insert(text) {
-                return Err("invalid or duplicate role module ID".into());
+                return Err(RoleFault::DuplicateModuleId);
             }
         }
         if role.context_modules.0.is_empty() {
-            return Err("role context must not be empty".into());
+            return Err(RoleFault::EmptyContext);
         }
         if let RoleTools::Explicit(tools) = &role.role_tools {
             let mut seen = std::collections::BTreeSet::new();
@@ -57,14 +60,14 @@ pub fn validate(roles: &Roles) -> Result<(), String> {
                         | "ArtifactComments"
                 ) || !seen.insert(tool)
                 {
-                    return Err("invalid or duplicate role tool".into());
+                    return Err(RoleFault::InvalidTool);
                 }
             }
         }
         if let RoleCallers::Only(callers) = &role.role_callers {
             let mut seen = std::collections::BTreeSet::new();
             if callers.is_empty() {
-                return Err("empty caller allowlist".into());
+                return Err(RoleFault::EmptyCallers);
             }
             for caller in callers {
                 if !caller.is_valid_name()
@@ -73,7 +76,7 @@ pub fn validate(roles: &Roles) -> Result<(), String> {
                         caller.faculty_domain.0.as_str(),
                     ))
                 {
-                    return Err("invalid or duplicate caller faculty".into());
+                    return Err(RoleFault::InvalidCaller);
                 }
             }
         }
@@ -85,48 +88,56 @@ pub fn compose(
     registry: &SkillRegistry,
     roles: &Roles,
     selection: &RoleSelection,
-) -> Result<RoleComposition, String> {
-    validate(roles)?;
+) -> Result<RoleComposition, Refusal> {
+    let invalid_roles = |fault| Refusal::RegistryUnavailable(RegistryFailure::InvalidRoles(fault));
+    validate(roles).map_err(invalid_roles)?;
     let role: &RoleDefinition = roles
         .role_definition_vector
         .iter()
         .find(|r| r.role_name == selection.role_name && r.surface == selection.surface)
-        .ok_or("unknown role/surface")?;
-    let roots = std::iter::once(&role.description_module.0)
-        .chain(&role.context_modules.0)
-        .map(|reference| Ok((reference, reference.reference_text()?)))
-        .collect::<Result<Vec<_>, String>>()?;
+        .ok_or_else(|| Refusal::UnknownRole(selection.clone()))?;
     // Binding only: no dependency closure or ambient files. The description
     // reference is first and resolves exactly one concrete module.
-    let sources = registry
-        .unique_bindings(
-            roots
-                .iter()
-                .map(|(reference, spelling)| registry.resolve_reference(reference, spelling)),
-        )
-        .map_err(|error| error.to_string())?;
+    let sources = SkillRegistry::unique_bindings(
+        std::iter::once(&role.description_module.0)
+            .chain(&role.context_modules.0)
+            .map(|reference| registry.resolve_held(reference))
+            .collect::<Result<Vec<_>, _>>()?,
+    );
     let target = match role.surface {
         Surface::ClaudeAgent => Target::Claude,
         Surface::CodexAgent => Target::Codex,
         Surface::PiAgent => Target::Pi,
     };
     let mut sources = sources.into_iter();
-    let description = sources.next().ok_or("role description was not resolved")?;
-    let description_rendered = RenderedModule::from_source(&target, &description.body)?;
+    let description = sources
+        .next()
+        .ok_or_else(|| invalid_roles(RoleFault::UnresolvedDescription))?;
+    let description_rendered =
+        RenderedModule::from_entry(&target, &description).map_err(Refusal::SourceIntegrity)?;
     let description_text = description_rendered.interior();
-    let mut provenance = vec![description_rendered.provenance(
-        registry.describe(&description).map_err(|e| e.to_string())?,
-        StartupPlacement::System,
-        0,
-        ContextRendering::SeparateDescription,
-    )];
+    let mut provenance = vec![
+        description_rendered.provenance(
+            registry
+                .describe(&description)
+                .map_err(Refusal::SourceIntegrity)?,
+            StartupPlacement::System,
+            0,
+            ContextRendering::SeparateDescription,
+        ),
+    ];
     let mut context = ModuleContext::default();
     for source in sources {
-        let rendered = RenderedModule::from_source(&target, &source.body)?;
+        let rendered =
+            RenderedModule::from_entry(&target, &source).map_err(Refusal::SourceIntegrity)?;
         let declared_name = source.name.clone();
-        let module = registry.describe(&source).map_err(|e| e.to_string())?;
+        let module = registry
+            .describe(&source)
+            .map_err(Refusal::SourceIntegrity)?;
         let ordinal = context.len() + 1;
-        let rendering = context.push(&declared_name, &module, &rendered)?;
+        let rendering = context
+            .push(&declared_name, &module, &rendered)
+            .map_err(Refusal::SourceIntegrity)?;
         provenance.push(rendered.provenance(module, StartupPlacement::System, ordinal, rendering));
     }
     let context_text = context.role_text();
@@ -147,13 +158,17 @@ pub fn compose(
 }
 
 #[cfg(feature = "datom")]
-pub fn read_declared() -> Result<Option<Roles>, String> {
-    use datom_codec::{Actualizing, Budget, Potential};
-    use protos::ReaderBudget;
+pub fn read_declared() -> Result<Option<Roles>, RegistryFailure> {
+    use crate::registry::{invalid, unreadable};
+    use datom_codec::{Actualizing, Budget, Datomizable, Potential};
+    use protos::{Protosizable, ReaderBudget, Textualizable};
+    use signal_curriculum_nexus::{Diagnostic, SourceFault};
     let Some(path) = std::env::var_os("CURRICULUM_ROLES_FILE") else {
         return Ok(None);
     };
-    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let path = std::path::PathBuf::from(path);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|error| RegistryFailure::Unreadable(unreadable(&path)(error)))?;
     let crate::generated::RolesDocument::Roles(roles) =
         Potential::<crate::generated::RolesDocument>::from(text)
             .actualize(&mut Budget {
@@ -162,14 +177,22 @@ pub fn read_declared() -> Result<Option<Roles>, String> {
                 depth: 0,
                 maximum_depth: 1024,
             })
-            .map_err(|_| "invalid ID-only roles declaration".to_owned())?;
-    validate(&roles)?;
+            .map_err(|error| {
+                RegistryFailure::Unreadable(invalid(
+                    &path,
+                    SourceFault::DeclarationsUnparsable(Diagnostic(
+                        error.datomize(vec![]).protosize().textualize(),
+                    )),
+                ))
+            })?;
+    validate(&roles).map_err(RegistryFailure::InvalidRoles)?;
     Ok(Some(roles))
 }
 #[cfg(not(feature = "datom"))]
-pub fn read_declared() -> Result<Option<Roles>, String> {
+pub fn read_declared() -> Result<Option<Roles>, RegistryFailure> {
+    use signal_curriculum_nexus::Setting;
     if std::env::var_os("CURRICULUM_ROLES_FILE").is_some() {
-        Err("declared roles require the datom package feature".into())
+        Err(RegistryFailure::Unsupported(Setting::Roles))
     } else {
         Ok(None)
     }

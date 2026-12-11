@@ -1,5 +1,6 @@
 //! YAML 1.2.2 section 8.1, for a description at the frontmatter root.
 //! https://yaml.org/spec/1.2.2/#81-block-scalar-styles
+use signal_curriculum_nexus::DescriptionFault;
 use std::iter::Peekable;
 
 enum BlockStyle {
@@ -20,12 +21,12 @@ struct BlockHeader {
 }
 
 impl BlockHeader {
-    fn parse(header: &str) -> Result<Self, String> {
+    fn parse(header: &str) -> Result<Self, DescriptionFault> {
         let mut characters = header.trim().chars().peekable();
         let style = match characters.next() {
             Some('|') => BlockStyle::Literal,
             Some('>') => BlockStyle::Folded,
-            _ => return Err("invalid description block style".into()),
+            _ => return Err(DescriptionFault::BlockStyle),
         };
         let mut indentation = None;
         let mut chomping = None;
@@ -39,11 +40,11 @@ impl BlockHeader {
                 ' ' | '\t' => {
                     let suffix: String = characters.collect();
                     if !suffix.trim().is_empty() && !suffix.trim_start().starts_with('#') {
-                        return Err("invalid description block header suffix".into());
+                        return Err(DescriptionFault::BlockHeaderSuffix);
                     }
                     break;
                 }
-                _ => return Err("invalid description block header".into()),
+                _ => return Err(DescriptionFault::BlockHeader),
             }
         }
         Ok(Self {
@@ -61,7 +62,7 @@ fn indentation(line: &str) -> usize {
 pub(crate) fn decode<'a>(
     header: &str,
     lines: &mut Peekable<impl Iterator<Item = &'a str>>,
-) -> Result<String, String> {
+) -> Result<String, DescriptionFault> {
     let header = BlockHeader::parse(header)?;
     let mut content = Vec::new();
     let mut level = header.indentation;
@@ -77,7 +78,7 @@ pub(crate) fn decode<'a>(
                 if line.trim_start().starts_with('#') {
                     break;
                 }
-                return Err("insufficient description block indentation".into());
+                return Err(DescriptionFault::InsufficientIndentation);
             }
         }
         content.push(line);
@@ -91,7 +92,7 @@ pub(crate) fn decode<'a>(
             let spaces = indentation(line);
             let empty = spaces == line.len();
             if header.indentation.is_none() && !seen_content && empty && spaces > level {
-                return Err("overindented leading description block line".to_owned());
+                return Err(DescriptionFault::OverindentedFirstLine);
             }
             seen_content |= !empty;
             Ok(&line[spaces.min(level)..])

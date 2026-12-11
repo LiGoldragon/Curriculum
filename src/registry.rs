@@ -8,17 +8,18 @@ use crate::startup_metadata::{
     declared_placement, description, framed_source, instructions, sha256,
 };
 use signal_curriculum_nexus::{
-    BodySha256, DeclaredPlacement, Module, ModuleIdentity, ModuleKind, ModuleReference,
-    ModuleSubject, Number, ReferenceVersion, RepositoryName, ResolvedModule, Revision,
+    BodySha256, DeclaredPlacement, Diagnostic, FrontmatterFault, IntegrityFailure, Module,
+    ModuleFault, ModuleFile, ModuleIdentity, ModuleKind, ModuleReference, ModuleSelector,
+    ModuleSubject, Number, ReferenceVersion, Refusal, RegistryFailure, RepositoryName,
+    RequestFault, ResolvedModule, Revision, Setting, SourceFailure, SourceFault, SourcePath,
     SourceRelativePath, SourceRevision, SourceRoot, SourceSha256, Subversion, SubversionPrefix,
     Version,
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
-use thiserror::Error;
 
 #[cfg(feature = "datom")]
 pub mod offline;
@@ -46,12 +47,13 @@ pub trait Worded {
     fn word(&self) -> &'static str;
 }
 
+/// The written form of an admitted module's identity; none when it cannot be spelled.
 pub trait IdentityText {
-    fn identity_text(&self) -> Result<String, String>;
-    fn authored_identity_text(&self, source: &Path) -> Result<String, String>;
+    fn identity_text(&self) -> Option<String>;
+    fn authored_identity_text(&self, source: &Path) -> Option<String>;
 }
 impl IdentityText for ModuleIdentity {
-    fn identity_text(&self) -> Result<String, String> {
+    fn identity_text(&self) -> Option<String> {
         module_name(
             &self.module_kind,
             &self.module_subject,
@@ -59,7 +61,7 @@ impl IdentityText for ModuleIdentity {
         )
     }
 
-    fn authored_identity_text(&self, source: &Path) -> Result<String, String> {
+    fn authored_identity_text(&self, source: &Path) -> Option<String> {
         let name = source
             .file_stem()
             .filter(|_| {
@@ -67,66 +69,39 @@ impl IdentityText for ModuleIdentity {
                     .extension()
                     .is_some_and(|extension| extension == "md")
             })
-            .and_then(|stem| stem.to_str())
-            .ok_or_else(|| format!("invalid module source path {}", source.display()))?;
+            .and_then(|stem| stem.to_str())?;
         let identity = module_name(&self.module_kind, &self.module_subject, name)?;
-        if identity.module_identity()?.number != self.number {
-            return Err(format!(
-                "module identity does not match source {}",
-                source.display()
-            ));
-        }
-        Ok(identity)
+        (identity.module_identity()?.number == self.number).then_some(identity)
     }
 }
 
-fn module_name(
-    kind: &ModuleKind,
-    subject: &ModuleSubject,
-    version: &str,
-) -> Result<String, String> {
-    if !valid_segment(&subject.0) {
-        return Err(format!("invalid module subject {:?}", subject.0));
-    }
-    Ok(format!("{}:{}:{version}", kind.word(), subject.0))
+fn module_name(kind: &ModuleKind, subject: &ModuleSubject, version: &str) -> Option<String> {
+    valid_segment(&subject.0).then(|| format!("{}:{}:{version}", kind.word(), subject.0))
 }
 
+/// The written form of a reference; a reference that cannot be spelled is an invalid reference.
 pub trait ReferenceText {
-    fn reference_text(&self) -> Result<String, String>;
+    fn reference_text(&self) -> Result<String, RequestFault>;
 }
 
 impl ReferenceText for ModuleReference {
-    fn reference_text(&self) -> Result<String, String> {
-        let version = match &self.reference_version {
-            ReferenceVersion::Single(version) => {
-                if version.0 < 0 {
-                    return Err(format!("version {} must be nonnegative", version.0));
-                }
-                version.0.to_string()
-            }
-            ReferenceVersion::Exact(number) => number.version_name()?,
-            ReferenceVersion::Pair(prefix) => {
-                let (version, subversion) = (prefix.version.0, prefix.subversion.0);
-                if version < 0 || subversion < 0 {
-                    return Err(format!(
-                        "version {version}.{subversion} must have nonnegative components"
-                    ));
-                }
-                format!("{version}.{subversion}")
-            }
-        };
-        module_name(&self.module_kind, &self.module_subject, &version)
+    fn reference_text(&self) -> Result<String, RequestFault> {
+        self.reference_version
+            .version_name()
+            .and_then(|version| module_name(&self.module_kind, &self.module_subject, &version))
+            .ok_or_else(|| RequestFault::InvalidReference(self.clone()))
     }
 }
 
+/// A written selector read as a reference; a selector that is no reference is an invalid selector.
 pub trait ModuleReferenceConversion {
-    fn module_reference(&self) -> Result<ModuleReference, String>;
+    fn module_reference(&self) -> Result<ModuleReference, RequestFault>;
 }
 
 impl ModuleReferenceConversion for str {
-    fn module_reference(&self) -> Result<ModuleReference, String> {
+    fn module_reference(&self) -> Result<ModuleReference, RequestFault> {
         let parsed = ParsedReference::read(self)
-            .ok_or_else(|| format!("invalid module reference {self}"))?;
+            .ok_or_else(|| RequestFault::InvalidSelector(ModuleSelector(self.into())))?;
         Ok(ModuleReference {
             module_kind: parsed.kind,
             module_subject: ModuleSubject(parsed.topic.into()),
@@ -137,14 +112,12 @@ impl ModuleReferenceConversion for str {
 
 /// Converts the written identity of an admitted module to its concrete wire identity.
 pub trait ModuleIdentityConversion {
-    fn module_identity(&self) -> Result<ModuleIdentity, String>;
+    fn module_identity(&self) -> Option<ModuleIdentity>;
 }
 impl ModuleIdentityConversion for str {
-    fn module_identity(&self) -> Result<ModuleIdentity, String> {
-        let parsed = self
-            .parsed_identity()
-            .ok_or_else(|| format!("invalid module identity {self}"))?;
-        Ok(ModuleIdentity {
+    fn module_identity(&self) -> Option<ModuleIdentity> {
+        let parsed = self.parsed_identity()?;
+        Some(ModuleIdentity {
             module_kind: parsed.kind,
             module_subject: ModuleSubject(parsed.topic.into()),
             number: parsed.number,
@@ -222,15 +195,17 @@ pub struct SkillEntry {
     projectable: bool,
 }
 impl SkillEntry {
-    fn verify_source(&self) -> Result<(), RegistryError> {
-        if canonical(&self.path)? != self.path
-            || fs::read(&self.path).map_err(|error| invalid(&self.path, error))?
-                != self.body.as_bytes()
+    /// A fault of this module, as the integrity failure that names it.
+    fn held(&self, fault: ModuleFault) -> IntegrityFailure {
+        fault.in_module(&self.identity)
+    }
+
+    fn verify_source(&self) -> Result<(), IntegrityFailure> {
+        let unreadable = |error: io::Error| self.held(ModuleFault::Unreadable(error.diagnostic()));
+        if fs::canonicalize(&self.path).map_err(unreadable)? != self.path
+            || fs::read(&self.path).map_err(unreadable)? != self.body.as_bytes()
         {
-            return Err(invalid(
-                &self.path,
-                "source changed since registry admission",
-            ));
+            return Err(self.held(ModuleFault::SourceChanged));
         }
         Ok(())
     }
@@ -253,25 +228,55 @@ pub struct SkillRegistry {
     revisions: [String; 3],
     reports: Vec<DeclarationReport>,
 }
-#[derive(Debug, Error, Eq, PartialEq)]
-pub enum RegistryError {
-    #[error("invalid context source {path}: {message}")]
-    InvalidSource { path: PathBuf, message: String },
-    #[error("missing module {0}")]
-    Missing(String),
-    #[error("duplicate module {0}")]
-    Duplicate(String),
-    #[error("dependency cycle at {0}")]
-    Cycle(String),
+
+/// A fault of a held module, as the integrity failure that names the module.
+pub(crate) trait FaultsHeldModule {
+    fn in_module(self, identity: &ModuleIdentity) -> IntegrityFailure;
 }
-fn invalid(path: &Path, message: impl ToString) -> RegistryError {
-    RegistryError::InvalidSource {
-        path: path.into(),
-        message: message.to_string(),
+
+impl FaultsHeldModule for ModuleFault {
+    fn in_module(self, identity: &ModuleIdentity) -> IntegrityFailure {
+        IntegrityFailure::HeldModule(signal_curriculum_nexus::HeldModule_Data {
+            module_identity: identity.clone(),
+            module_fault: self,
+        })
     }
 }
-fn canonical(path: &Path) -> Result<PathBuf, RegistryError> {
-    fs::canonicalize(path).map_err(|e| invalid(path, e))
+
+/// An operating-system error, as the text the contract carries it in.
+pub(crate) trait Diagnosing {
+    fn diagnostic(&self) -> Diagnostic;
+}
+
+impl Diagnosing for io::Error {
+    fn diagnostic(&self) -> Diagnostic {
+        Diagnostic(self.to_string())
+    }
+}
+
+/// The path as the contract names a source path.
+pub(crate) trait NamesSourcePath {
+    fn source_path(&self) -> SourcePath;
+}
+
+impl NamesSourcePath for Path {
+    fn source_path(&self) -> SourcePath {
+        SourcePath(self.to_string_lossy().into_owned())
+    }
+}
+
+pub(crate) fn invalid(path: &Path, fault: SourceFault) -> SourceFailure {
+    SourceFailure::InvalidSource(signal_curriculum_nexus::InvalidSource_Data {
+        source_path: path.source_path(),
+        source_fault: fault,
+    })
+}
+/// The failure of a source at this path that the operating system could not read.
+pub(crate) fn unreadable(path: &Path) -> impl FnOnce(io::Error) -> SourceFailure + '_ {
+    move |error| invalid(path, SourceFault::Unreadable(error.diagnostic()))
+}
+fn canonical(path: &Path) -> Result<PathBuf, SourceFailure> {
+    fs::canonicalize(path).map_err(unreadable(path))
 }
 pub fn valid_segment(value: &str) -> bool {
     !value.is_empty()
@@ -365,29 +370,49 @@ fn read_reference_version(text: &str) -> Option<ReferenceVersion> {
     Some(ReferenceVersion::Single(Version(version_component(text)?)))
 }
 
+/// The written form of a version; none when a component is negative.
 trait NamesModuleVersion {
-    fn version_name(&self) -> Result<String, String>;
+    fn version_name(&self) -> Option<String>;
 }
 
 impl NamesModuleVersion for Number {
-    fn version_name(&self) -> Result<String, String> {
+    fn version_name(&self) -> Option<String> {
         let (version, subversion, revision) = (self.version.0, self.subversion.0, self.revision.0);
-        if version < 0 || subversion < 0 || revision < 0 {
-            return Err(format!(
-                "version {version}.{subversion}.{revision} must have nonnegative components"
-            ));
+        (version >= 0 && subversion >= 0 && revision >= 0)
+            .then(|| format!("{version}.{subversion}.{revision}"))
+    }
+}
+
+impl NamesModuleVersion for ReferenceVersion {
+    fn version_name(&self) -> Option<String> {
+        match self {
+            Self::Single(version) => (version.0 >= 0).then(|| version.0.to_string()),
+            Self::Exact(number) => number.version_name(),
+            Self::Pair(prefix) => {
+                let (version, subversion) = (prefix.version.0, prefix.subversion.0);
+                (version >= 0 && subversion >= 0).then(|| format!("{version}.{subversion}"))
+            }
         }
-        Ok(format!("{version}.{subversion}.{revision}"))
+    }
+}
+
+/// A declared number as the version a reference would name.
+trait ReferencesDeclaredNumber {
+    fn reference_version(&self) -> ReferenceVersion;
+}
+
+impl ReferencesDeclaredNumber for DeclaredNumber {
+    fn reference_version(&self) -> ReferenceVersion {
+        match self {
+            Self::Single(version) => ReferenceVersion::Single(*version),
+            Self::Number(number) => ReferenceVersion::Exact(number.clone()),
+        }
     }
 }
 
 impl NamesModuleVersion for DeclaredNumber {
-    fn version_name(&self) -> Result<String, String> {
-        match self {
-            Self::Single(version) if version.0 >= 0 => Ok(version.0.to_string()),
-            Self::Single(version) => Err(format!("version {} must be nonnegative", version.0)),
-            Self::Number(number) => number.version_name(),
-        }
+    fn version_name(&self) -> Option<String> {
+        self.reference_version().version_name()
     }
 }
 
@@ -396,35 +421,42 @@ impl NamesModuleVersion for DeclaredNumber {
 /// identity is `N.0.0` and its written ID stays `kind:topic:N`. An explicit
 /// `Number` names only its own dotted file.
 trait NamesModuleFile {
-    fn file_names(&self) -> Result<Vec<String>, String>;
+    fn file_names(&self, version_name: &str) -> Vec<String>;
 }
 
 impl NamesModuleFile for DeclaredNumber {
-    fn file_names(&self) -> Result<Vec<String>, String> {
-        let version_name = self.version_name()?;
-        Ok(match self {
+    fn file_names(&self, version_name: &str) -> Vec<String> {
+        match self {
             Self::Single(_) => vec![
                 format!("{version_name}.md"),
                 format!("{version_name}.0.0.md"),
             ],
             Self::Number(_) => vec![format!("{version_name}.md")],
-        })
+        }
     }
 }
 
 trait DeclaresModuleIdentity {
-    fn declared_identity(&self) -> Result<String, String>;
+    fn declared_version(&self) -> Result<String, SourceFault>;
+    fn declared_identity(&self) -> Result<String, SourceFault>;
     fn concrete_identity(&self) -> Option<ModuleIdentity>;
 }
 
 impl DeclaresModuleIdentity for ModuleDeclaration {
-    fn declared_identity(&self) -> Result<String, String> {
+    fn declared_version(&self) -> Result<String, SourceFault> {
+        let number = &self.declared_module_identity.declared_number;
+        number
+            .version_name()
+            .ok_or_else(|| SourceFault::NegativeVersion(number.reference_version()))
+    }
+
+    fn declared_identity(&self) -> Result<String, SourceFault> {
         let identity = &self.declared_module_identity;
-        let version = identity.declared_number.version_name()?;
         Ok(format!(
-            "{}:{}:{version}",
+            "{}:{}:{}",
             identity.module_kind.word(),
-            identity.module_subject.0
+            identity.module_subject.0,
+            self.declared_version()?
         ))
     }
 
@@ -463,42 +495,45 @@ pub struct SourceConfiguration {
     pub refresh_program: RefreshProgram,
 }
 impl SourceConfiguration {
-    pub fn from_environment() -> Result<Self, String> {
+    pub fn from_environment() -> Result<Self, RegistryFailure> {
         if std::env::var("CURRICULUM_CONTEXT_LAYOUT").as_deref() != Ok("2") {
-            return Err("only authored context layout 2 is supported".into());
+            return Err(RegistryFailure::Unsupported(Setting::ContextLayout));
         }
         let mut roots: [PathBuf; 3] = Default::default();
-        for (i, root) in [
-            "CURRICULUM_PSYCHES_REPOSITORY_DIR",
-            "CURRICULUM_MIND_CONTEXT_DIR",
-            "CURRICULUM_FIELD_CONTEXT_DIR",
+        for (i, (root, setting)) in [
+            (
+                "CURRICULUM_PSYCHES_REPOSITORY_DIR",
+                Setting::PsycheRepository,
+            ),
+            ("CURRICULUM_MIND_CONTEXT_DIR", Setting::MindContext),
+            ("CURRICULUM_FIELD_CONTEXT_DIR", Setting::FieldContext),
         ]
-        .iter()
+        .into_iter()
         .enumerate()
         {
             roots[i] = std::env::var_os(root)
                 .map(PathBuf::from)
-                .ok_or_else(|| format!("missing {root}"))?;
+                .ok_or(RegistryFailure::Unset(setting))?;
         }
         let refresh_program = std::env::var_os("CURRICULUM_CONTEXT_REFRESH_PROGRAM")
-            .ok_or_else(|| "missing CURRICULUM_CONTEXT_REFRESH_PROGRAM".to_owned())?
+            .ok_or(RegistryFailure::Unset(Setting::RefreshProgram))?
             .into_string()
             .map(RefreshProgram)
-            .map_err(|_| "CURRICULUM_CONTEXT_REFRESH_PROGRAM is not UTF-8".to_owned())?;
+            .map_err(|_| RegistryFailure::Unsupported(Setting::RefreshProgram))?;
         Ok(Self {
             roots,
             refresh_program,
         })
     }
-    pub fn read(&self) -> Result<SkillRegistry, RegistryError> {
+    pub fn read(&self) -> Result<SkillRegistry, SourceFailure> {
         let program = Path::new(&self.refresh_program.0);
         match self.refresh_program.emit(&ProcessLauncher) {
             RefreshOutcome::Refreshed => {}
-            RefreshOutcome::Failed => return Err(invalid(program, "context refresh failed")),
+            RefreshOutcome::Failed => return Err(invalid(program, SourceFault::RefreshFailed)),
             RefreshOutcome::Unstarted(error) => {
                 return Err(invalid(
                     program,
-                    format!("refresh current context: {error}"),
+                    SourceFault::RefreshUnstartable(Diagnostic(error)),
                 ));
             }
         }
@@ -512,10 +547,9 @@ impl SourceConfiguration {
     }
 }
 
-fn repository_revision(root: &Path) -> Result<String, RegistryError> {
+fn repository_revision(root: &Path) -> Result<String, SourceFailure> {
     let head_path = root.join(".git/HEAD");
-    let head = fs::read_to_string(&head_path)
-        .map_err(|e| invalid(&head_path, format!("read current Git revision: {e}")))?;
+    let head = fs::read_to_string(&head_path).map_err(unreadable(&head_path))?;
     let value = head.trim();
     let revision = if let Some(reference) = value.strip_prefix("ref: ") {
         if !reference.starts_with("refs/heads/")
@@ -523,14 +557,14 @@ fn repository_revision(root: &Path) -> Result<String, RegistryError> {
                 .split('/')
                 .any(|part| part == ".." || part.is_empty())
         {
-            return Err(invalid(root, "Git HEAD is not a local branch"));
+            return Err(invalid(root, SourceFault::DetachedHead));
         }
         let reference_path = root.join(".git").join(reference);
         match fs::read_to_string(&reference_path) {
             Ok(revision) => revision.trim().to_owned(),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let packed = fs::read_to_string(root.join(".git/packed-refs"))
-                    .map_err(|e| invalid(root, format!("read packed Git refs: {e}")))?;
+                let packed_path = root.join(".git/packed-refs");
+                let packed = fs::read_to_string(&packed_path).map_err(unreadable(&packed_path))?;
                 packed
                     .lines()
                     .find_map(|line| {
@@ -539,9 +573,9 @@ fn repository_revision(root: &Path) -> Result<String, RegistryError> {
                         let name = fields.next()?;
                         (name == reference).then(|| revision.to_owned())
                     })
-                    .ok_or_else(|| invalid(root, "current Git branch has no commit"))?
+                    .ok_or_else(|| invalid(root, SourceFault::UnbornBranch))?
             }
-            Err(error) => return Err(invalid(&reference_path, error)),
+            Err(error) => return Err(unreadable(&reference_path)(error)),
         }
     } else {
         value.to_owned()
@@ -551,19 +585,23 @@ fn repository_revision(root: &Path) -> Result<String, RegistryError> {
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     {
-        return Err(invalid(
-            root,
-            "current Git revision must be 40 lowercase hex",
-        ));
+        return Err(invalid(root, SourceFault::InvalidRevision));
     }
     Ok(revision)
 }
 
 impl SkillRegistry {
+    /// The registry as the environment's sources stand now.
+    pub fn from_environment() -> Result<Self, RegistryFailure> {
+        SourceConfiguration::from_environment()?
+            .read()
+            .map_err(RegistryFailure::Unreadable)
+    }
+
     pub fn from_context_repositories(
         input: &[PathBuf; 3],
         revisions: &[String; 3],
-    ) -> Result<Self, RegistryError> {
+    ) -> Result<Self, SourceFailure> {
         let roots = [
             canonical(&input[0])?,
             canonical(&input[1])?,
@@ -576,17 +614,14 @@ impl SkillRegistry {
                     .bytes()
                     .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
             {
-                return Err(invalid(
-                    root,
-                    "immutable source revision must be 40 lowercase hex",
-                ));
+                return Err(invalid(root, SourceFault::InvalidRevision));
             }
             if roots
                 .iter()
                 .enumerate()
                 .any(|(j, r)| i != j && (root.starts_with(r) || r.starts_with(root)))
             {
-                return Err(invalid(root, "repository roots overlap"));
+                return Err(invalid(root, SourceFault::OverlappingRoots));
             }
             declarations.extend(
                 read_declarations(root)?
@@ -599,17 +634,20 @@ impl SkillRegistry {
         for (root_index, declaration) in &declarations {
             let identity = declaration
                 .declared_identity()
-                .map_err(|message| invalid(&roots[*root_index].join(DECLARATIONS_FILE), message))?;
+                .map_err(|fault| invalid(&roots[*root_index].join(DECLARATIONS_FILE), fault))?;
             if let Some(concrete) = declaration.concrete_identity()
-                && !identities.insert(concrete)
+                && !identities.insert(concrete.clone())
             {
-                return Err(RegistryError::Duplicate(identity));
+                return Err(SourceFailure::DuplicateModule(concrete));
             }
             let file = (*root_index, declaration.module_file.0.clone());
             if let Some(first) = declared_files.insert(file, identity.clone()) {
                 return Err(invalid(
                     &roots[*root_index].join(DECLARATIONS_FILE),
-                    format!("{first} and {identity} declare the same source file"),
+                    SourceFault::SharedSourceFile(signal_curriculum_nexus::SharedSourceFile_Data {
+                        first_module_selector: ModuleSelector(first),
+                        second_module_selector: ModuleSelector(identity),
+                    }),
                 ));
             }
         }
@@ -633,34 +671,35 @@ impl SkillRegistry {
     }
     /// Resolve the requested bindings without following their dependencies.
     /// Exactness is determined by each reference, not by this traversal.
-    pub fn resolve_exact(&self, ids: &[String]) -> Result<Vec<ResolvedSkill>, RegistryError> {
+    pub fn resolve_exact(&self, ids: &[String]) -> Result<Vec<ResolvedSkill>, Refusal> {
         let mut seen_bindings = BTreeSet::new();
-        self.unique_bindings(ids.iter().map(|id| {
+        let mut bound = Vec::new();
+        for id in ids {
             if !seen_bindings.insert(id) {
-                return Err(RegistryError::Duplicate(id.clone()));
+                return Err(Refusal::InvalidRequest(RequestFault::Duplicate(
+                    ModuleSelector(id.clone()),
+                )));
             }
-            self.resolve_binding(id)
-        }))
+            bound.push(self.resolve_binding(id)?);
+        }
+        Ok(Self::unique_bindings(bound))
     }
-    pub fn resolved_exact_sources(
-        &self,
-        ids: &[String],
-    ) -> Result<Vec<ResolvedModule>, RegistryError> {
+    pub fn resolved_exact_sources(&self, ids: &[String]) -> Result<Vec<ResolvedModule>, Refusal> {
         self.resolve_exact(ids)?
             .iter()
-            .map(|s| self.describe(s))
+            .map(|s| self.describe(s).map_err(Refusal::SourceIntegrity))
             .collect()
     }
-    pub fn resolved_sources(&self, ids: &[String]) -> Result<Vec<ResolvedModule>, RegistryError> {
+    pub fn resolved_sources(&self, ids: &[String]) -> Result<Vec<ResolvedModule>, Refusal> {
         self.expand_skills(ids)?
             .iter()
-            .map(|s| self.describe(s))
+            .map(|s| self.describe(s).map_err(Refusal::SourceIntegrity))
             .collect()
     }
 
     /// The verified inventory, keeping the declaration spelling alongside its
     /// concrete identity and source. A file's basename cannot supply the spelling.
-    pub fn admitted_sources(&self) -> Result<Vec<&ResolvedSkill>, RegistryError> {
+    pub fn admitted_sources(&self) -> Result<Vec<&ResolvedSkill>, IntegrityFailure> {
         self.entries
             .values()
             .map(|skill| {
@@ -671,7 +710,7 @@ impl SkillRegistry {
     }
 
     /// Lists each admitted module once, preserving its actual identity and file.
-    pub fn listed_modules(&self) -> Result<Vec<Module>, RegistryError> {
+    pub fn listed_modules(&self) -> Result<Vec<Module>, IntegrityFailure> {
         Ok(self
             .admitted_sources()?
             .into_iter()
@@ -681,13 +720,12 @@ impl SkillRegistry {
 
     pub fn listed_modules_verbose(
         &self,
-    ) -> Result<Vec<signal_curriculum_nexus::ModuleDescription>, RegistryError> {
+    ) -> Result<Vec<signal_curriculum_nexus::ModuleDescription>, IntegrityFailure> {
         self.admitted_sources()?
             .into_iter()
             .map(|skill| {
                 let module = skill.listed_module();
-                let value = description(&skill.body)
-                    .map_err(|e| invalid(&skill.path, format!("{} ({})", skill.name, e)))?;
+                let value = description(&skill.body).map_err(|fault| skill.held(fault))?;
                 Ok(signal_curriculum_nexus::ModuleDescription {
                     module,
                     description_text: signal_curriculum_nexus::DescriptionText(value),
@@ -695,14 +733,18 @@ impl SkillRegistry {
             })
             .collect()
     }
-    pub(crate) fn describe(&self, skill: &ResolvedSkill) -> Result<ResolvedModule, RegistryError> {
+    pub(crate) fn describe(
+        &self,
+        skill: &ResolvedSkill,
+    ) -> Result<ResolvedModule, IntegrityFailure> {
         skill.verify_source()?;
         let i = self
             .roots
             .iter()
             .position(|r| skill.path.starts_with(r))
-            .ok_or_else(|| invalid(&skill.path, "outside configured roots"))?;
-        let text = instructions(&skill.body).map_err(|e| invalid(&skill.path, e))?;
+            .ok_or_else(|| skill.held(ModuleFault::OutsideRoots))?;
+        let text = instructions(&skill.body)
+            .map_err(|fault| skill.held(ModuleFault::Frontmatter(fault)))?;
         Ok(ResolvedModule {
             module_identity: skill.identity.clone(),
             repository_name: RepositoryName(
@@ -725,48 +767,45 @@ impl SkillRegistry {
             string_vector: skill.dependencies.clone(),
         })
     }
-    fn validate_dependencies(&self) -> Result<(), RegistryError> {
+    fn validate_dependencies(&self) -> Result<(), SourceFailure> {
         let mut visiting = BTreeSet::new();
         let mut seen = BTreeSet::new();
         let mut output = Vec::new();
         // Inventory entries are already selected. A short spelling must not
         // switch this check to a newer sibling and hide this entry's errors.
-        for identity in self.entries.keys() {
-            self.visit(identity, &mut visiting, &mut seen, &mut output)?;
+        for entry in self.entries.values() {
+            self.visit(entry, &mut visiting, &mut seen, &mut output)?;
         }
         Ok(())
     }
 
     fn visit(
         &self,
-        identity: &str,
+        source: &SkillEntry,
         visiting: &mut BTreeSet<String>,
         seen: &mut BTreeSet<String>,
         output: &mut Vec<ResolvedSkill>,
-    ) -> Result<(), RegistryError> {
-        if seen.contains(identity) {
+    ) -> Result<(), SourceFailure> {
+        if seen.contains(&source.name) {
             return Ok(());
         }
-        if !visiting.insert(identity.into()) {
-            return Err(RegistryError::Cycle(identity.into()));
+        if !visiting.insert(source.name.clone()) {
+            return Err(SourceFailure::DependencyCycle(source.identity.clone()));
         }
-        let source = self
-            .entries
-            .get(identity)
-            .ok_or_else(|| RegistryError::Missing(identity.into()))?;
         for dependency in &source.dependencies {
-            let actual = self.resolve_binding(dependency)?;
-            self.visit(&actual.name, visiting, seen, output)?;
+            let actual = self.resolve_dependency(dependency).ok_or_else(|| {
+                SourceFailure::UnheldDependency(signal_curriculum_nexus::UnheldDependency_Data {
+                    module_identity: source.identity.clone(),
+                    module_selector: ModuleSelector(dependency.clone()),
+                })
+            })?;
+            self.visit(actual, visiting, seen, output)?;
         }
-        visiting.remove(identity);
-        seen.insert(identity.into());
+        visiting.remove(&source.name);
+        seen.insert(source.name.clone());
         output.push(source.clone());
         Ok(())
     }
-}
-
-pub(crate) trait ResolvesBindings {
-    fn resolve_binding(&self, binding: &str) -> Result<&SkillEntry, RegistryError>;
 }
 
 trait SelectsConcreteVersion {
@@ -789,21 +828,23 @@ fn version_order(number: &Number) -> (Version, Subversion, Revision) {
     (number.version, number.subversion, number.revision)
 }
 
-impl ResolvesBindings for SkillRegistry {
-    fn resolve_binding(&self, binding: &str) -> Result<&SkillEntry, RegistryError> {
+impl SkillRegistry {
+    /// The held module a written dependency names, if it is a reference and one is held.
+    fn resolve_dependency(&self, dependency: &str) -> Option<&SkillEntry> {
+        let requested = dependency.module_reference().ok()?;
+        self.resolve_reference(&requested)
+    }
+
+    /// The held module a written ID names: an invalid selector, or a module not held, refuses.
+    pub(crate) fn resolve_binding(&self, binding: &str) -> Result<&SkillEntry, Refusal> {
         let requested = binding
             .module_reference()
-            .map_err(|_| RegistryError::Missing(binding.into()))?;
-        self.resolve_reference(&requested, binding)
+            .map_err(Refusal::InvalidRequest)?;
+        self.resolve_held(&requested)
     }
-}
 
-impl SkillRegistry {
-    pub(crate) fn resolve_reference(
-        &self,
-        requested: &ModuleReference,
-        spelling: &str,
-    ) -> Result<&SkillEntry, RegistryError> {
+    /// The newest held module the reference selects, or none.
+    pub(crate) fn resolve_reference(&self, requested: &ModuleReference) -> Option<&SkillEntry> {
         self.entries
             .values()
             .filter(|module| {
@@ -815,48 +856,74 @@ impl SkillRegistry {
             .map(|module| (version_order(&module.identity.number), module))
             .max_by_key(|(number, _)| *number)
             .map(|(_, module)| module)
-            .ok_or_else(|| RegistryError::Missing(spelling.into()))
+    }
+
+    /// The newest held module the reference selects; a module not held is an unknown module.
+    pub(crate) fn resolve_held(&self, requested: &ModuleReference) -> Result<&SkillEntry, Refusal> {
+        self.resolve_reference(requested)
+            .ok_or_else(|| Refusal::UnknownModule(requested.clone()))
     }
 
     pub(crate) fn unique_bindings<'a>(
-        &self,
-        bindings: impl IntoIterator<Item = Result<&'a SkillEntry, RegistryError>>,
-    ) -> Result<Vec<ResolvedSkill>, RegistryError> {
+        bindings: impl IntoIterator<Item = &'a SkillEntry>,
+    ) -> Vec<ResolvedSkill> {
         let mut seen = BTreeSet::new();
         let mut selected = Vec::new();
-        for binding in bindings {
-            let module = binding?;
+        for module in bindings {
             if seen.insert(&module.name) {
                 selected.push(module.clone());
             }
         }
-        Ok(selected)
+        selected
     }
 
     pub(crate) fn expand_bindings<'a>(
         &self,
-        bindings: impl IntoIterator<Item = Result<&'a SkillEntry, RegistryError>>,
-    ) -> Result<Vec<ResolvedSkill>, RegistryError> {
+        bindings: impl IntoIterator<Item = &'a SkillEntry>,
+    ) -> Result<Vec<ResolvedSkill>, IntegrityFailure> {
         let mut visiting = BTreeSet::new();
         let mut seen = BTreeSet::new();
         let mut output = Vec::new();
         for actual in bindings {
-            self.visit(&actual?.name, &mut visiting, &mut seen, &mut output)?;
+            self.visit(actual, &mut visiting, &mut seen, &mut output)
+                .map_err(IntegrityFailure::Closure)?;
         }
         Ok(output)
     }
 }
 
+#[cfg(all(test, feature = "datom"))]
+impl SkillRegistry {
+    /// The registry after its sources changed under it: the entry is no longer held.
+    pub(crate) fn drop_entry(&mut self, name: &str) {
+        self.entries.remove(name);
+    }
+
+    /// The registry after its sources changed under it: the entry names one more dependency.
+    pub(crate) fn depend(&mut self, name: &str, dependency: &str) {
+        self.entries
+            .get_mut(name)
+            .expect("an admitted entry")
+            .dependencies
+            .push(dependency.into());
+    }
+}
+
 pub trait ExpandsSkills {
-    fn expand_skills(&self, roots: &[String]) -> Result<Vec<ResolvedSkill>, RegistryError>;
-    fn skill_names(&self) -> Result<Vec<String>, RegistryError>;
+    fn expand_skills(&self, roots: &[String]) -> Result<Vec<ResolvedSkill>, Refusal>;
+    fn skill_names(&self) -> Result<Vec<String>, Refusal>;
     fn actual_skills(&self) -> Vec<ResolvedSkill>;
 }
 impl ExpandsSkills for SkillRegistry {
-    fn expand_skills(&self, roots: &[String]) -> Result<Vec<ResolvedSkill>, RegistryError> {
-        self.expand_bindings(roots.iter().map(|root| self.resolve_binding(root)))
+    fn expand_skills(&self, roots: &[String]) -> Result<Vec<ResolvedSkill>, Refusal> {
+        let bound = roots
+            .iter()
+            .map(|root| self.resolve_binding(root))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.expand_bindings(bound)
+            .map_err(Refusal::SourceIntegrity)
     }
-    fn skill_names(&self) -> Result<Vec<String>, RegistryError> {
+    fn skill_names(&self) -> Result<Vec<String>, Refusal> {
         Ok(self.entries.keys().cloned().collect())
     }
     fn actual_skills(&self) -> Vec<ResolvedSkill> {
@@ -868,12 +935,15 @@ impl ExpandsSkills for SkillRegistry {
 /// All source text comes from the resolved registry; this code never scans a
 /// second skill repository or follows generated symlinks.
 pub mod workspace {
-    use super::{RegistryError, ResolvedSkill, SkillRegistry, invalid, sha256};
+    use super::{Diagnosing, NamesSourcePath, ResolvedSkill, SkillRegistry, sha256};
     use crate::generated::{
         DeploymentDestination, ProjectionCandidate, PublishedContentDigest,
         PublishedInventoryDigest, RendererVersion, RepositoryRevision, SkillDirectory,
     };
-    use signal_curriculum_nexus::{RepositoryName, SourceRevision, Target};
+    use signal_curriculum_nexus::{
+        Diagnostic, IntegrityFailure, RepositoryName, SourcePath, SourceRevision, Target,
+        TemplateFault,
+    };
     use std::{
         collections::BTreeMap,
         fs,
@@ -881,6 +951,34 @@ pub mod workspace {
         path::{Component, Path, PathBuf},
         sync::atomic::{AtomicU64, Ordering},
     };
+
+    /// Why a projection into a workspace was refused.
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum WorkspaceFailure {
+        /// A module the projection holds could not be described.
+        Held(IntegrityFailure),
+        /// A module's target conditionals do not close or nest, at a line of its source.
+        Template {
+            path: SourcePath,
+            line: usize,
+            fault: TemplateFault,
+        },
+        /// The operating system refused a read or a write at this path.
+        Unwritable(SourcePath, Diagnostic),
+        /// An output path leaves the workspace.
+        EscapesRoot(SourcePath),
+        /// An output path crosses a symlink.
+        CrossesSymlink(SourcePath),
+        /// A parent of an output path is not a directory.
+        ParentNotDirectory(SourcePath),
+        /// No free name for an atomic write was found beside this output.
+        NoAtomicName(SourcePath),
+    }
+
+    /// The refusal of the operating system at a path.
+    fn unwritable(path: &Path) -> impl FnOnce(std::io::Error) -> WorkspaceFailure + '_ {
+        move |error| WorkspaceFailure::Unwritable(path.source_path(), error.diagnostic())
+    }
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     pub const RENDERER_VERSION: &str = "curriculum-workspace-projector-v2";
@@ -923,11 +1021,11 @@ pub mod workspace {
 
     /// A module's whole source, frontmatter included, rendered for a target.
     trait RendersSkill {
-        fn render(&self, skill: &ResolvedSkill) -> Result<String, RegistryError>;
+        fn render(&self, skill: &ResolvedSkill) -> Result<String, WorkspaceFailure>;
     }
 
     impl RendersSkill for Target {
-        fn render(&self, skill: &ResolvedSkill) -> Result<String, RegistryError> {
+        fn render(&self, skill: &ResolvedSkill) -> Result<String, WorkspaceFailure> {
             let mut rendered = String::new();
             let mut branches = Vec::<(bool, bool)>::new();
             let mut raw = false;
@@ -954,23 +1052,26 @@ pub mod workspace {
                         continue;
                     }
                     "{% endraw %}" => {
-                        return Err(invalid(
-                            &skill.path,
-                            format!("line {line_number}: endraw without raw"),
-                        ));
+                        return Err(WorkspaceFailure::Template {
+                            path: skill.path.source_path(),
+                            line: line_number,
+                            fault: TemplateFault::UnsupportedDirective,
+                        });
                     }
                     "{% else %}" => {
                         let Some((selected, saw_else)) = branches.last_mut() else {
-                            return Err(invalid(
-                                &skill.path,
-                                format!("line {line_number}: else without if"),
-                            ));
+                            return Err(WorkspaceFailure::Template {
+                                path: skill.path.source_path(),
+                                line: line_number,
+                                fault: TemplateFault::ElseWithoutCondition,
+                            });
                         };
                         if *saw_else {
-                            return Err(invalid(
-                                &skill.path,
-                                format!("line {line_number}: repeated else"),
-                            ));
+                            return Err(WorkspaceFailure::Template {
+                                path: skill.path.source_path(),
+                                line: line_number,
+                                fault: TemplateFault::DuplicateElse,
+                            });
                         }
                         *selected = !*selected;
                         *saw_else = true;
@@ -978,10 +1079,11 @@ pub mod workspace {
                     }
                     "{% endif %}" => {
                         if branches.pop().is_none() {
-                            return Err(invalid(
-                                &skill.path,
-                                format!("line {line_number}: endif without if"),
-                            ));
+                            return Err(WorkspaceFailure::Template {
+                                path: skill.path.source_path(),
+                                line: line_number,
+                                fault: TemplateFault::EndifWithoutCondition,
+                            });
                         }
                         continue;
                     }
@@ -1001,10 +1103,11 @@ pub mod workspace {
             }
 
             if !branches.is_empty() || raw {
-                return Err(invalid(
-                    &skill.path,
-                    "unclosed target conditional or raw block",
-                ));
+                return Err(WorkspaceFailure::Template {
+                    path: skill.path.source_path(),
+                    line: skill.body.lines().count(),
+                    fault: TemplateFault::Unterminated,
+                });
             }
             if *self == Target::OpenCode {
                 let name = format!("name: {}\n", skill.name);
@@ -1026,15 +1129,15 @@ pub mod workspace {
             Self { root: root.into() }
         }
 
-        pub fn write(&self, registry: &SkillRegistry) -> Result<(), RegistryError> {
+        pub fn write(&self, registry: &SkillRegistry) -> Result<(), WorkspaceFailure> {
             self.project(registry).map(|_| ())
         }
 
         pub fn project(
             &self,
             registry: &SkillRegistry,
-        ) -> Result<ProjectionCandidate, RegistryError> {
-            fs::create_dir_all(&self.root).map_err(|e| invalid(&self.root, e))?;
+        ) -> Result<ProjectionCandidate, WorkspaceFailure> {
+            fs::create_dir_all(&self.root).map_err(unwritable(&self.root))?;
             let skills = registry
                 .entries
                 .values()
@@ -1047,7 +1150,7 @@ pub mod workspace {
                 .collect::<Vec<_>>();
             let modules = skills
                 .iter()
-                .map(|skill| registry.describe(skill))
+                .map(|skill| registry.describe(skill).map_err(WorkspaceFailure::Held))
                 .collect::<Result<Vec<_>, _>>()?;
             let mut outputs = BTreeMap::<PathBuf, String>::new();
             for directory in &SKILL_DIRECTORIES {
@@ -1065,7 +1168,7 @@ pub mod workspace {
                             error.kind(),
                             std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty
                         ) => {}
-                    Err(error) => return Err(invalid(&root, error)),
+                    Err(error) => return Err(unwritable(&root)(error)),
                 }
             }
             for skill in &skills {
@@ -1111,10 +1214,10 @@ pub mod workspace {
             for (relative, contents) in &outputs {
                 let path = self.safe(relative)?;
                 let parent = path.parent().expect("skill output parent");
-                fs::create_dir_all(parent).map_err(|e| invalid(parent, e))?;
+                fs::create_dir_all(parent).map_err(unwritable(parent))?;
                 write_atomic(&path, contents.clone())?;
             }
-            let destination = fs::canonicalize(&self.root).map_err(|e| invalid(&self.root, e))?;
+            let destination = fs::canonicalize(&self.root).map_err(unwritable(&self.root))?;
             let repositories = registry
                 .roots
                 .iter()
@@ -1144,7 +1247,7 @@ pub mod workspace {
             &self,
             directory: &SkillDirectory,
             current: &[String],
-        ) -> Result<(), RegistryError> {
+        ) -> Result<(), WorkspaceFailure> {
             // A prior inventory is the ownership receipt. Without one, existing
             // directories may belong to the user and are left untouched.
             let inventory = self.safe(Path::new("modules"))?;
@@ -1154,19 +1257,19 @@ pub mod workspace {
                     .filter_map(|line| line.split_whitespace().next().map(str::to_owned))
                     .collect::<Vec<_>>(),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                Err(error) => return Err(invalid(&inventory, error)),
+                Err(error) => return Err(unwritable(&inventory)(error)),
             };
             let surface = self.safe(Path::new(directory.path()))?;
             let entries = match fs::read_dir(&surface) {
                 Ok(entries) => entries,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                Err(e) => return Err(invalid(&surface, e)),
+                Err(e) => return Err(unwritable(&surface)(e)),
             };
             for entry in entries {
-                let entry = entry.map_err(|e| invalid(&surface, e))?;
+                let entry = entry.map_err(unwritable(&surface))?;
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let path = entry.path();
-                let metadata = fs::symlink_metadata(&path).map_err(|e| invalid(&path, e))?;
+                let metadata = fs::symlink_metadata(&path).map_err(unwritable(&path))?;
                 if previous.iter().any(|id| id == &name)
                     && !current.iter().any(|id| id == &name)
                     && !metadata.file_type().is_symlink()
@@ -1180,7 +1283,7 @@ pub mod workspace {
                         match fs::remove_file(&file) {
                             Ok(()) => (),
                             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                            Err(error) => return Err(invalid(&file, error)),
+                            Err(error) => return Err(unwritable(&file)(error)),
                         }
                     }
                     for empty in [path.join("agents"), path] {
@@ -1192,7 +1295,7 @@ pub mod workspace {
                                     std::io::ErrorKind::NotFound
                                         | std::io::ErrorKind::DirectoryNotEmpty
                                 ) => {}
-                            Err(error) => return Err(invalid(&empty, error)),
+                            Err(error) => return Err(unwritable(&empty)(error)),
                         }
                     }
                 }
@@ -1200,36 +1303,36 @@ pub mod workspace {
             Ok(())
         }
 
-        fn safe(&self, relative: &Path) -> Result<PathBuf, RegistryError> {
+        fn safe(&self, relative: &Path) -> Result<PathBuf, WorkspaceFailure> {
             if relative.is_absolute()
                 || relative
                     .components()
                     .any(|component| !matches!(component, Component::Normal(_)))
             {
-                return Err(invalid(relative, "workspace output escapes its root"));
+                return Err(WorkspaceFailure::EscapesRoot(relative.source_path()));
             }
-            let root = fs::canonicalize(&self.root).map_err(|e| invalid(&self.root, e))?;
+            let root = fs::canonicalize(&self.root).map_err(unwritable(&self.root))?;
             let components = relative.components().collect::<Vec<_>>();
             let mut path = root;
             for (index, component) in components.iter().enumerate() {
                 path.push(component.as_os_str());
                 match fs::symlink_metadata(&path) {
                     Ok(metadata) if metadata.file_type().is_symlink() => {
-                        return Err(invalid(&path, "workspace output crosses a symlink"));
+                        return Err(WorkspaceFailure::CrossesSymlink(path.source_path()));
                     }
                     Ok(metadata) if index + 1 < components.len() && !metadata.is_dir() => {
-                        return Err(invalid(&path, "workspace output parent is not a directory"));
+                        return Err(WorkspaceFailure::ParentNotDirectory(path.source_path()));
                     }
                     Ok(_) => (),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                    Err(error) => return Err(invalid(&path, error)),
+                    Err(error) => return Err(unwritable(&path)(error)),
                 }
             }
             Ok(path)
         }
     }
 
-    fn write_atomic(path: &Path, contents: String) -> Result<(), RegistryError> {
+    fn write_atomic(path: &Path, contents: String) -> Result<(), WorkspaceFailure> {
         let parent = path.parent().expect("workspace output parent");
         let mut temporary = None;
         for _ in 0..16 {
@@ -1243,21 +1346,21 @@ pub mod workspace {
                 Ok(mut file) => {
                     if let Err(error) = file.write_all(contents.as_bytes()) {
                         let _ = fs::remove_file(&candidate);
-                        return Err(invalid(&candidate, error));
+                        return Err(unwritable(&candidate)(error));
                     }
                     if let Err(error) = fs::rename(&candidate, path) {
                         let _ = fs::remove_file(&candidate);
-                        return Err(invalid(path, error));
+                        return Err(unwritable(path)(error));
                     }
                     temporary = Some(());
                     break;
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(invalid(&candidate, error)),
+                Err(error) => return Err(unwritable(&candidate)(error)),
             }
         }
         if temporary.is_none() {
-            return Err(invalid(path, "cannot allocate an atomic output file"));
+            return Err(WorkspaceFailure::NoAtomicName(path.source_path()));
         }
         Ok(())
     }
@@ -1274,15 +1377,15 @@ pub mod workspace {
 }
 /// Reads the declarations of the source at this root: its modules.datom, whole.
 #[cfg(feature = "datom")]
-fn read_declarations(root: &Path) -> Result<Vec<ModuleDeclaration>, RegistryError> {
+fn read_declarations(root: &Path) -> Result<Vec<ModuleDeclaration>, SourceFailure> {
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};
     use protos::{Protosizable, ReaderBudget, Textualizable};
     let path = root.join(DECLARATIONS_FILE);
-    let metadata = fs::symlink_metadata(&path).map_err(|e| invalid(&path, e))?;
+    let metadata = fs::symlink_metadata(&path).map_err(unreadable(&path))?;
     if !metadata.is_file() {
-        return Err(invalid(&path, "declarations must be a plain file"));
+        return Err(invalid(&path, SourceFault::DeclarationsNotFile));
     }
-    let text = fs::read_to_string(&path).map_err(|e| invalid(&path, e))?;
+    let text = fs::read_to_string(&path).map_err(unreadable(&path))?;
     Potential::<ModuleDeclarations>::from(text)
         .actualize(&mut Budget {
             remaining: 1_048_576,
@@ -1291,13 +1394,20 @@ fn read_declarations(root: &Path) -> Result<Vec<ModuleDeclaration>, RegistryErro
             maximum_depth: 1024,
         })
         .map(|ModuleDeclarations(declarations)| declarations)
-        .map_err(|e| invalid(&path, e.datomize(vec![]).protosize().textualize()))
+        .map_err(|e| {
+            invalid(
+                &path,
+                SourceFault::DeclarationsUnparsable(Diagnostic(
+                    e.datomize(vec![]).protosize().textualize(),
+                )),
+            )
+        })
 }
 #[cfg(not(feature = "datom"))]
-fn read_declarations(root: &Path) -> Result<Vec<ModuleDeclaration>, RegistryError> {
+fn read_declarations(root: &Path) -> Result<Vec<ModuleDeclaration>, SourceFailure> {
     Err(invalid(
         &root.join(DECLARATIONS_FILE),
-        "source declarations require the datom package feature",
+        SourceFault::DeclarationsUnsupported,
     ))
 }
 
@@ -1309,7 +1419,7 @@ fn admit(
     declaration: ModuleDeclaration,
     entries: &mut BTreeMap<String, SkillEntry>,
     reports: &mut Vec<DeclarationReport>,
-) -> Result<(), RegistryError> {
+) -> Result<(), SourceFailure> {
     let declarations = root.join(DECLARATIONS_FILE);
     let mut report = |name: String, finding| {
         reports.push(DeclarationReport {
@@ -1318,14 +1428,16 @@ fn admit(
             finding,
         })
     };
+    let version = declaration
+        .declared_version()
+        .map_err(|fault| invalid(&declarations, fault))?;
     let name = declaration
         .declared_identity()
-        .map_err(|message| invalid(&declarations, message))?;
+        .map_err(|fault| invalid(&declarations, fault))?;
     let file_names = declaration
         .declared_module_identity
         .declared_number
-        .file_names()
-        .map_err(|message| invalid(&declarations, message))?;
+        .file_names(&version);
     let relative = Path::new(&declaration.module_file.0);
     let file_name = relative.file_name().and_then(|file| file.to_str());
     if !file_names
@@ -1334,11 +1446,10 @@ fn admit(
     {
         return Err(invalid(
             &declarations,
-            format!(
-                "{name}: declared file {} must be named {}",
-                relative.display(),
-                file_names.join(" or ")
-            ),
+            SourceFault::MisnamedFile(signal_curriculum_nexus::MisnamedFile_Data {
+                module_selector: ModuleSelector(name),
+                module_file: ModuleFile(declaration.module_file.0.clone()),
+            }),
         ));
     }
     let path = root.join(relative);
@@ -1351,7 +1462,7 @@ fn admit(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             Err(DeclarationFinding::Absent(relative.into()))
         }
-        Err(e) => return Err(invalid(&path, e)),
+        Err(e) => return Err(unreadable(&path)(e)),
         Ok(actual) if actual != path || !actual.is_file() => {
             Err(DeclarationFinding::Unplaceable(relative.into()))
         }
@@ -1369,24 +1480,32 @@ fn admit(
         return Ok(());
     };
     if entries.contains_key(&name) {
-        return Err(RegistryError::Duplicate(name));
+        return Err(SourceFailure::DuplicateModule(identity));
     }
     if let Some(held) = entries.values().find(|entry| entry.path == path) {
         return Err(invalid(
             &declarations,
-            format!("{} and {name} declare the same source file", held.name),
+            SourceFault::SharedSourceFile(signal_curriculum_nexus::SharedSourceFile_Data {
+                first_module_selector: ModuleSelector(held.name.clone()),
+                second_module_selector: ModuleSelector(name),
+            }),
         ));
     }
-    let text = fs::read_to_string(&path).map_err(|e| invalid(&path, e))?;
-    let (header, _) = framed_source(&text).map_err(|e| invalid(&path, e))?;
-    let visibility =
-        crate::startup_metadata::Visibility::from_header(header).map_err(|e| invalid(&path, e))?;
+    let authored = |fault| {
+        invalid(
+            &path,
+            SourceFault::Authored(ModuleFault::Frontmatter(fault)),
+        )
+    };
+    let text = fs::read_to_string(&path).map_err(unreadable(&path))?;
+    let (header, _) = framed_source(&text).map_err(authored)?;
+    let visibility = crate::startup_metadata::Visibility::from_header(header).map_err(authored)?;
     let projectable = visibility == crate::startup_metadata::Visibility::Skill
         && matches!(
             declaration.declared_module_identity.module_kind,
             ModuleKind::Vision | ModuleKind::Knowledge | ModuleKind::Role | ModuleKind::State
         );
-    let dependencies = dependencies(&path, &text)?;
+    let dependencies = dependencies(&text).map_err(authored)?;
     entries.insert(
         name.clone(),
         SkillEntry {
@@ -1401,7 +1520,7 @@ fn admit(
     Ok(())
 }
 
-fn dependencies(path: &Path, body: &str) -> Result<Vec<String>, RegistryError> {
+fn dependencies(body: &str) -> Result<Vec<String>, FrontmatterFault> {
     let Some((header, _)) = body
         .strip_prefix("---\n")
         .and_then(|b| b.split_once("\n---\n"))
@@ -1413,7 +1532,7 @@ fn dependencies(path: &Path, body: &str) -> Result<Vec<String>, RegistryError> {
     };
     let value = value.trim();
     let Some(inner) = value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) else {
-        return Err(invalid(path, "dependencies must be an inline ID list"));
+        return Err(FrontmatterFault::DependenciesNotList);
     };
     let ids: Vec<String> = inner
         .split(|c: char| c == ',' || c.is_whitespace())
@@ -1425,7 +1544,7 @@ fn dependencies(path: &Path, body: &str) -> Result<Vec<String>, RegistryError> {
         .iter()
         .any(|id| !valid_reference(id) || !seen.insert(id))
     {
-        return Err(invalid(path, "invalid or duplicate dependency ID"));
+        return Err(FrontmatterFault::InvalidDependency);
     }
     Ok(ids)
 }

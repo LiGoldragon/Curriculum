@@ -2,8 +2,8 @@ use curriculum::registry::IdentityText;
 mod support;
 use curriculum::{generated::*, registry::SkillRegistry, roles};
 use sha2::{Digest, Sha256};
-use signal_curriculum_nexus::*;
 use signal_curriculum_nexus::markdown::{ModuleBody, Nested};
+use signal_curriculum_nexus::*;
 use std::fs;
 use support::reference;
 fn fixture(base: &std::path::Path) -> (SkillRegistry, Roles, RoleSelection) {
@@ -234,14 +234,14 @@ fn a_role_naming_a_module_the_belief_repositories_lack_is_refused_naming_the_mod
         .push(reference("knowledge:book-making:0"));
     assert_eq!(
         roles::compose(&registry, &d, &selection).unwrap_err(),
-        "missing module knowledge:book-making:0"
+        Refusal::UnknownModule(reference("knowledge:book-making:0"))
     );
     let mut d = data;
     d.role_definition_vector[0].description_module =
         DescriptionModule(reference("role:absent-description:0"));
     assert_eq!(
         roles::compose(&registry, &d, &selection).unwrap_err(),
-        "missing module role:absent-description:0"
+        Refusal::UnknownModule(reference("role:absent-description:0"))
     );
 }
 
@@ -343,13 +343,22 @@ fn inventory_is_independent_while_role_refuses_duplicate_execution_metadata() {
     let registry =
         support::registry(&roots, &["a".repeat(40), "b".repeat(40), "c".repeat(40)]).unwrap();
     assert_eq!(registry.listed_modules().unwrap().len(), 4);
-    let verbose = registry.listed_modules_verbose().unwrap_err().to_string();
-    assert!(
-        verbose.contains("role:illustrator-description:0")
-            && verbose.contains("role/illustrator-description/0.md")
+    let description = support::identity("role:illustrator-description:0");
+    assert_eq!(
+        registry.listed_modules_verbose().unwrap_err(),
+        IntegrityFailure::HeldModule(HeldModule_Data {
+            module_identity: description.clone(),
+            module_fault: ModuleFault::Frontmatter(FrontmatterFault::DuplicateDescription),
+        })
     );
     let error = roles::compose(&registry, &data, &selection).unwrap_err();
-    assert!(error.contains("duplicate frontmatter key"), "{error}");
+    assert_eq!(
+        error,
+        Refusal::SourceIntegrity(IntegrityFailure::HeldModule(HeldModule_Data {
+            module_identity: description,
+            module_fault: ModuleFault::Frontmatter(FrontmatterFault::DuplicateKey),
+        }))
+    );
 }
 
 #[test]
@@ -375,7 +384,7 @@ fn role_allowlist_names_distinct_faculties_not_models() {
         roles.role_definition_vector[0].role_callers = RoleCallers::Only(callers);
         assert_eq!(
             roles::validate(&roles).unwrap_err(),
-            "invalid or duplicate caller faculty"
+            RoleFault::InvalidCaller
         );
     }
 }

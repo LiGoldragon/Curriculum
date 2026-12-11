@@ -1,0 +1,290 @@
+//! A registry refused at its sources, each by the fault of the source: the
+//! refresh program, the Git revision, the roots, their declarations and the
+//! modules they declare.
+use curriculum::{
+    emission::RefreshProgram,
+    registry::{SkillRegistry, SourceConfiguration},
+};
+use signal_curriculum_nexus::{Diagnostic, SourceFailure, SourceFault};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
+
+struct Sources {
+    directory: tempfile::TempDir,
+    roots: [PathBuf; 3],
+}
+
+impl Sources {
+    /// Three roots, each at a Git revision and declaring nothing.
+    fn empty() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let roots = ["psyche", "mind", "field"].map(|name| directory.path().join(name));
+        for root in &roots {
+            fs::create_dir_all(root.join(".git")).unwrap();
+            fs::write(root.join(".git/HEAD"), format!("{REVISION}\n")).unwrap();
+            fs::write(root.join("modules.datom"), "[]").unwrap();
+        }
+        Self { directory, roots }
+    }
+
+    fn read(&self, refresh_program: RefreshProgram) -> Result<SkillRegistry, SourceFailure> {
+        SourceConfiguration {
+            roots: self.roots.clone(),
+            refresh_program,
+        }
+        .read()
+    }
+
+    /// The registry as the sources stand, their refresh program succeeding.
+    fn refreshed(&self) -> Result<SkillRegistry, SourceFailure> {
+        self.read(RefreshProgram("true".into()))
+    }
+}
+
+#[cfg(feature = "datom")]
+impl Sources {
+    fn declare(&self, declarations: &str, files: &[(&str, &str)]) {
+        for (path, text) in files {
+            let path = self.roots[0].join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        fs::write(self.roots[0].join("modules.datom"), declarations).unwrap();
+    }
+}
+
+/// The fault of a source that failed at the path, which ends as `path` does.
+fn fault_at(failure: SourceFailure, path: &Path) -> SourceFault {
+    let SourceFailure::InvalidSource(failure) = failure else {
+        panic!("expected an invalid source, found {failure:?}");
+    };
+    assert!(
+        Path::new(&failure.source_path.0).ends_with(path),
+        "{} does not end as {}",
+        failure.source_path.0,
+        path.display()
+    );
+    failure.source_fault
+}
+
+#[test]
+fn a_refresh_program_that_fails_or_cannot_start_refuses_at_the_program() {
+    let sources = Sources::empty();
+    assert_eq!(
+        fault_at(
+            sources.read(RefreshProgram("false".into())).err().unwrap(),
+            Path::new("false")
+        ),
+        SourceFault::RefreshFailed
+    );
+    let absent = RefreshProgram(
+        sources
+            .directory
+            .path()
+            .join("absent")
+            .to_string_lossy()
+            .into(),
+    );
+    let path = PathBuf::from(&absent.0);
+    assert!(matches!(
+        fault_at(sources.read(absent).err().unwrap(), &path),
+        SourceFault::RefreshUnstartable(Diagnostic(_))
+    ));
+}
+
+#[test]
+fn a_git_revision_that_cannot_be_read_names_the_fault_of_the_repository() {
+    let sources = Sources::empty();
+    let root = &sources.roots[0];
+    let head = root.join(".git/HEAD");
+    let refuse =
+        |sources: &Sources, path: &Path| fault_at(sources.refreshed().err().unwrap(), path);
+
+    fs::remove_file(&head).unwrap();
+    assert!(matches!(
+        refuse(&sources, Path::new("psyche/.git/HEAD")),
+        SourceFault::Unreadable(Diagnostic(_))
+    ));
+
+    fs::write(&head, "ref: refs/tags/v1\n").unwrap();
+    assert_eq!(
+        refuse(&sources, Path::new("psyche")),
+        SourceFault::DetachedHead
+    );
+
+    fs::write(&head, "ref: refs/heads/main\n").unwrap();
+    assert!(matches!(
+        refuse(&sources, Path::new("psyche/.git/packed-refs")),
+        SourceFault::Unreadable(Diagnostic(_))
+    ));
+
+    fs::write(root.join(".git/packed-refs"), "# pack-refs\n").unwrap();
+    assert_eq!(
+        refuse(&sources, Path::new("psyche")),
+        SourceFault::UnbornBranch
+    );
+
+    fs::create_dir_all(root.join(".git/refs/heads")).unwrap();
+    fs::write(root.join(".git/refs/heads/main"), "not a revision\n").unwrap();
+    assert_eq!(
+        refuse(&sources, Path::new("psyche")),
+        SourceFault::InvalidRevision
+    );
+
+    fs::remove_file(root.join(".git/refs/heads/main")).unwrap();
+    fs::create_dir(root.join(".git/refs/heads/main")).unwrap();
+    assert!(matches!(
+        refuse(&sources, Path::new("psyche/.git/refs/heads/main")),
+        SourceFault::Unreadable(Diagnostic(_))
+    ));
+}
+
+#[test]
+fn roots_that_overlap_or_cannot_be_resolved_are_refused_by_the_root() {
+    let sources = Sources::empty();
+    let revisions = [
+        REVISION.to_owned(),
+        REVISION.to_owned(),
+        REVISION.to_owned(),
+    ];
+    let nested = sources.roots[0].join("nested");
+    fs::create_dir_all(&nested).unwrap();
+    let roots = [sources.roots[0].clone(), nested, sources.roots[2].clone()];
+    assert_eq!(
+        fault_at(
+            SkillRegistry::from_context_repositories(&roots, &revisions)
+                .err()
+                .unwrap(),
+            Path::new("psyche")
+        ),
+        SourceFault::OverlappingRoots
+    );
+
+    let roots = [
+        sources.roots[0].clone(),
+        sources.directory.path().join("absent"),
+        sources.roots[2].clone(),
+    ];
+    assert!(matches!(
+        fault_at(
+            SkillRegistry::from_context_repositories(&roots, &revisions)
+                .err()
+                .unwrap(),
+            Path::new("absent")
+        ),
+        SourceFault::Unreadable(Diagnostic(_))
+    ));
+
+    let revisions = ["abc".to_owned(), REVISION.to_owned(), REVISION.to_owned()];
+    assert_eq!(
+        fault_at(
+            SkillRegistry::from_context_repositories(&sources.roots, &revisions)
+                .err()
+                .unwrap(),
+            Path::new("psyche")
+        ),
+        SourceFault::InvalidRevision
+    );
+}
+
+#[cfg(not(feature = "datom"))]
+#[test]
+fn a_build_without_the_datom_feature_cannot_read_declarations() {
+    let sources = Sources::empty();
+    assert_eq!(
+        fault_at(
+            sources.refreshed().err().unwrap(),
+            Path::new("psyche/modules.datom")
+        ),
+        SourceFault::DeclarationsUnsupported
+    );
+}
+
+#[cfg(feature = "datom")]
+mod declared {
+    use super::*;
+    use signal_curriculum_nexus::{FrontmatterFault, ModuleFault, VisibilityValue};
+
+    #[test]
+    fn declarations_that_are_missing_not_a_file_or_not_datom_are_refused_by_the_file() {
+        let sources = Sources::empty();
+        assert!(sources.refreshed().is_ok());
+        let declarations = sources.roots[0].join("modules.datom");
+
+        fs::remove_file(&declarations).unwrap();
+        assert!(matches!(
+            fault_at(
+                sources.refreshed().err().unwrap(),
+                Path::new("psyche/modules.datom")
+            ),
+            SourceFault::Unreadable(Diagnostic(_))
+        ));
+
+        fs::create_dir(&declarations).unwrap();
+        assert_eq!(
+            fault_at(
+                sources.refreshed().err().unwrap(),
+                Path::new("psyche/modules.datom")
+            ),
+            SourceFault::DeclarationsNotFile
+        );
+
+        fs::remove_dir(&declarations).unwrap();
+        fs::write(&declarations, "{ not a vector }").unwrap();
+        assert!(matches!(
+            fault_at(
+                sources.refreshed().err().unwrap(),
+                Path::new("psyche/modules.datom")
+            ),
+            SourceFault::DeclarationsUnparsable(Diagnostic(_))
+        ));
+    }
+
+    #[test]
+    fn a_module_source_that_is_malformed_is_refused_at_its_file_by_its_frontmatter_fault() {
+        for (source, fault) in [
+            (
+                "---\ndescription: unterminated\n",
+                FrontmatterFault::Unterminated,
+            ),
+            (
+                "---\ndescription: empty\n---\n   \n",
+                FrontmatterFault::EmptyBody,
+            ),
+            (
+                "---\nvisibility: skill\nvisibility: start\n---\nBody.\n",
+                FrontmatterFault::DuplicateVisibility,
+            ),
+            (
+                "---\nvisibility: loud\n---\nBody.\n",
+                FrontmatterFault::InvalidVisibility(VisibilityValue("loud".into())),
+            ),
+            (
+                "---\ndependencies: vision:other:0\n---\nBody.\n",
+                FrontmatterFault::DependenciesNotList,
+            ),
+            (
+                "---\ndependencies: [not-a-reference]\n---\nBody.\n",
+                FrontmatterFault::InvalidDependency,
+            ),
+        ] {
+            let sources = Sources::empty();
+            sources.declare(
+                "[ { { Vision topic Single.0 } «vision/topic/0.md» } ]",
+                &[("vision/topic/0.md", source)],
+            );
+            assert_eq!(
+                fault_at(
+                    sources.refreshed().err().unwrap(),
+                    Path::new("psyche/vision/topic/0.md")
+                ),
+                SourceFault::Authored(ModuleFault::Frontmatter(fault)),
+                "{source}"
+            );
+        }
+    }
+}

@@ -3,8 +3,8 @@ use curriculum::{
     startup,
 };
 use signal_curriculum_nexus::{
-    CallerFaculty, FacultyDomain, FacultyRole, ModuleKind, StartupSelection, SystemModules, Target,
-    UserModules,
+    CallerFaculty, FacultyDomain, FacultyRole, ModuleKind, ModuleSelector, Refusal, RequestFault,
+    StartupSelection, SystemModules, Target, UserModules,
 };
 use std::{fs, path::Path};
 
@@ -95,6 +95,8 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
         .push("state:hosts:0".module_reference().unwrap());
     assert_eq!(
         startup::compose(&registry, temporary.path(), &selection).unwrap_err(),
-        "module has the wrong startup placement: state:hosts:0"
+        Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
+            "state:hosts:0".into()
+        )))
     );
 }

@@ -9,6 +9,10 @@ exact `N.0.0` and keeps the declared name `kind:topic:N`, whether its source
 is `N.md` or `N.0.0.md`. Requests and dependencies with fewer than three
 numbers select the highest numeric point under that prefix. An exact
 request never moves to a different point.
+Every refusal is typed: `Rejected` carries the contract's `Refusal`, and the
+CST1 socket answers `StartupRefusal` and `SelectorRefusal`, each built from the
+vocabulary of signal-curriculum-nexus and carrying no message string. The `curriculum` CLI prints a refusal as its
+Datom text.
 The Nexus accepts no caller-selected context file or inline prompt, and performs no legacy skills-directory lookup or file projection. There is no implicit context source. Flow requests startup composition; launcher adapters do not implement another composer. Consumers must deploy the schema, generated code, immutable source cohort and ID-only role declarations together. Existing live cohorts remain pinned until the replacement is checked.
 
 ## Publication admission
@@ -33,4 +37,5 @@ same Signal contract as `curriculum`, then writes the configured role
 packets and their inventory and provenance under `skills/`. The request
 provides the full set of destinations owned by the projector; omitted
 previously owned outputs are retired. A composition refusal leaves the
-workspace untouched. A successful run returns `RolesProjected.<count>`.
+workspace untouched and is reported in the `ProjectionRejected` text, which is
+this CLI's own output and not a Nexus reply. A successful run returns `RolesProjected.<count>`.

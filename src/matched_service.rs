@@ -2,7 +2,8 @@
 //! deadline when accepting a connection. Neither is chosen by the transport.
 
 use crate::{
-    matched_startup, memory::SkillMemory, registry::SourceConfiguration, service::CurriculumNexus,
+    matched_startup, memory::SkillMemory, registry::SkillRegistry, service::CurriculumNexus,
+    startup::records_directory,
 };
 use nexus::{Entering, MemoryHandle, Nexus, Operating, OperationHandle, Signaling};
 use signal_curriculum_nexus::{
@@ -57,20 +58,14 @@ impl Operating<SkillMemory> for MatchedOperation {
 }
 
 fn answer(input: MatchedInput) -> MatchedOutput {
-    let registry = SourceConfiguration::from_environment()
-        .and_then(|configuration| configuration.read().map_err(|error| error.to_string()));
+    let registry = SkillRegistry::from_environment();
     match input {
         MatchedInput::ComposeStartup(selection) => {
             let response = registry
                 .map_err(StartupRefusal::RegistryUnavailable)
                 .and_then(|registry| {
-                    let records_root = std::env::var_os("CURRICULUM_RECORDS_DIR")
-                        .map(PathBuf::from)
-                        .ok_or_else(|| {
-                            StartupRefusal::RegistryUnavailable(
-                                "missing CURRICULUM_RECORDS_DIR".into(),
-                            )
-                        })?;
+                    let records_root =
+                        records_directory().map_err(StartupRefusal::RegistryUnavailable)?;
                     matched_startup::compose(&registry, &records_root, selection)
                 });
             match response {

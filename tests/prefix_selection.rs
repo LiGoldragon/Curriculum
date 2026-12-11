@@ -2,9 +2,12 @@
 
 use curriculum::registry::{
     ExpandsSkills, IdentityText, ModuleIdentityConversion, ModuleReferenceConversion,
-    ReferenceText, RegistryError, SkillRegistry,
+    ReferenceText, SkillRegistry,
 };
 use sha2::{Digest, Sha256};
+use signal_curriculum_nexus::{
+    ModuleSelector, Refusal, RequestFault, SourceFailure, UnheldDependency_Data,
+};
 use std::{fs, path::PathBuf};
 
 struct Corpus {
@@ -35,7 +38,7 @@ impl Corpus {
         }
     }
 
-    fn read(&self, revision: &str) -> Result<SkillRegistry, RegistryError> {
+    fn read(&self, revision: &str) -> Result<SkillRegistry, SourceFailure> {
         SkillRegistry::from_context_repositories(
             &self.roots,
             &[revision.repeat(40), "b".repeat(40), "c".repeat(40)],
@@ -52,10 +55,19 @@ fn names(registry: &SkillRegistry, binding: &str) -> Vec<String> {
         .collect()
 }
 
+fn unspellable(registry: &SkillRegistry, binding: &str) {
+    assert_eq!(
+        registry.expand_skills(&[binding.into()]).unwrap_err(),
+        Refusal::InvalidRequest(RequestFault::InvalidSelector(ModuleSelector(
+            binding.into()
+        )))
+    );
+}
+
 fn missing(registry: &SkillRegistry, binding: &str) {
     assert_eq!(
         registry.expand_skills(&[binding.into()]).unwrap_err(),
-        RegistryError::Missing(binding.into())
+        Refusal::UnknownModule(binding.module_reference().unwrap())
     );
 }
 
@@ -88,14 +100,11 @@ fn approved_prefixes_select_only_the_newest_point() {
         names(&registry, "vision:topic:0.3.1"),
         ["vision:topic:0.3.1"]
     );
-    for id in [
-        "vision:topic:0.3.0",
-        "vision:topic:0.5",
-        "vision:topic:0-1",
-        "vision:topic:0-2",
-        "vision:topic:all",
-    ] {
+    for id in ["vision:topic:0.3.0", "vision:topic:0.5"] {
         missing(&registry, id);
+    }
+    for id in ["vision:topic:0-1", "vision:topic:0-2", "vision:topic:all"] {
+        unspellable(&registry, id);
     }
 }
 
@@ -162,11 +171,14 @@ fn every_actual_entry_is_checked_even_when_the_prefix_selects_a_newer_sibling() 
     for (binding, expected) in [
         (
             "vision:absent:0.3",
-            RegistryError::Missing("vision:absent:0.3".into()),
+            SourceFailure::UnheldDependency(UnheldDependency_Data {
+                module_identity: "vision:topic:0".module_identity().unwrap(),
+                module_selector: ModuleSelector("vision:absent:0.3".into()),
+            }),
         ),
         (
             "vision:topic:0.0.0",
-            RegistryError::Cycle("vision:topic:0".into()),
+            SourceFailure::DependencyCycle("vision:topic:0".module_identity().unwrap()),
         ),
     ] {
         let body = format!("---\ndependencies: [{binding}]\n---\nOlder\n");
@@ -182,7 +194,7 @@ fn only_a_reference_can_have_two_components() {
         pair.module_reference().unwrap().reference_text().unwrap(),
         pair
     );
-    assert!(pair.module_identity().is_err());
+    assert!(pair.module_identity().is_none());
     for malformed in [
         "00.3",
         "0.03",
@@ -209,7 +221,7 @@ fn legacy_and_explicit_zero_suffix_cannot_both_be_admitted_in_either_order() {
     ] {
         assert_eq!(
             Corpus::with(&rows).read("a").unwrap_err(),
-            RegistryError::Duplicate(duplicate.into())
+            SourceFailure::DuplicateModule(duplicate.module_identity().unwrap())
         );
     }
 }

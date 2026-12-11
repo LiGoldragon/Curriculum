@@ -202,10 +202,17 @@ fn frozen_span_catalogue_refuses_without_changing_the_original_sources() {
         ],
     )
     .unwrap_err();
-    let curriculum::registry::RegistryError::InvalidSource { path, .. } = error else {
+    let signal_curriculum_nexus::SourceFailure::InvalidSource(failure) = error else {
         panic!("expected a catalogue refusal");
     };
-    assert_eq!(path, roots[0].join("modules.datom").canonicalize().unwrap());
+    assert_eq!(
+        failure.source_path.0,
+        roots[0]
+            .join("modules.datom")
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+    );
 }
 
 #[test]

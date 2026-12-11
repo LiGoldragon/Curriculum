@@ -1,20 +1,23 @@
 //! Conservative flattening: execution metadata is never silently discarded.
 use sha2::{Digest, Sha256};
+use signal_curriculum_nexus::{
+    DescriptionFault, FrontmatterFault, FrontmatterKey, ModuleFault, VisibilityValue,
+};
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
 /// Reads the header/body boundary without interpreting execution metadata.
-pub(crate) fn framed_source(source: &str) -> Result<(&str, &str), String> {
+pub(crate) fn framed_source(source: &str) -> Result<(&str, &str), FrontmatterFault> {
     let (header, body) = match source.strip_prefix("---\n") {
         Some(rest) => rest
             .split_once("\n---\n")
-            .ok_or("unterminated module frontmatter")?,
+            .ok_or(FrontmatterFault::Unterminated)?,
         None => ("", source),
     };
     if body.trim().is_empty() {
-        return Err("empty startup module body".into());
+        return Err(FrontmatterFault::EmptyBody);
     }
     Ok((header, body))
 }
@@ -26,23 +29,25 @@ pub(crate) enum Visibility {
 }
 
 impl Visibility {
-    pub(crate) fn from_header(header: &str) -> Result<Self, String> {
+    pub(crate) fn from_header(header: &str) -> Result<Self, FrontmatterFault> {
         let mut fields = header
             .lines()
             .filter_map(|line| line.strip_prefix("visibility:"));
         let value = fields.next().map(str::trim);
         if fields.next().is_some() {
-            return Err("duplicate visibility field".into());
+            return Err(FrontmatterFault::DuplicateVisibility);
         }
         match value {
             None | Some("start") => Ok(Self::Start),
             Some("skill") => Ok(Self::Skill),
-            Some(other) => Err(format!("visibility must be skill or start, got {other}")),
+            Some(other) => Err(FrontmatterFault::InvalidVisibility(VisibilityValue(
+                other.to_owned(),
+            ))),
         }
     }
 }
 
-pub(crate) fn instructions(source: &str) -> Result<&str, String> {
+pub(crate) fn instructions(source: &str) -> Result<&str, FrontmatterFault> {
     let (header, body) = framed_source(source)?;
     let mut keys = std::collections::BTreeSet::new();
     let mut continuation = false;
@@ -54,13 +59,13 @@ pub(crate) fn instructions(source: &str) -> Result<&str, String> {
             if continuation {
                 continue;
             }
-            return Err("unsupported frontmatter continuation".into());
+            return Err(FrontmatterFault::UnsupportedContinuation);
         }
         let (key, value) = line
             .split_once(':')
-            .ok_or("unsupported frontmatter syntax")?;
+            .ok_or(FrontmatterFault::UnsupportedSyntax)?;
         if !keys.insert(key) {
-            return Err("duplicate frontmatter key".into());
+            return Err(FrontmatterFault::DuplicateKey);
         }
         continuation = matches!(key, "description" | "dependencies");
         match key {
@@ -70,7 +75,11 @@ pub(crate) fn instructions(source: &str) -> Result<&str, String> {
             "user-only" | "disable-model-invocation"
                 if matches!(value.trim(), "true" | "false") => {}
             "user-invocable" if value.trim() == "true" => (),
-            _ => return Err(format!("unsupported startup execution metadata: {key}")),
+            _ => {
+                return Err(FrontmatterFault::UnsupportedKey(FrontmatterKey(
+                    key.to_owned(),
+                )));
+            }
         }
     }
     Ok(body)
@@ -98,18 +107,18 @@ enum DescriptionScalar {
 }
 
 trait DescriptionScalarDecoding: Sized {
-    fn parse(raw: &str) -> Result<Self, String>;
+    fn parse(raw: &str) -> Result<Self, DescriptionFault>;
     fn plain_fragment(value: &str) -> &str;
-    fn continue_with(&mut self, line: &str) -> Result<(), String>;
+    fn continue_with(&mut self, line: &str) -> Result<(), DescriptionFault>;
     fn into_text(self) -> String;
 }
 
 impl DescriptionScalarDecoding for DescriptionScalar {
-    fn parse(raw: &str) -> Result<Self, String> {
+    fn parse(raw: &str) -> Result<Self, DescriptionFault> {
         let value = raw.trim();
         let Some(quote) = value.chars().next().filter(|c| matches!(c, '\'' | '"')) else {
             if value.starts_with(['>', '|', '[', '{']) {
-                return Err("unsupported description block or collection".into());
+                return Err(DescriptionFault::BlockOrCollection);
             }
             return Ok(Self::Plain(Self::plain_fragment(value).to_owned()));
         };
@@ -129,10 +138,12 @@ impl DescriptionScalarDecoding for DescriptionScalar {
                 {
                     return Ok(Self::Quoted(decoded));
                 }
-                return Err("unsupported trailing description tokens".into());
+                return Err(DescriptionFault::TrailingTokens);
             }
             if quote == '"' && character == '\\' {
-                let (_, escape) = characters.next().ok_or("unterminated description escape")?;
+                let (_, escape) = characters
+                    .next()
+                    .ok_or(DescriptionFault::UnterminatedEscape)?;
                 let escaped = match escape {
                     '0' => '\0',
                     'a' => '\u{7}',
@@ -162,25 +173,25 @@ impl DescriptionScalarDecoding for DescriptionScalar {
                         for _ in 0..width {
                             let (_, digit) = characters
                                 .next()
-                                .ok_or("short description Unicode escape")?;
+                                .ok_or(DescriptionFault::ShortUnicodeEscape)?;
                             let digit = digit
                                 .to_digit(16)
-                                .ok_or("invalid description Unicode escape")?;
+                                .ok_or(DescriptionFault::InvalidUnicodeEscape)?;
                             codepoint = codepoint
                                 .checked_mul(16)
                                 .and_then(|value| value.checked_add(digit))
-                                .ok_or("invalid description Unicode scalar")?;
+                                .ok_or(DescriptionFault::InvalidUnicodeScalar)?;
                         }
-                        char::from_u32(codepoint).ok_or("invalid description Unicode scalar")?
+                        char::from_u32(codepoint).ok_or(DescriptionFault::InvalidUnicodeScalar)?
                     }
-                    _ => return Err("unsupported description escape".into()),
+                    _ => return Err(DescriptionFault::UnsupportedEscape),
                 };
                 decoded.push(escaped);
             } else {
                 decoded.push(character);
             }
         }
-        Err("unterminated quoted description".into())
+        Err(DescriptionFault::UnterminatedQuote)
     }
 
     fn plain_fragment(value: &str) -> &str {
@@ -194,7 +205,7 @@ impl DescriptionScalarDecoding for DescriptionScalar {
         value
     }
 
-    fn continue_with(&mut self, line: &str) -> Result<(), String> {
+    fn continue_with(&mut self, line: &str) -> Result<(), DescriptionFault> {
         match self {
             Self::Plain(value) => {
                 let fragment = Self::plain_fragment(line.trim());
@@ -206,7 +217,7 @@ impl DescriptionScalarDecoding for DescriptionScalar {
                 }
                 Ok(())
             }
-            Self::Quoted(_) => Err("unsupported continued quoted description".into()),
+            Self::Quoted(_) => Err(DescriptionFault::ContinuedQuote),
         }
     }
 
@@ -219,8 +230,8 @@ impl DescriptionScalarDecoding for DescriptionScalar {
 
 /// Reads only the description scalar; other metadata retains its own validation.
 /// Full-line comments and blank lines are ignored, and absent descriptions are empty.
-pub(crate) fn description(source: &str) -> Result<String, String> {
-    let (header, _) = framed_source(source)?;
+pub(crate) fn description(source: &str) -> Result<String, ModuleFault> {
+    let (header, _) = framed_source(source).map_err(ModuleFault::Frontmatter)?;
     let mut owner = None;
     let mut found: Option<DescriptionScalar> = None;
     let mut lines = header.split('\n').peekable();
@@ -233,28 +244,41 @@ pub(crate) fn description(source: &str) -> Result<String, String> {
             match owner {
                 Some("description") => {
                     if let Some(description) = &mut found {
-                        description.continue_with(line)?;
+                        description
+                            .continue_with(line)
+                            .map_err(ModuleFault::Description)?;
                     }
                     continue;
                 }
                 Some(_) => continue,
-                None => return Err("unsupported orphan frontmatter continuation".into()),
+                None => {
+                    return Err(ModuleFault::Frontmatter(
+                        FrontmatterFault::OrphanContinuation,
+                    ));
+                }
             }
         }
         let Some((key, raw)) = line.split_once(':') else {
-            return Err("unsupported frontmatter syntax".into());
+            return Err(ModuleFault::Frontmatter(
+                FrontmatterFault::UnsupportedSyntax,
+            ));
         };
         owner = Some(key);
         if key != "description" {
             continue;
         }
         if found.is_some() {
-            return Err("duplicate description".into());
+            return Err(ModuleFault::Frontmatter(
+                FrontmatterFault::DuplicateDescription,
+            ));
         }
         found = Some(if raw.trim_start().starts_with(['>', '|']) {
-            DescriptionScalar::Quoted(crate::description_block::decode(raw, &mut lines)?)
+            DescriptionScalar::Quoted(
+                crate::description_block::decode(raw, &mut lines)
+                    .map_err(ModuleFault::Description)?,
+            )
         } else {
-            DescriptionScalar::parse(raw)?
+            DescriptionScalar::parse(raw).map_err(ModuleFault::Description)?
         });
     }
     Ok(found.map(DescriptionScalar::into_text).unwrap_or_default())

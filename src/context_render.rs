@@ -1,8 +1,12 @@
 //! Existing target/raw syntax, now strict about malformed and unknown directives.
-use crate::startup_metadata::sha256;
+use crate::{
+    registry::{FaultsHeldModule, SkillEntry},
+    startup_metadata::sha256,
+};
 use signal_curriculum_nexus::{
-    ContextProvenance, ContextRendering, MarkdownSegment, RenderedDescription, RenderedSha256,
-    ResolvedModule, SegmentByteLength, SegmentSha256, StartupPlacement, Target,
+    ContextProvenance, ContextRendering, IntegrityFailure, MarkdownSegment, ModuleFault,
+    RenderedDescription, RenderedSha256, ResolvedModule, SegmentByteLength, SegmentSha256,
+    StartupPlacement, Target, TemplateFault,
     markdown::{AuthoredModuleName, ModuleBody, Nested, SEGMENT_SEPARATOR, prelude},
 };
 
@@ -14,9 +18,22 @@ pub(crate) struct RenderedModule {
 }
 
 impl RenderedModule {
-    pub(crate) fn from_source(target: &Target, source: &str) -> Result<Self, String> {
-        let body = render(target, crate::startup_metadata::instructions(source)?)?;
-        let description = render(target, &crate::startup_metadata::description(source)?)?;
+    /// The module's text rendered for the target; a fault is the held module's.
+    pub(crate) fn from_entry(
+        target: &Target,
+        entry: &SkillEntry,
+    ) -> Result<Self, IntegrityFailure> {
+        Self::from_source(target, &entry.body).map_err(|fault| fault.in_module(&entry.identity))
+    }
+
+    fn from_source(target: &Target, source: &str) -> Result<Self, ModuleFault> {
+        let body = render(
+            target,
+            crate::startup_metadata::instructions(source).map_err(ModuleFault::Frontmatter)?,
+        )
+        .map_err(ModuleFault::Template)?;
+        let description = render(target, &crate::startup_metadata::description(source)?)
+            .map_err(ModuleFault::Template)?;
         Ok(Self {
             body,
             description: (!description.trim().is_empty())
@@ -73,26 +90,25 @@ impl ModuleContext {
         declared_name: &str,
         module: &ResolvedModule,
         rendered: &RenderedModule,
-    ) -> Result<ContextRendering, String> {
+    ) -> Result<ContextRendering, IntegrityFailure> {
+        let held = |fault: ModuleFault| fault.in_module(&module.module_identity);
         let name =
             AuthoredModuleName::from_source(&module.module_identity, &module.source_relative_path)
                 .ok_or_else(|| {
-                    format!(
-                        "module name does not match source {}",
-                        module.source_relative_path.0
-                    )
+                    held(ModuleFault::NameMismatch(
+                        module.source_relative_path.clone(),
+                    ))
                 })?;
         let identity = declared_name.to_owned();
         let description = rendered.description.clone();
         let mut text = name
             .opening(description.as_ref())
-            .ok_or_else(|| format!("invalid Markdown description for {identity}"))?;
+            .ok_or_else(|| held(ModuleFault::InvalidMarkdownDescription))?;
         text.push_str(&ModuleBody(&rendered.body).nested());
         let evidence = MarkdownSegment {
             rendered_description_option: description,
             segment_byte_length: SegmentByteLength(
-                i64::try_from(text.len())
-                    .map_err(|_| format!("module segment too large: {identity}"))?,
+                i64::try_from(text.len()).map_err(|_| held(ModuleFault::SegmentTooLarge))?,
             ),
             segment_sha256: SegmentSha256(sha256(text.as_bytes())),
         };
@@ -140,7 +156,7 @@ impl ModuleContext {
     }
 }
 
-pub fn render(target: &Target, body: &str) -> Result<String, String> {
+pub fn render(target: &Target, body: &str) -> Result<String, TemplateFault> {
     let mut output = String::new();
     let mut conditions = Vec::<(bool, bool)>::new();
     let mut raw = false;
@@ -165,10 +181,10 @@ pub fn render(target: &Target, body: &str) -> Result<String, String> {
             }
             "{% else %}" => {
                 let Some((selected, seen)) = conditions.last_mut() else {
-                    return Err("else without condition".into());
+                    return Err(TemplateFault::ElseWithoutCondition);
                 };
                 if *seen {
-                    return Err("duplicate else".into());
+                    return Err(TemplateFault::DuplicateElse);
                 }
                 *selected = !*selected;
                 *seen = true;
@@ -176,7 +192,7 @@ pub fn render(target: &Target, body: &str) -> Result<String, String> {
             }
             "{% endif %}" => {
                 if conditions.pop().is_none() {
-                    return Err("endif without condition".into());
+                    return Err(TemplateFault::EndifWithoutCondition);
                 }
                 continue;
             }
@@ -187,7 +203,7 @@ pub fn render(target: &Target, body: &str) -> Result<String, String> {
             continue;
         }
         if directive.starts_with("{%") || directive == "{% endraw %}" {
-            return Err("unsupported context template directive".into());
+            return Err(TemplateFault::UnsupportedDirective);
         }
         if conditions.iter().all(|(selected, _)| *selected) {
             if line.split("{{").skip(1).any(|candidate| {
@@ -199,15 +215,13 @@ pub fn render(target: &Target, body: &str) -> Result<String, String> {
                     .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
                     && name.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
             }) {
-                return Err(
-                    "unresolved context variable; no caller-inline substitution is allowed".into(),
-                );
+                return Err(TemplateFault::UnresolvedVariable);
             }
             output.push_str(line);
         }
     }
     if raw || !conditions.is_empty() {
-        return Err("unterminated context template".into());
+        return Err(TemplateFault::Unterminated);
     }
     Ok(output)
 }

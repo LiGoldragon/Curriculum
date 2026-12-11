@@ -1,7 +1,11 @@
 //! A source's modules are what its modules.datom declares; a file's own name
 //! and folder mean nothing.
-use curriculum::registry::{DeclarationFinding, ExpandsSkills, RegistryError, SkillRegistry};
+use curriculum::registry::{DeclarationFinding, ExpandsSkills, SkillRegistry};
 use curriculum::registry::{IdentityText, ModuleIdentityConversion};
+use signal_curriculum_nexus::{
+    DescriptionFault, FrontmatterFault, HeldModule_Data, IntegrityFailure, MisnamedFile_Data,
+    ModuleFault, ModuleFile, ModuleSelector, SharedSourceFile_Data, SourceFailure, SourceFault,
+};
 use std::{fs, path::Path, path::PathBuf};
 
 fn roots(base: &Path) -> [PathBuf; 3] {
@@ -22,6 +26,25 @@ fn file(root: &Path, relative: &str, body: &str) {
 }
 fn declare(root: &Path, declarations: &str) {
     fs::write(root.join("modules.datom"), declarations).unwrap();
+}
+/// The failure that names the module at `identity` and the fault found in it.
+fn held(identity: &str, fault: ModuleFault) -> IntegrityFailure {
+    IntegrityFailure::HeldModule(HeldModule_Data {
+        module_identity: identity.module_identity().unwrap(),
+        module_fault: fault,
+    })
+}
+/// The fault of a source whose failure names one path, which ends as `path` does.
+fn invalid_source(failure: SourceFailure, path: &str) -> SourceFault {
+    let SourceFailure::InvalidSource(failure) = failure else {
+        panic!("expected an invalid source, found {failure:?}");
+    };
+    assert!(
+        Path::new(&failure.source_path.0).ends_with(path),
+        "{}",
+        failure.source_path.0
+    );
+    failure.source_fault
 }
 fn read(roots: &[PathBuf; 3]) -> SkillRegistry {
     SkillRegistry::from_context_repositories(roots, &revisions()).unwrap()
@@ -141,36 +164,89 @@ fn verbose_listing_decodes_authored_description_scalars() {
 
 #[test]
 fn verbose_listing_refuses_ambiguous_or_malformed_description_scalars() {
-    for frontmatter in [
-        "description: first\ndescription: second\n",
-        " description: indented\n",
-        "description: [collection]\n",
-        "description: {mapping: value}\n",
-        "description: \"unterminated\n",
-        "description: 'unterminated\n",
-        "description: \"quoted\" trailing\n",
-        "description: 'quoted' trailing\n",
-        "description: \"quoted\"#unseparated\n",
-        "description: \"quoted\"\n  continued\n",
-        "description: 'quoted'\n  continued\n",
-        "description: '''\n",
-        r#"description: "invalid\xGG"
+    let frontmatter = |fault| ModuleFault::Frontmatter(fault);
+    let description = |fault| ModuleFault::Description(fault);
+    for (frontmatter_text, fault) in [
+        (
+            "description: first\ndescription: second\n",
+            frontmatter(FrontmatterFault::DuplicateDescription),
+        ),
+        (
+            " description: indented\n",
+            frontmatter(FrontmatterFault::OrphanContinuation),
+        ),
+        (
+            "description: [collection]\n",
+            description(DescriptionFault::BlockOrCollection),
+        ),
+        (
+            "description: {mapping: value}\n",
+            description(DescriptionFault::BlockOrCollection),
+        ),
+        (
+            "description: \"unterminated\n",
+            description(DescriptionFault::UnterminatedQuote),
+        ),
+        (
+            "description: 'unterminated\n",
+            description(DescriptionFault::UnterminatedQuote),
+        ),
+        (
+            "description: \"quoted\" trailing\n",
+            description(DescriptionFault::TrailingTokens),
+        ),
+        (
+            "description: 'quoted' trailing\n",
+            description(DescriptionFault::TrailingTokens),
+        ),
+        (
+            "description: \"quoted\"#unseparated\n",
+            description(DescriptionFault::TrailingTokens),
+        ),
+        (
+            "description: \"quoted\"\n  continued\n",
+            description(DescriptionFault::ContinuedQuote),
+        ),
+        (
+            "description: 'quoted'\n  continued\n",
+            description(DescriptionFault::ContinuedQuote),
+        ),
+        (
+            "description: '''\n",
+            description(DescriptionFault::UnterminatedQuote),
+        ),
+        (
+            r#"description: "invalid\xGG"
 "#,
-        r#"description: "invalid\q"
+            description(DescriptionFault::InvalidUnicodeEscape),
+        ),
+        (
+            r#"description: "invalid\q"
 "#,
-        r#"description: "invalid\x0"
+            description(DescriptionFault::UnsupportedEscape),
+        ),
+        (
+            r#"description: "invalid\x0"
 "#,
-        r#"description: "invalid\uD800"
+            description(DescriptionFault::InvalidUnicodeEscape),
+        ),
+        (
+            r#"description: "invalid\uD800"
 "#,
-        r#"description: "invalid\U00110000"
+            description(DescriptionFault::InvalidUnicodeScalar),
+        ),
+        (
+            r#"description: "invalid\U00110000"
 "#,
+            description(DescriptionFault::InvalidUnicodeScalar),
+        ),
     ] {
         let temp = tempfile::tempdir().unwrap();
         let r = roots(temp.path());
         file(
             &r[0],
             "vision/topic/0.md",
-            &format!("---\n{frontmatter}---\nBody.\n"),
+            &format!("---\n{frontmatter_text}---\nBody.\n"),
         );
         declare(
             &r[0],
@@ -178,10 +254,10 @@ fn verbose_listing_refuses_ambiguous_or_malformed_description_scalars() {
         );
         let registry = read(&r);
         assert!(registry.listed_modules().is_ok());
-        let error = registry.listed_modules_verbose().unwrap_err().to_string();
-        assert!(
-            error.contains("vision:topic:0") && error.contains("vision/topic/0.md"),
-            "{frontmatter}: {error}"
+        assert_eq!(
+            registry.listed_modules_verbose().unwrap_err(),
+            held("vision:topic:0", fault),
+            "{frontmatter_text}"
         );
     }
 }
@@ -277,9 +353,20 @@ fn listing_refuses_source_drift_and_read_failure() {
     );
     let registry = read(&r);
     file(&r[0], "vision/topic/0.md", "Changed.\n");
-    assert!(registry.listed_modules().is_err());
+    assert_eq!(
+        registry.listed_modules().unwrap_err(),
+        held("vision:topic:0", ModuleFault::SourceChanged)
+    );
     fs::remove_file(r[0].join("vision/topic/0.md")).unwrap();
-    assert!(registry.listed_modules_verbose().is_err());
+    let IntegrityFailure::HeldModule(failure) = registry.listed_modules_verbose().unwrap_err()
+    else {
+        panic!("expected the fault of a held module");
+    };
+    assert_eq!(
+        failure.module_identity,
+        "vision:topic:0".module_identity().unwrap()
+    );
+    assert!(matches!(failure.module_fault, ModuleFault::Unreadable(_)));
 }
 
 #[test]
@@ -293,9 +380,9 @@ fn malformed_typed_identity_is_refused_in_shared_codecs() {
             revision: signal_curriculum_nexus::Revision(0),
         },
     };
-    assert!(malformed.identity_text().is_err());
-    assert!("vision:topic:1-1".module_identity().is_err());
-    assert!("unknown:topic:0".module_identity().is_err());
+    assert!(malformed.identity_text().is_none());
+    assert!("vision:topic:1-1".module_identity().is_none());
+    assert!("unknown:topic:0".module_identity().is_none());
 }
 
 #[test]
@@ -362,7 +449,7 @@ fn duplicate_identity_refuses_instead_of_keeping_one() {
     );
     assert_eq!(
         SkillRegistry::from_context_repositories(&r, &revisions()).unwrap_err(),
-        RegistryError::Duplicate("knowledge:topic:0.1.0".into())
+        SourceFailure::DuplicateModule("knowledge:topic:0.1.0".module_identity().unwrap())
     );
 }
 
@@ -464,8 +551,13 @@ fn declaration_version_must_equal_its_file_name() {
         "[ { { Vision range Number.{ 0 1 0 } } «range/0.2.0.md» } ]\n",
     );
     let error = SkillRegistry::from_context_repositories(&r, &revisions()).unwrap_err();
-    assert!(error.to_string().contains("vision:range:0.1.0"));
-    assert!(error.to_string().contains("must be named 0.1.0.md"));
+    assert_eq!(
+        invalid_source(error, "psyche/modules.datom"),
+        SourceFault::MisnamedFile(MisnamedFile_Data {
+            module_selector: ModuleSelector("vision:range:0.1.0".into()),
+            module_file: ModuleFile("range/0.2.0.md".into()),
+        })
+    );
 }
 
 #[test]
@@ -479,9 +571,13 @@ fn declarations_cannot_share_one_source_file() {
   { { Vision second Single.0 } «shared/0.md» } ]\n",
     );
     let error = SkillRegistry::from_context_repositories(&r, &revisions()).unwrap_err();
-    assert!(error.to_string().contains("vision:first:0"));
-    assert!(error.to_string().contains("vision:second:0"));
-    assert!(error.to_string().contains("same source file"));
+    assert_eq!(
+        invalid_source(error, "psyche/modules.datom"),
+        SourceFault::SharedSourceFile(SharedSourceFile_Data {
+            first_module_selector: ModuleSelector("vision:first:0".into()),
+            second_module_selector: ModuleSelector("vision:second:0".into()),
+        })
+    );
 }
 
 #[test]
@@ -503,7 +599,7 @@ fn dependencies_naming_the_actual_point_are_cycles() {
         );
         assert_eq!(
             SkillRegistry::from_context_repositories(&r, &revisions()).unwrap_err(),
-            RegistryError::Cycle(identity.into())
+            SourceFailure::DependencyCycle(identity.module_identity().unwrap())
         );
     }
 }
