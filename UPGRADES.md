@@ -5,9 +5,9 @@ The deployable is one package built with the `text` feature: the Nexus
 launcher `curriculum-pair` that starts the two together, the CLIs
 `curriculum` and `curriculum-meta`, the deployment compiler
 `curriculum-compile-deployment`, and the offline tools `curriculum-project`,
-`curriculum-publication` and `curriculum-context-export`. Nothing is read
-from the environment: the place and the admission are the launcher's
-arguments, and every setting is the configuration's.
+`curriculum-publication` and `curriculum-context-export`. The pair reads
+nothing from the environment: the place and the admission are the
+launcher's arguments, and every setting is the configuration's.
 
 The service runs `curriculum-pair '<Place>' <nexus-executable>
 <translator-executable> <frame-deadline-ms> <frame-capacity-bytes>
@@ -78,7 +78,8 @@ Signal contract.
 
 ## 0.4.0: the pair, its Matrix and its deployment
 
-Curriculum is a Nexus on nexus-serving 0.15.0 (nexus 2cfaf66), served beside
+Curriculum is a Nexus on nexus-serving 0.10.0 (nexus 0.15.0, 2cfaf66),
+served beside
 its translator, the two started together by `curriculum-pair` from one
 bootstrap. Its configuration is set over its meta socket,
 meta-signal-curriculum-nexus 0.2.0: `Configure.{ <revision expected or None>

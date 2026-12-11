@@ -21,8 +21,9 @@ refresh program and the records directory make it Ready, and the roles file
 is optional. The configuration is kept in its Matrix, `curriculum.matrix` in
 the place's state, as matrix.ethos declares; at a place's first use, when the
 Matrix keeps none, the place's deployment, `curriculum.deployment`, is taken
-whole or, when it cannot be read, reported and nothing kept. Nothing is read
-from the environment. Curriculum reads the checked-out commit from each Git
+whole or, when it cannot be read, reported and nothing kept. The Nexus and
+its translator read nothing from the environment; the CLIs find their place
+through `$XDG_CONFIG_HOME` and `$XDG_RUNTIME_DIR`. Curriculum reads the checked-out commit from each Git
 root for provenance, then rechecks source bytes and canonical addresses
 before composition.
 
