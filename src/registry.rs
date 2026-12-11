@@ -521,6 +521,11 @@ impl SourceConfiguration {
                 return Err(invalid(program, SourceFault::RefreshUnobserved(unobserved)));
             }
         }
+        self.standing()
+    }
+
+    /// The registry as its sources stand, read with no refresh.
+    pub fn standing(&self) -> Result<SkillRegistry, SourceFailure> {
         let revisions = self
             .roots
             .iter()

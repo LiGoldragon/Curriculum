@@ -56,7 +56,16 @@ const STATE_MODULES: [(&str, &str); 4] = [
     ("openai-abundance", "EXACT_OPENAI_ABUNDANCE_STATE"),
     ("timeline", "EXACT_TIMELINE_STATE"),
 ];
-const ROLES: &str = "{ [ { book ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { Compensation illustration Single.0 } { Notion role-witness Single.0 } ] Explicit.[ Read Bash Agent Artifact ArtifactComments ] Only.[ { Operation Book } ] } { statebook ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] Explicit.[ Read ] Any } ] }";
+/// The roles file: the model-role table in vision:model-roles:0, the model
+/// ids in the scratch's Models list, Claude running Sonnet and Haiku and
+/// Codex running Luna; the book takes the Publisher's model, the state book
+/// names Sonnet, and the tester takes the Tester's model.
+const ROLES: &str = "{ { Vision model-roles Single.0 } { MODELS [ Configure Models ] } [ { ClaudeAgent [ Sonnet Haiku ] } { CodexAgent [ Luna ] } ] [ { book ClaudeAgent Role.Publisher Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { Compensation illustration Single.0 } { Notion role-witness Single.0 } ] Explicit.[ Read Bash Agent Artifact ArtifactComments ] Only.[ { Operation Book } ] } { statebook ClaudeAgent Model.Sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] Explicit.[ Read ] Any } { tester CodexAgent Role.Tester Low Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } ] Inherit Any } ] }";
+/// The Models list Flow is configured from, as its file holds it.
+const MODELS: &str = "Configure.Models.[ { Haiku claude-haiku-5-5 } { Luna gpt-6-luna } { Sonnet claude-sonnet-5-5 } ]\n";
+/// The model-role table's module: the table is its one datom fence.
+const MODEL_ROLES: &str = "---\ndescription: model roles\n---\n\n```ethos sketch\nModelRoles.{ Model ⟦ Role ⟧ }\n```\n\n```datom\n[ { Sonnet [ Tester ] }\n  { Haiku [ Publisher ] }\n  { Luna [] } ]\n```\n";
+const COMPOSE_TESTER: &str = "ComposeRole.{ tester CodexAgent }";
 const COMPOSE_BOOK: &str = "ComposeRole.{ book ClaudeAgent }";
 const COMPOSE_STATEBOOK: &str = "ComposeRole.{ statebook ClaudeAgent }";
 
@@ -106,7 +115,8 @@ impl Scratch {
         written(&refresh, "#!/bin/sh\nexit 0\n");
         fs::set_permissions(&refresh, fs::Permissions::from_mode(0o700))
             .expect("the refresh program is executable");
-        written(scratch.path("roles.datom"), ROLES);
+        written(scratch.path("models.datom"), MODELS);
+        written(scratch.path("roles.datom"), scratch.roles());
         scratch.sourced();
         scratch
     }
@@ -119,9 +129,13 @@ impl Scratch {
             written(root.join(".git/HEAD"), format!("{}\n", revision.repeat(40)));
         }
         written(mind.join("notion/role-witness/0.md"), "NOTION_WIRE_BODY");
-        written(mind.join("role/book-description/0.md"), "Publish a current book.");
+        written(
+            mind.join("role/book-description/0.md"),
+            "Publish a current book.",
+        );
         written(psyche.join("spirit/core/0.md"), "SPIRIT_BODY");
         written(psyche.join("intent/seat/0.md"), "INTENT_BODY");
+        written(psyche.join("vision/model-roles/0.md"), MODEL_ROLES);
         written(
             psyche.join("rationale/representation/0.md"),
             "---\nmodule: rationale:representation:0\n---\n\nRATIONALE_SOURCE_BODY\n",
@@ -136,10 +150,18 @@ impl Scratch {
         for root in [&psyche, &mind, &field] {
             support::declare(root);
         }
-        written(psyche.join("vision/wire/0.3.1.md"), "Earlier wire fixture.\n");
+        written(
+            psyche.join("vision/wire/0.3.1.md"),
+            "Earlier wire fixture.\n",
+        );
         written(psyche.join("vision/wire/0.3.2.md"), WIRE_SELECTED);
         self.declared("{ { Vision wire Number.{ 0 3 1 } } «vision/wire/0.3.1.md» }");
         self.declared("{ { Vision wire Number.{ 0 3 2 } } «vision/wire/0.3.2.md» }");
+    }
+
+    /// The roles file, its Models list being the scratch's.
+    fn roles(&self) -> String {
+        ROLES.replace("MODELS", &self.text("models.datom"))
     }
 
     /// One more declaration in the psyche source's declarations.
@@ -375,7 +397,11 @@ impl<'scratch> Pair<'scratch> {
             .split_whitespace()
             .map(|child| Pid::from_raw(child.parse().expect("a process id")))
             .collect::<Vec<_>>();
-        assert_eq!(members.len(), 2, "the launcher started the Nexus and its translator");
+        assert_eq!(
+            members.len(),
+            2,
+            "the launcher started the Nexus and its translator"
+        );
         Self {
             scratch,
             launcher,
@@ -505,7 +531,9 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         assert!(modules.contains(subject));
     }
     for (subject, body) in STATE_MODULES {
-        let state = scratch.answered(&format!("ResolveSources.[ {{ State {subject} Single.0 }} ]"));
+        let state = scratch.answered(&format!(
+            "ResolveSources.[ {{ State {subject} Single.0 }} ]"
+        ));
         assert!(state.contains(body));
     }
     assert!(matches!(
@@ -521,7 +549,8 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
             .answered("ResolveSources.[ { Intent seat Single.0 } ]")
             .contains(&current_psyche_revision)
     );
-    let Output::SourcesResolved(rows) = scratch.typed("ResolveSources.[ { Vision wire Pair.{ 0 3 } } ]")
+    let Output::SourcesResolved(rows) =
+        scratch.typed("ResolveSources.[ { Vision wire Pair.{ 0 3 } } ]")
     else {
         panic!("expected a typed sources reply");
     };
@@ -545,7 +574,12 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     for (_, body) in STATE_MODULES {
         assert!(!role.contains(body), "State entered role composition");
     }
-    assert!(scratch.answered(COMPOSE_STATEBOOK).contains("EXACT_HOSTS_STATE"));
+    assert!(
+        scratch
+            .answered(COMPOSE_STATEBOOK)
+            .contains("EXACT_HOSTS_STATE")
+    );
+    the_model_role_table_gives_each_packet_its_model(&scratch);
 
     let stage = scratch.path("role-projection");
     let packet_path = ".claude/agents/book.md";
@@ -576,6 +610,17 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     assert!(inventory.contains(packet_path));
     assert!(provenance.contains("notion:role-witness:0"));
     assert!(provenance.contains(&"b".repeat(40)));
+    assert!(packet.contains("model: \"claude-haiku-5-5\""));
+    let with_tester = project(&format!(
+        "{book} {{ {{ tester CodexAgent }} .codex/agents/tester.toml }}"
+    ));
+    assert_eq!(with_tester.stdout, b"RolesProjected.1\n");
+    assert!(String::from_utf8_lossy(&with_tester.stderr).contains("Unrunnable"));
+    assert!(!stage.join(".codex/agents/tester.toml").exists());
+    assert_eq!(
+        fs::read_to_string(stage.join(inventory_path)).unwrap(),
+        inventory
+    );
 
     for old in [
         "ResolveSources.[ { Vision wire Span.{ 0 1 } } ]",
@@ -595,7 +640,10 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     assert!(!scratch.path(".claude").exists());
 
     let [_, _, field] = scratch.roots();
-    written(field.join("compensation/illustration/0.md"), "CHANGED_SOURCE");
+    written(
+        field.join("compensation/illustration/0.md"),
+        "CHANGED_SOURCE",
+    );
     let changed = scratch.answered(
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] }",
     );
@@ -696,7 +744,11 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
         );
     }
     assert!(sockets.public.exists(), "answered Ready once published");
-    assert!(scratch.answered("ModulesVerbose").starts_with("ModulesVerbose."));
+    assert!(
+        scratch
+            .answered("ModulesVerbose")
+            .starts_with("ModulesVerbose.")
+    );
     assert_eq!(
         scratch.rejected(COMPOSE_STATEBOOK),
         Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
@@ -706,11 +758,19 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
         scratch.configured(None, scratch.roles_file()),
         meta::Output::Configured(_)
     ));
-    assert!(scratch.answered(COMPOSE_STATEBOOK).contains("EXACT_HOSTS_STATE"));
+    assert!(
+        scratch
+            .answered(COMPOSE_STATEBOOK)
+            .contains("EXACT_HOSTS_STATE")
+    );
     // The roles are read when their file is set, and not again by a call:
     // a file changed under them changes nothing until it is set again.
     written(scratch.path("roles.datom"), "not roles");
-    assert!(scratch.answered(COMPOSE_STATEBOOK).contains("EXACT_HOSTS_STATE"));
+    assert!(
+        scratch
+            .answered(COMPOSE_STATEBOOK)
+            .contains("EXACT_HOSTS_STATE")
+    );
     assert!(matches!(
         scratch.configured(None, scratch.roles_file()),
         meta::Output::Configured(_)
@@ -719,7 +779,7 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
         scratch.rejected(COMPOSE_STATEBOOK),
         Refusal::RegistryUnavailable(RegistryFailure::Unreadable(_))
     ));
-    written(scratch.path("roles.datom"), ROLES);
+    written(scratch.path("roles.datom"), scratch.roles());
     assert!(matches!(
         scratch.configured(None, scratch.roles_file()),
         meta::Output::Configured(_)
@@ -747,7 +807,11 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
             }
         ))
     );
-    assert_eq!(scratch.observed(), current, "a stale Configure changes nothing");
+    assert_eq!(
+        scratch.observed(),
+        current,
+        "a stale Configure changes nothing"
+    );
 
     pair.stopped();
     let _reopened = Pair::started(
@@ -759,7 +823,11 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
             &sockets.meta_translator,
         ],
     );
-    assert_eq!(scratch.observed(), current, "the Matrix keeps the configuration");
+    assert_eq!(
+        scratch.observed(),
+        current,
+        "the Matrix keeps the configuration"
+    );
     assert_eq!(
         scratch.rejected(COMPOSE_STATEBOOK),
         Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
@@ -789,7 +857,11 @@ fn a_kept_configuration_outlasts_a_restart_and_a_changed_deployment() {
         kept,
         "a place's deployment is read at its first use alone"
     );
-    assert!(scratch.answered(COMPOSE_STATEBOOK).contains("EXACT_HOSTS_STATE"));
+    assert!(
+        scratch
+            .answered(COMPOSE_STATEBOOK)
+            .contains("EXACT_HOSTS_STATE")
+    );
 }
 
 #[test]
@@ -806,7 +878,9 @@ fn an_undecodable_deployment_is_reported_and_nothing_is_kept() {
     assert!(unset.set_vector.is_empty());
     assert!(!sockets.public.exists());
     assert!(
-        scratch.reported().contains("Curriculum keeps no configuration"),
+        scratch
+            .reported()
+            .contains("Curriculum keeps no configuration"),
         "the deployment's fault is reported:\n{}",
         scratch.reported()
     );
@@ -851,7 +925,10 @@ fn a_deployment_linked_to_nothing_is_reported_and_taken_once_its_target_is_there
     pair.stopped();
 
     scratch.deployed(&scratch.settings());
-    assert!(target.exists(), "the deployment is written through its link");
+    assert!(
+        target.exists(),
+        "the deployment is written through its link"
+    );
     let _repaired = Pair::started(
         &scratch,
         &[
@@ -893,6 +970,149 @@ fn a_declaration_that_places_no_module_is_reported_when_first_read() {
         "the finding is reported once while it stands:\n{}",
         scratch.reported()
     );
+}
+
+/// The model-role table is read at start and when the roles file is set,
+/// before any public input, and each read's finding is reported once while
+/// it stands; a packet that names its model is composed all the while.
+#[test]
+fn the_model_role_table_is_read_at_start_and_when_the_roles_file_is_set() {
+    let scratch = Scratch::made();
+    let [psyche, _, _] = scratch.roots();
+    written(
+        psyche.join("vision/model-roles/0.md"),
+        MODEL_ROLES.replace("```datom", "```"),
+    );
+    scratch.deployed(&scratch.settings());
+    let sockets = scratch.sockets();
+    let _pair = Pair::started(
+        &scratch,
+        &[
+            &sockets.meta,
+            &sockets.public,
+            &sockets.translator,
+            &sockets.meta_translator,
+        ],
+    );
+    let reported = |finding: &str| scratch.reported().matches(finding).count();
+    scratch.observed();
+    assert_eq!(
+        reported("TableFences"),
+        1,
+        "the table is read at start:\n{}",
+        scratch.reported()
+    );
+    assert!(
+        scratch
+            .answered(COMPOSE_STATEBOOK)
+            .contains("claude-sonnet-5-5")
+    );
+    assert_eq!(
+        reported("TableFences"),
+        1,
+        "a standing finding is not repeated"
+    );
+
+    let elsewhere = scratch.path("elsewhere-roles.datom");
+    written(
+        &elsewhere,
+        scratch.roles().replace(
+            "{ Vision model-roles Single.0 }",
+            "{ Vision absent-roles Single.0 }",
+        ),
+    );
+    assert!(matches!(
+        scratch.configured(
+            None,
+            meta::Set::RolesFile(Some(meta::Path(text(&elsewhere))))
+        ),
+        meta::Output::Configured(_)
+    ));
+    assert_eq!(
+        reported("TableNotHeld"),
+        1,
+        "the table is read when the roles file is set:\n{}",
+        scratch.reported()
+    );
+    assert_eq!(
+        scratch.rejected(COMPOSE_BOOK),
+        Refusal::Unheld(signal_curriculum_nexus::Unheld_Data {
+            role_selection: signal_curriculum_nexus::RoleSelection {
+                role_name: signal_curriculum_nexus::RoleName("book".into()),
+                surface: signal_curriculum_nexus::Surface::ClaudeAgent,
+            },
+            work_role: signal_curriculum_nexus::WorkRole("Publisher".into()),
+        })
+    );
+    assert!(
+        scratch
+            .answered(COMPOSE_STATEBOOK)
+            .contains("claude-sonnet-5-5")
+    );
+    assert_eq!(
+        reported("TableNotHeld"),
+        1,
+        "a standing finding is not repeated"
+    );
+    assert_eq!(reported("TableFences"), 1);
+}
+
+/// Each packet runs the model the table gives its work role, or the one it
+/// names; an edit to the table reaches the next composition; a packet whose
+/// surface does not run its model, or whose role two models claim, is
+/// refused and given no other model.
+fn the_model_role_table_gives_each_packet_its_model(scratch: &Scratch) {
+    use signal_curriculum_nexus::{
+        ModelName, RoleName, RoleSelection, Surface, Unheld_Data, Unrunnable_Data, WorkRole,
+    };
+    let selection = |name: &str, surface| RoleSelection {
+        role_name: RoleName(name.into()),
+        surface,
+    };
+    assert!(scratch.answered(COMPOSE_BOOK).contains("claude-haiku-5-5"));
+    assert!(
+        scratch
+            .answered(COMPOSE_STATEBOOK)
+            .contains("claude-sonnet-5-5")
+    );
+    assert_eq!(
+        scratch.rejected(COMPOSE_TESTER),
+        Refusal::Unrunnable(Unrunnable_Data {
+            role_selection: selection("tester", Surface::CodexAgent),
+            model_name: ModelName("Sonnet".into()),
+        })
+    );
+    let [psyche, _, _] = scratch.roots();
+    let table = psyche.join("vision/model-roles/0.md");
+    written(
+        &table,
+        MODEL_ROLES.replace(
+            "[ { Sonnet [ Tester ] }\n  { Haiku [ Publisher ] }\n  { Luna [] } ]",
+            "[ { Sonnet [] } { Haiku [ Publisher ] } { Luna [ Tester ] } ]",
+        ),
+    );
+    assert!(scratch.answered(COMPOSE_TESTER).contains("gpt-6-luna"));
+    written(
+        &table,
+        MODEL_ROLES.replace(
+            "[ { Sonnet [ Tester ] }\n  { Haiku [ Publisher ] }\n  { Luna [] } ]",
+            "[ { Sonnet [ Publisher ] } { Haiku [ Publisher ] } { Luna [ Tester ] } ]",
+        ),
+    );
+    assert_eq!(
+        scratch.rejected(COMPOSE_BOOK),
+        Refusal::Unheld(Unheld_Data {
+            role_selection: selection("book", Surface::ClaudeAgent),
+            work_role: WorkRole("Publisher".into()),
+        })
+    );
+    assert!(
+        scratch
+            .answered(COMPOSE_STATEBOOK)
+            .contains("claude-sonnet-5-5")
+    );
+    written(&table, MODEL_ROLES);
+    assert!(scratch.answered(COMPOSE_BOOK).contains("claude-haiku-5-5"));
 }
 
 /// The fault of the held module that a refusal names.

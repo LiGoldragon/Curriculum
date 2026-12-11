@@ -3,6 +3,7 @@ use crate::{
     context_render::{ModuleContext, RenderedModule},
     faculty::NamesFaculty,
     generated::{RoleDefinition, Roles},
+    model_table::ModelTable,
     registry::{ReferenceText, SkillRegistry, valid_segment},
     startup_metadata::sha256,
 };
@@ -16,15 +17,7 @@ pub fn validate(roles: &Roles) -> Result<(), RoleFault> {
     let mut seen = std::collections::BTreeSet::new();
     for role in &roles.role_definition_vector {
         let surface = format!("{:?}", role.surface);
-        if !valid_segment(&role.role_name.0)
-            || !seen.insert((role.role_name.clone(), surface))
-            || role.model_id.0.is_empty()
-            || !role
-                .model_id
-                .0
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
-        {
+        if !valid_segment(&role.role_name.0) || !seen.insert((role.role_name.clone(), surface)) {
             return Err(RoleFault::InvalidMetadata);
         }
         let mut ids = std::collections::BTreeSet::new();
@@ -84,9 +77,12 @@ pub fn validate(roles: &Roles) -> Result<(), RoleFault> {
     Ok(())
 }
 
+/// The role `selection` names, composed for its surface, on the model
+/// `models` gives it.
 pub fn compose(
     registry: &SkillRegistry,
     roles: &Roles,
+    models: &ModelTable,
     selection: &RoleSelection,
 ) -> Result<RoleComposition, Refusal> {
     let invalid_roles = |fault| Refusal::RegistryUnavailable(RegistryFailure::InvalidRoles(fault));
@@ -96,6 +92,7 @@ pub fn compose(
         .iter()
         .find(|r| r.role_name == selection.role_name && r.surface == selection.surface)
         .ok_or_else(|| Refusal::UnknownRole(selection.clone()))?;
+    let model_id = models.model_id(roles, role)?;
     // Binding only: no dependency closure or ambient files. The description
     // reference is first and resolves exactly one concrete module.
     let sources = SkillRegistry::unique_bindings(
@@ -144,7 +141,7 @@ pub fn compose(
     Ok(RoleComposition {
         role_name: role.role_name.clone(),
         surface: role.surface.clone(),
-        model_id: role.model_id.clone(),
+        model_id,
         effort: role.effort.clone(),
         permission: role.permission.clone(),
         description_payload_sha256: DescriptionPayloadSha256(sha256(description_text.as_bytes())),
@@ -188,22 +185,35 @@ impl HeldRoles {
     }
 }
 
+/// What reading one of Curriculum's own datom files may spend.
+#[cfg(feature = "datom")]
+pub(crate) trait FileBudget {
+    fn file() -> Self;
+}
+
+#[cfg(feature = "datom")]
+impl FileBudget for datom_codec::Budget {
+    fn file() -> Self {
+        Self {
+            remaining: 1_048_576,
+            reader: protos::ReaderBudget::try_from(1_048_576).expect("a constant reader budget"),
+            depth: 0,
+            maximum_depth: 1024,
+        }
+    }
+}
+
 /// The roles a roles file declares, validated.
 #[cfg(feature = "datom")]
 pub fn read(path: &std::path::Path) -> Result<Roles, RegistryFailure> {
     use crate::registry::{invalid, unreadable};
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};
-    use protos::{Protosizable, ReaderBudget, Textualizable};
+    use protos::{Protosizable, Textualizable};
     use signal_curriculum_nexus::{Diagnostic, SourceFault};
     let text = std::fs::read_to_string(path)
         .map_err(|error| RegistryFailure::Unreadable(unreadable(path)(error)))?;
     let roles = Potential::<Roles>::from(text)
-        .actualize(&mut Budget {
-            remaining: 1_048_576,
-            reader: ReaderBudget::try_from(1_048_576).expect("a constant reader budget"),
-            depth: 0,
-            maximum_depth: 1024,
-        })
+        .actualize(&mut Budget::file())
         .map_err(|error| {
             RegistryFailure::Unreadable(invalid(
                 path,

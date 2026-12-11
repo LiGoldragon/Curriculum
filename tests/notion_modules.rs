@@ -149,10 +149,19 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
         );
     }
     let data = Roles {
+        model_roles_module: ModelRolesModule(reference("vision:model-roles:0")),
+        models_source: ModelsSource {
+            models_file: ModelsFile("models.datom".into()),
+            models_variant_vector: vec![],
+        },
+        surface_models_vector: vec![SurfaceModels {
+            surface: Surface::CodexAgent,
+            model_name_vector: vec![ModelName("Test".into())],
+        }],
         role_definition_vector: vec![RoleDefinition {
             role_name: RoleName("witness".into()),
             surface: Surface::CodexAgent,
-            model_id: ModelId("test".into()),
+            packet_model: PacketModel::Model(ModelName("Test".into())),
             effort: Effort::Medium,
             permission: Permission::Unrestricted,
             description_module: DescriptionModule(reference("vision:flow-nexus:0.0.0")),
@@ -164,9 +173,18 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
             role_callers: RoleCallers::Any,
         }],
     };
+    let models = curriculum::model_table::ModelTable::assembled(
+        Ok(ModelRolesTable(vec![])),
+        Ok(ConfiguredModels(vec![ConfigureModel {
+            model_name: ModelName("Test".into()),
+            model_id: ModelId("test".into()),
+        }])),
+        &data,
+    );
     let role = roles::compose(
         &registry,
         &data,
+        &models,
         &RoleSelection {
             role_name: RoleName("witness".into()),
             surface: Surface::CodexAgent,

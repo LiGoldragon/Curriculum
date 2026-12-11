@@ -27,11 +27,12 @@ fn fixture(base: &std::path::Path) -> (SkillRegistry, Roles, RoleSelection) {
     .unwrap();
     let registry =
         support::registry(&roots, &["a".repeat(40), "b".repeat(40), "c".repeat(40)]).unwrap();
-    let roles = Roles {
-        role_definition_vector: vec![RoleDefinition {
+    let roles = support::roles(
+        "Sonnet",
+        vec![RoleDefinition {
             role_name: RoleName("illustrator".into()),
             surface: Surface::ClaudeAgent,
-            model_id: ModelId("sonnet".into()),
+            packet_model: PacketModel::Model(ModelName("Sonnet".into())),
             effort: Effort::Medium,
             permission: Permission::Unrestricted,
             description_module: DescriptionModule(reference("role:illustrator-description:0")),
@@ -45,7 +46,7 @@ fn fixture(base: &std::path::Path) -> (SkillRegistry, Roles, RoleSelection) {
                 faculty_domain: FacultyDomain("Book".into()),
             }]),
         }],
-    };
+    );
     (
         registry,
         roles,
@@ -59,7 +60,13 @@ fn fixture(base: &std::path::Path) -> (SkillRegistry, Roles, RoleSelection) {
 fn role_uses_only_selected_authored_ids_and_preserves_policy_through_wire() {
     let tmp = tempfile::tempdir().unwrap();
     let (registry, data, selection) = fixture(tmp.path());
-    let result = roles::compose(&registry, &data, &selection).unwrap();
+    let result = roles::compose(
+        &registry,
+        &data,
+        &support::models(&data, "Sonnet", "sonnet"),
+        &selection,
+    )
+    .unwrap();
     assert_eq!(result.model_id.0, "sonnet");
     assert!(matches!(result.effort, Effort::Medium));
     assert!(matches!(&result.role_tools,RoleTools::Explicit(v) if v.is_empty()));
@@ -123,7 +130,13 @@ fn role_modules_share_description_heads_and_exact_hashes_on_claude_and_codex() {
     ] {
         data.role_definition_vector[0].surface = surface.clone();
         selection.surface = surface;
-        let result = roles::compose(&registry, &data, &selection).unwrap();
+        let result = roles::compose(
+            &registry,
+            &data,
+            &support::models(&data, "Sonnet", "sonnet"),
+            &selection,
+        )
+        .unwrap();
         let selected_body = format!("{selected}\n```json\n{{\"nested\":{{\"value\":1}}}}\n```\n");
         let expected = [
             (
@@ -203,7 +216,15 @@ fn inline_paths_missing_ambiguous_roles_and_invalid_caller_tool_data_refuse() {
     ] {
         let mut d = data.clone();
         d.role_definition_vector[0].context_modules = ContextModules(vec![reference(value)]);
-        assert!(roles::compose(&registry, &d, &selection).is_err());
+        assert!(
+            roles::compose(
+                &registry,
+                &d,
+                &support::models(&d, "Sonnet", "sonnet"),
+                &selection
+            )
+            .is_err()
+        );
     }
     let mut d = data.clone();
     d.role_definition_vector
@@ -233,14 +254,26 @@ fn a_role_naming_a_module_the_belief_repositories_lack_is_refused_naming_the_mod
         .0
         .push(reference("knowledge:book-making:0"));
     assert_eq!(
-        roles::compose(&registry, &d, &selection).unwrap_err(),
+        roles::compose(
+            &registry,
+            &d,
+            &support::models(&d, "Sonnet", "sonnet"),
+            &selection
+        )
+        .unwrap_err(),
         Refusal::UnknownModule(reference("knowledge:book-making:0"))
     );
     let mut d = data;
     d.role_definition_vector[0].description_module =
         DescriptionModule(reference("role:absent-description:0"));
     assert_eq!(
-        roles::compose(&registry, &d, &selection).unwrap_err(),
+        roles::compose(
+            &registry,
+            &d,
+            &support::models(&d, "Sonnet", "sonnet"),
+            &selection
+        )
+        .unwrap_err(),
         Refusal::UnknownModule(reference("role:absent-description:0"))
     );
 }
@@ -283,11 +316,12 @@ fn role_prefixes_select_one_point_and_keep_the_authored_markers() {
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
     )
     .unwrap();
-    let roles = Roles {
-        role_definition_vector: vec![RoleDefinition {
+    let roles = support::roles(
+        "Luna",
+        vec![RoleDefinition {
             role_name: RoleName("witness".into()),
             surface: Surface::CodexAgent,
-            model_id: ModelId("luna".into()),
+            packet_model: PacketModel::Model(ModelName("Luna".into())),
             effort: Effort::Medium,
             permission: Permission::Unrestricted,
             description_module: DescriptionModule(reference("role:description:0")),
@@ -298,10 +332,11 @@ fn role_prefixes_select_one_point_and_keep_the_authored_markers() {
                 faculty_domain: FacultyDomain("ContextModules".into()),
             }]),
         }],
-    };
+    );
     let result = roles::compose(
         &registry,
         &roles,
+        &support::models(&roles, "Luna", "luna"),
         &RoleSelection {
             role_name: RoleName("witness".into()),
             surface: Surface::CodexAgent,
@@ -351,7 +386,13 @@ fn inventory_is_independent_while_role_refuses_duplicate_execution_metadata() {
             module_fault: ModuleFault::Frontmatter(FrontmatterFault::DuplicateDescription),
         })
     );
-    let error = roles::compose(&registry, &data, &selection).unwrap_err();
+    let error = roles::compose(
+        &registry,
+        &data,
+        &support::models(&data, "Sonnet", "sonnet"),
+        &selection,
+    )
+    .unwrap_err();
     assert_eq!(
         error,
         Refusal::SourceIntegrity(IntegrityFailure::HeldModule(HeldModule_Data {
@@ -396,6 +437,26 @@ fn role_file_rejects_retired_selectors_at_the_datom_boundary() {
     use datom_codec::{Actualizing, Budget, Potential};
     use protos::ReaderBudget;
 
+    let budget = || Budget {
+        remaining: 8192,
+        reader: ReaderBudget::try_from(8192).unwrap(),
+        depth: 0,
+        maximum_depth: 64,
+    };
+    let roles_text = |description: &str, context: &str| {
+        format!(
+            "{{ {{ Vision model-roles Single.0 }} {{ models.datom [ Configure Models ] }} [ {{ CodexAgent [ Sol ] }} ] [ {{ worker CodexAgent Model.Sol High Restricted {description} [ {context} ] Inherit Any }} ] }}"
+        )
+    };
+    assert!(
+        Potential::<Roles>::from(roles_text(
+            "{ Role description Single.0 }",
+            "{ Role context Single.0 }"
+        ))
+        .actualize(&mut budget())
+        .is_ok(),
+        "the same file with current selectors is read"
+    );
     for selector in ["Span.{ 0 1 }", "All", "all"] {
         let description = format!("{{ Role description {selector} }}");
         let context = "{ Role context Single.0 }";
@@ -403,17 +464,9 @@ fn role_file_rejects_retired_selectors_at_the_datom_boundary() {
             (description.as_str(), context),
             (context, description.as_str()),
         ] {
-            let text = format!(
-                "{{ [ {{ worker CodexAgent sol High Restricted {description} [ {context} ] Inherit Any }} ] }}"
-            );
             assert!(
-                Potential::<Roles>::from(text)
-                    .actualize(&mut Budget {
-                        remaining: 8192,
-                        reader: ReaderBudget::try_from(8192).unwrap(),
-                        depth: 0,
-                        maximum_depth: 64,
-                    })
+                Potential::<Roles>::from(roles_text(description, context))
+                    .actualize(&mut budget())
                     .is_err(),
                 "{selector}"
             );

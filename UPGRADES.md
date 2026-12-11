@@ -134,3 +134,37 @@ of the 0.3 form, `PublicationReceived.{ … }`, is reported and refused
 
 Curriculum 0.4.0, Flow's client of the new wire, the publication hook's new
 announcement and Home's unit for the pair go live together, in one deploy.
+
+## 0.4.2: role packets take their model from the model-role table
+
+Curriculum takes signal-curriculum-nexus 0.15.0 (175abd49), whose `Refusal`
+gains `Unheld` and `Unrunnable`; Flow's held move takes 0.15.0 with it. The
+Matrix format is unchanged.
+
+The roles file changes shape, `Roles.{ ModelRolesModule ModelsSource
+⟦ SurfaceModels ⟧ ⟦ RoleDefinition ⟧ }`:
+
+- the module whose one `datom` fence is the model-role table,
+  `{ Vision model-roles Single.0 }`;
+- the Models list Flow is configured from and the variants it sits under,
+  `{ /home/li/Code/goldragon-persona/models.datom [ Configure Models ] }`;
+- the models each surface runs, `{ ClaudeAgent [ Fable Opus Sonnet Haiku ] }`
+  and `{ CodexAgent [ Astra Sol Luna Terra ] }`; Pi runs none;
+- each packet's model as `Role.<work role>` or `Model.<model>`, in place of a
+  model id. `tester` is Tester's, `illustrator` Illustrator's, `book` and
+  `book-page` the Publisher's; every other packet names its model.
+
+So the Claude tester runs on Sonnet; the Codex tester is not furnished until
+the table gives Tester a model Codex runs; book and book-page run on Haiku;
+Codex packets run on the gpt-6 ids of the Models list; every Pi packet is
+refused `Unrunnable` and reported. `curriculum-project` furnishes no file for
+a packet refused `Unheld` or `Unrunnable`, retires the one it wrote before,
+reports the refusal and goes on. The Pi renderer writes the model id as it
+is, with no `openai-codex/` prefix of its own.
+
+The table and the Models list are read at start, when RolesFile is set, and
+with every registry read; each finding is written to standard error once
+while it stands. The table is the one `datom` fenced code block of its
+module as a CommonMark reader (pulldown-cmark) finds the blocks, so a datom
+fence shown inside a longer fence or an HTML comment is not one, and a model
+listed with an empty id is `Unrunnable`.

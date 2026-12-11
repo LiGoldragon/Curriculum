@@ -10,7 +10,7 @@
   "git+https://github.com/LiGoldragon/nexus?rev=2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4#nexus-querying@0.9.0": "0vfynnac95qrpj2amlmsqx9l630r7025fvdnxf1ighvafrk9cn35",
   "git+https://github.com/LiGoldragon/nexus?rev=2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4#nexus-serving@0.10.0": "0vfynnac95qrpj2amlmsqx9l630r7025fvdnxf1ighvafrk9cn35",
   "git+https://github.com/LiGoldragon/protos?rev=e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3#0.37.0": "0cdzr3dnm2d98scy3ycqqaschagxfh50gdzjn7yb6wvm4nldg2y0",
-  "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=034f61584b6ab0f4e58dd2cd797975b50840d0c0#0.14.0": "0mzyylavng1pfpc6hvpwxpk0dr6aq80sh6m3b0wv6f6p77vn41n8",
+  "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=175abd4968270fdd41bbf2a6bd9a24d75a8d42b6#0.15.0": "0kb9pb23p0y3wzkr0h3m5jb6rrqi1bi4mkwp3afqcb7wnmhvzqxy",
   "git+https://github.com/LiGoldragon/signal-matrix.git?rev=70093dda1bba78aea3c0dc09e1096290beac66ce#signal-matrix@0.2.0": "1yy3xdxg9jlyadsqsklmn3qy7m1xvngzbv648x2p48kqcfn10j25",
   "git+https://github.com/LiGoldragon/signal?rev=5864ab82392be20e01708a01c92c2e3638c49461#13.0.0": "0l62da43mmlclav0r9kwhbiy3kxxz1qx2hy3wn88v409s6381h8g",
   "git+https://github.com/LiGoldragon/translator?rev=08f3f45b7ef51dc00270a028387ce01cc609e8c0#translator-client@0.7.1": "01d7pdw614cia91nqv7zkz3xj9j4bcv9p3k3azaa8r77f78hzrf6",

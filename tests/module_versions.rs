@@ -602,7 +602,9 @@ mod declarations_and_startup {
         let sources = fixture();
         let registry = sources.read().unwrap();
         let role = Potential::<Roles>::from(
-            "{ [ { worker CodexAgent sol High Restricted
+            "{ { Vision model-roles Single.0 } { models.datom [ Configure Models ] }
+                [ { CodexAgent [ Sol ] } ]
+                [ { worker CodexAgent Model.Sol High Restricted
                 { Spirit core Single.0 } [ { Vision flow-nexus Pair.{ 2 3 } } ]
                 Inherit Any } ] }",
         )
@@ -613,9 +615,20 @@ mod declarations_and_startup {
             maximum_depth: 64,
         })
         .unwrap();
+        let models = curriculum::model_table::ModelTable::assembled(
+            Ok(curriculum::generated::ModelRolesTable(vec![])),
+            Ok(curriculum::generated::ConfiguredModels(vec![
+                curriculum::generated::ConfigureModel {
+                    model_name: signal_curriculum_nexus::ModelName("Sol".into()),
+                    model_id: signal_curriculum_nexus::ModelId("sol".into()),
+                },
+            ])),
+            &role,
+        );
         let result = curriculum::roles::compose(
             &registry,
             &role,
+            &models,
             &RoleSelection {
                 role_name: RoleName("worker".into()),
                 surface: Surface::CodexAgent,

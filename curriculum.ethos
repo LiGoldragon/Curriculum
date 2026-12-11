@@ -2,15 +2,24 @@
 ; signal-curriculum-nexus.
 ;
 ; A source's modules.datom is a ModuleDeclarations: each module's kind,
-; subject and declared number, and the file holding its text. The roles file is a
-; Roles: each role's surface, model, effort and permission, and its
-; modules by reference. A workspace projection writes every module into each
-; SkillDirectory, rendered for the Target that directory's harness reads,
-; and answers a ProjectionCandidate.
+; subject and declared number, and the file holding its text.
+;
+; The roles file is a Roles: the module whose one datom fence is the
+; model-role table, a ModelRolesTable; the file the model ids are read from,
+; the Models list Flow is configured from, with the variants its list is
+; reached through; the models each surface runs, by name; and each role
+; packet's surface, model, effort and permission, and its modules by
+; reference. A packet's model is the one the table gives its work role, or
+; the model it names itself. What keeps a packet from its model is a
+; ModelFinding, reported when it is first found.
+;
+; A workspace projection writes every module into each SkillDirectory,
+; rendered for the Target that directory's harness reads, and answers a
+; ProjectionCandidate.
 Library
 [ :signal_curriculum_nexus:[ ModuleReference ModuleSubject ModuleKind Version Number ModuleFile
-                              RepositoryName SourceRevision RoleName Surface ModelId Effort Permission RoleTools RoleCallers
-                              ModuleIdentity ModuleSelector SourceRoot SourceRelativePath SourceSha256 ] ]
+                              RepositoryName SourceRevision RoleName Surface ModelId ModelName WorkRole Effort Permission RoleTools RoleCallers
+                              ModuleIdentity ModuleSelector SourceRoot SourceRelativePath SourceSha256 Diagnostic Refusal ] ]
 [ DeclaredNumber.[ Single.Version Number.Number ]
   DeclaredModuleIdentity.{ ModuleKind ModuleSubject DeclaredNumber }
   ModuleDeclaration.{ DeclaredModuleIdentity ModuleFile }
@@ -24,8 +33,25 @@ Library
   ProjectionCandidate.{ DeploymentDestination ⟦ RepositoryRevision ⟧ PublishedInventoryDigest PublishedContentDigest RendererVersion }
   DescriptionModule.ModuleReference
   ContextModules.⟦ ModuleReference ⟧
-  RoleDefinition.{ RoleName Surface ModelId Effort Permission DescriptionModule ContextModules RoleTools RoleCallers }
-  Roles.{ ⟦ RoleDefinition ⟧ }
+  ModelRolesModule.ModuleReference
+  ModelsFile.String
+  ModelsVariant.String
+  ModelsSource.{ ModelsFile ⟦ ModelsVariant ⟧ }
+  PacketModel.[ Role.WorkRole Model.ModelName ]
+  SurfaceModels.{ Surface ⟦ ModelName ⟧ }
+  RoleDefinition.{ RoleName Surface PacketModel Effort Permission DescriptionModule ContextModules RoleTools RoleCallers }
+  Roles.{ ModelRolesModule ModelsSource ⟦ SurfaceModels ⟧ ⟦ RoleDefinition ⟧ }
+  ModelRoles.{ ModelName ⟦ WorkRole ⟧ }
+  ModelRolesTable.⟦ ModelRoles ⟧
+  ConfigureModel.{ ModelName ModelId }
+  ConfiguredModels.⟦ ConfigureModel ⟧
+  FenceCount.Integer
+  ModelFinding.[ TableNotHeld.ModelRolesModule
+                 TableFences.{ ModelRolesModule FenceCount }
+                 TableUndecodable.{ ModelRolesModule Diagnostic }
+                 HeldTwice.{ WorkRole ⟦ ModelName ⟧ }
+                 ModelsUnreadable.{ ModelsFile Diagnostic }
+                 Unfurnished.Refusal ]
   RepositorySnapshot.{ RepositoryName SourceRoot SourceRevision }
   ContextSnapshots.{ RepositorySnapshot RepositorySnapshot RepositorySnapshot }
   OfflineContextRequest.[ Inspect.ContextSnapshots Resolve.OfflineContextSelection ]

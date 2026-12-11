@@ -121,3 +121,47 @@ pub fn registry(
     }
     SkillRegistry::from_context_repositories(roots, revisions)
 }
+
+/// A roles file of `packets` whose every surface runs `model`, its table
+/// module and models file named but never read.
+pub fn roles(
+    model: &str,
+    packets: Vec<curriculum::generated::RoleDefinition>,
+) -> curriculum::generated::Roles {
+    use curriculum::generated::{ModelRolesModule, ModelsFile, ModelsSource, Roles, SurfaceModels};
+    use signal_curriculum_nexus::{ModelName, Surface};
+    Roles {
+        model_roles_module: ModelRolesModule(reference("vision:model-roles:0")),
+        models_source: ModelsSource {
+            models_file: ModelsFile("models.datom".into()),
+            models_variant_vector: vec![],
+        },
+        surface_models_vector: [Surface::ClaudeAgent, Surface::CodexAgent, Surface::PiAgent]
+            .into_iter()
+            .map(|surface| SurfaceModels {
+                surface,
+                model_name_vector: vec![ModelName(model.into())],
+            })
+            .collect(),
+        role_definition_vector: packets,
+    }
+}
+
+/// The models of `roles` when the table holds no work role and `model`'s
+/// id is `id`.
+pub fn models(
+    roles: &curriculum::generated::Roles,
+    model: &str,
+    id: &str,
+) -> curriculum::model_table::ModelTable {
+    use curriculum::generated::{ConfigureModel, ConfiguredModels, ModelRolesTable};
+    use signal_curriculum_nexus::{ModelId, ModelName};
+    curriculum::model_table::ModelTable::assembled(
+        Ok(ModelRolesTable(vec![])),
+        Ok(ConfiguredModels(vec![ConfigureModel {
+            model_name: ModelName(model.into()),
+            model_id: ModelId(id.into()),
+        }])),
+        roles,
+    )
+}

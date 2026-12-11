@@ -50,6 +50,31 @@ Build it with the `datom` feature. It requests each `ComposeRole` over the
 Nexus's public socket, greeted with the contract's digest, then writes the configured role
 packets and their inventory and provenance under `skills/`. The request
 provides the full set of destinations owned by the projector; omitted
-previously owned outputs are retired. A composition refusal leaves the
-workspace untouched and is reported in the `ProjectionRejected` text, which is
-this CLI's own output and not a Nexus reply. A successful run returns `RolesProjected.<count>`.
+previously owned outputs are retired. A packet refused `Unheld` or
+`Unrunnable`, one its model table cannot place, is not furnished: the refusal
+is reported on standard error, no file is written for it, the one written
+for it before is retired, and the projection goes on. Any other composition
+refusal leaves the workspace untouched and is reported in the
+`ProjectionRejected` text, which is this CLI's own output and not a Nexus
+reply. A successful run returns `RolesProjected.<count>`, the packets
+furnished.
+
+## Role packet models
+
+A packet's model comes from the model-role table when it names a work role,
+`Role.Tester`, and is the model it names otherwise, `Model.Haiku`. The table
+is the one `datom` fence of the module the roles file names,
+`{ Vision model-roles Single.0 }`, so it is held in that module alone. Each
+model's id is read from the Models list Flow is configured from, the file the
+roles file names with the variants its list sits under,
+`{ /path/to/models.datom [ Configure Models ] }`. The roles file names the
+models each surface runs, by name; Pi runs none, so its packets are refused.
+The table and the list are read at start and when the roles file is set,
+from the sources as they stand, and with every registry read after its
+refresh. The table is the content of the one fenced code block whose info
+string is `datom`, as a CommonMark reader finds the blocks; a datom fence
+shown inside another block or an HTML comment is not one. A model listed
+with an empty id has no id. What keeps a packet from its model is reported
+once, as its `ModelFinding` datom, and the packet is refused `Unheld` or
+`Unrunnable`; it is never given another model. A module file the registry
+cannot read is the registry's own failure, and refuses every input as before.

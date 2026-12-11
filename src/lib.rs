@@ -10,6 +10,7 @@
 pub mod client;
 mod faculty;
 pub mod generated;
+pub mod model_table;
 pub mod registry;
 pub mod roles;
 pub mod service;

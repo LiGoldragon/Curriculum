@@ -129,10 +129,61 @@ pub struct ContextModules(pub alloc::vec::Vec<signal_curriculum_nexus::ModuleRef
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct ModelRolesModule(pub signal_curriculum_nexus::ModuleReference);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct ModelsFile(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct ModelsVariant(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct ModelsSource {
+    pub models_file: ModelsFile,
+    pub models_variant_vector: alloc::vec::Vec<ModelsVariant>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub enum PacketModel {
+    Role(signal_curriculum_nexus::WorkRole),
+    Model(signal_curriculum_nexus::ModelName),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct SurfaceModels {
+    pub surface: signal_curriculum_nexus::Surface,
+    pub model_name_vector: alloc::vec::Vec<signal_curriculum_nexus::ModelName>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct RoleDefinition {
     pub role_name: signal_curriculum_nexus::RoleName,
     pub surface: signal_curriculum_nexus::Surface,
-    pub model_id: signal_curriculum_nexus::ModelId,
+    pub packet_model: PacketModel,
     pub effort: signal_curriculum_nexus::Effort,
     pub permission: signal_curriculum_nexus::Permission,
     pub description_module: DescriptionModule,
@@ -147,7 +198,105 @@ pub struct RoleDefinition {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Roles {
+    pub model_roles_module: ModelRolesModule,
+    pub models_source: ModelsSource,
+    pub surface_models_vector: alloc::vec::Vec<SurfaceModels>,
     pub role_definition_vector: alloc::vec::Vec<RoleDefinition>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct ModelRoles {
+    pub model_name: signal_curriculum_nexus::ModelName,
+    pub work_role_vector: alloc::vec::Vec<signal_curriculum_nexus::WorkRole>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct ModelRolesTable(pub alloc::vec::Vec<ModelRoles>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct ConfigureModel {
+    pub model_name: signal_curriculum_nexus::ModelName,
+    pub model_id: signal_curriculum_nexus::ModelId,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct ConfiguredModels(pub alloc::vec::Vec<ConfigureModel>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct FenceCount(pub i64);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct TableFences_Data {
+    pub model_roles_module: ModelRolesModule,
+    pub fence_count: FenceCount,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct TableUndecodable_Data {
+    pub model_roles_module: ModelRolesModule,
+    pub diagnostic: signal_curriculum_nexus::Diagnostic,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct HeldTwice_Data {
+    pub work_role: signal_curriculum_nexus::WorkRole,
+    pub model_name_vector: alloc::vec::Vec<signal_curriculum_nexus::ModelName>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct ModelsUnreadable_Data {
+    pub models_file: ModelsFile,
+    pub diagnostic: signal_curriculum_nexus::Diagnostic,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub enum ModelFinding {
+    TableNotHeld(ModelRolesModule),
+    TableFences(TableFences_Data),
+    TableUndecodable(TableUndecodable_Data),
+    HeldTwice(HeldTwice_Data),
+    ModelsUnreadable(ModelsUnreadable_Data),
+    Unfurnished(signal_curriculum_nexus::Refusal),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

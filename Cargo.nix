@@ -459,7 +459,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.4.1";
+        version = "0.4.2";
         edition = "2024";
         crateBin = [
           {
@@ -553,6 +553,11 @@ rec {
             packageId = "protos";
             optional = true;
             features = [ "rkyv" ];
+          }
+          {
+            name = "pulldown-cmark";
+            packageId = "pulldown-cmark";
+            usesDefaultFeatures = false;
           }
           {
             name = "rkyv";
@@ -2264,6 +2269,40 @@ rec {
         ];
 
       };
+      "pulldown-cmark" = rec {
+        crateName = "pulldown-cmark";
+        version = "0.13.6";
+        edition = "2021";
+        crateBin = [];
+        sha256 = "0yxvd4k7xpdvjhmzxdpbaixphdy509s5yzzsyk9ks0azhd3bxcix";
+        libName = "pulldown_cmark";
+        authors = [
+          "Raph Levien <raph.levien@gmail.com>"
+          "Marcus Klaas de Vries <mail@marcusklaas.nl>"
+        ];
+        dependencies = [
+          {
+            name = "bitflags";
+            packageId = "bitflags";
+          }
+          {
+            name = "memchr";
+            packageId = "memchr";
+          }
+          {
+            name = "unicase";
+            packageId = "unicase";
+          }
+        ];
+        features = {
+          "default" = [ "getopts" "html" ];
+          "getopts" = [ "dep:getopts" ];
+          "html" = [ "pulldown-cmark-escape" ];
+          "pulldown-cmark-escape" = [ "dep:pulldown-cmark-escape" ];
+          "serde" = [ "dep:serde" ];
+          "simd" = [ "pulldown-cmark-escape?/simd" ];
+        };
+      };
       "quote" = rec {
         crateName = "quote";
         version = "1.0.47";
@@ -2738,13 +2777,13 @@ rec {
       };
       "signal-curriculum-nexus" = rec {
         crateName = "signal-curriculum-nexus";
-        version = "0.14.0";
+        version = "0.15.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "034f61584b6ab0f4e58dd2cd797975b50840d0c0";
-          sha256 = "0mzyylavng1pfpc6hvpwxpk0dr6aq80sh6m3b0wv6f6p77vn41n8";
+          rev = "175abd4968270fdd41bbf2a6bd9a24d75a8d42b6";
+          sha256 = "0kb9pb23p0y3wzkr0h3m5jb6rrqi1bi4mkwp3afqcb7wnmhvzqxy";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [
@@ -3551,6 +3590,17 @@ rec {
         features = {
           "scale-info" = [ "dep:scale-info" ];
           "scale_info" = [ "scale-info/derive" ];
+        };
+      };
+      "unicase" = rec {
+        crateName = "unicase";
+        version = "2.10.0";
+        edition = "2018";
+        sha256 = "13x2h9s4jhch7rknqkqb1pb35irpj00fswy9ssgh0dm0qsnc6z1m";
+        authors = [
+          "Sean McArthur <sean@seanmonstar.com>"
+        ];
+        features = {
         };
       };
       "unicode-ident" = rec {

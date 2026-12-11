@@ -1,8 +1,9 @@
 //! What answers one ordinary input: the registry as its sources stand when
-//! the input arrives, the roles held, and the directory the remembered
-//! flows' records are read from.
+//! the input arrives, the roles held, the models read with the registry, and
+//! the directory the remembered flows' records are read from.
 
 use crate::{
+    model_table::ModelTable,
     registry::{ReferenceText, ResolvedSkill, SkillRegistry},
     roles::HeldRoles,
 };
@@ -14,10 +15,12 @@ use signal_curriculum_nexus::{
 use std::{path::PathBuf, sync::Arc};
 
 /// What answers one input: the registry read for it, the roles held when it
-/// arrived, and the records directory configured then.
+/// arrived, the models read with the registry, and the records directory
+/// configured then.
 pub struct Curriculum {
     pub registry: SkillRegistry,
     pub roles: Arc<HeldRoles>,
+    pub models: ModelTable,
     pub records_root: PathBuf,
 }
 
@@ -91,7 +94,8 @@ impl Answering for Curriculum {
             .roles
             .declared()
             .map_err(|failure| Output::Rejected(Refusal::RegistryUnavailable(failure)))?;
-        crate::roles::compose(&self.registry, roles, role_selection).map_err(Output::Rejected)
+        crate::roles::compose(&self.registry, roles, &self.models, role_selection)
+            .map_err(Output::Rejected)
     }
 
     /// The typed startup on the ordinary wire, refused through `Rejected`.
@@ -157,6 +161,7 @@ mod refusals {
             Curriculum {
                 registry,
                 roles: Arc::new(roles),
+                models: ModelTable::default(),
                 records_root,
             },
         )
@@ -255,13 +260,20 @@ mod refusals {
             refused(curriculum.compose_role(&selection)),
             Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
         );
-        let unloadable = RegistryFailure::InvalidRoles(signal_curriculum_nexus::RoleFault::EmptyContext);
+        let unloadable =
+            RegistryFailure::InvalidRoles(signal_curriculum_nexus::RoleFault::EmptyContext);
         let (_tmp, curriculum) = self::curriculum(HeldRoles::Unloadable(unloadable.clone()));
         assert_eq!(
             refused(curriculum.compose_role(&selection)),
             Refusal::RegistryUnavailable(unloadable)
         );
         let (_tmp, curriculum) = self::curriculum(HeldRoles::Declared(crate::generated::Roles {
+            model_roles_module: crate::generated::ModelRolesModule(reference("vision:base:0")),
+            models_source: crate::generated::ModelsSource {
+                models_file: crate::generated::ModelsFile("models.datom".into()),
+                models_variant_vector: vec![],
+            },
+            surface_models_vector: vec![],
             role_definition_vector: vec![],
         }));
         assert_eq!(
@@ -285,8 +297,8 @@ mod refusals {
             }],
             flow_id_vector: vec![],
         };
-        let refusal =
-            crate::compose_matched_startup(&curriculum.registry, tmp.path(), selection).unwrap_err();
+        let refusal = crate::compose_matched_startup(&curriculum.registry, tmp.path(), selection)
+            .unwrap_err();
         assert_eq!(
             refusal,
             Refusal::UnknownModule(reference("vision:absent:0"))

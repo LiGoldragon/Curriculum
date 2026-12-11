@@ -11,8 +11,8 @@ use std::{
 use datom_codec::Potential;
 use nexus_exchange::ExchangeError;
 use nexus_querying::{ExchangeFollowing as _, Patience, Querying as _, QueryingConnection};
-use signal::FrameCapacity;
 use sha2::{Digest, Sha256};
+use signal::FrameCapacity;
 use signal_curriculum_nexus::{
     Effort, Input, Output as CurriculumOutput, Permission, Refusal, RoleComposition, RoleSelection,
     RoleTools, SourceRelativePath, Surface,
@@ -130,7 +130,16 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
     let mut outputs = Vec::new();
     for projection in configuration.role_projection_vector {
         let relative = PathBuf::from(&projection.role_output_path.0);
-        let (composition, text) = source.composed(&projection.role_selection)?;
+        // A packet its model table cannot place is not furnished: it is
+        // reported, no file is written for it, and the one written before
+        // is removed with the outputs no longer projected.
+        let (composition, text) = match source.composed(&projection.role_selection) {
+            Err(Error::RoleRejected(refusal @ (Refusal::Unheld(_) | Refusal::Unrunnable(_)))) => {
+                eprintln!("{}", Error::RoleRejected(refusal));
+                continue;
+            }
+            composed => composed?,
+        };
         let output_sha = sha256(text.as_bytes());
         let provenance = RoleOutputProvenance {
             role_output_path: projection.role_output_path,
@@ -199,11 +208,11 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
     };
     atomic_write(&workspace, Path::new(INVENTORY), &inventory.datom_text())?;
     let provenance = GeneratedRoleProvenance {
-            role_output_provenance_vector: outputs
-                .iter()
-                .map(|output| output.provenance.clone())
-                .collect(),
-        };
+        role_output_provenance_vector: outputs
+            .iter()
+            .map(|output| output.provenance.clone())
+            .collect(),
+    };
     atomic_write(&workspace, Path::new(PROVENANCE), &provenance.datom_text())?;
     read_inventory(&workspace).and_then(|read| {
         if read == current {
@@ -299,7 +308,7 @@ fn render(role: &RoleComposition) -> String {
                 ""
             };
             format!(
-                "---\nname: {}\ndescription: {:?}\nmodel: 'openai-codex/{}'\nthinking: {effort}\nprojectRoleIdentity: {}\nprojectRoleDispatchKind: leaf\n{restriction}---\n\n{}",
+                "---\nname: {}\ndescription: {:?}\nmodel: '{}'\nthinking: {effort}\nprojectRoleIdentity: {}\nprojectRoleDispatchKind: leaf\n{restriction}---\n\n{}",
                 role.role_name.0,
                 role.description_text.0,
                 role.model_id.0,
@@ -397,9 +406,10 @@ mod tests {
     use signal::{Conclusion, Contracted as _, Delivery, Dispatch};
     use signal_curriculum_nexus::{
         BodySha256, ContextPayloadSha256, ContextProvenance, ContextRendering, ContextText,
-        DescriptionPayloadSha256, DescriptionText, ModelId, ModuleIdentity, ModuleKind,
+        DescriptionPayloadSha256, DescriptionText, ModelId, ModelName, ModuleIdentity, ModuleKind,
         ModuleSubject, Number, RenderedSha256, RepositoryName, Revision, RoleCallers, RoleName,
-        SourceRelativePath, SourceRevision, SourceSha256, StartupPlacement, Subversion, Version,
+        SourceRelativePath, SourceRevision, SourceSha256, StartupPlacement, Subversion,
+        Unrunnable_Data, Version,
     };
     use std::{os::unix::net::UnixListener, thread};
     use tempfile::TempDir;
@@ -560,6 +570,61 @@ mod tests {
         assert!(provenance.contains("revision"));
         assert!(provenance.contains("notion:module:0"));
         assert!(!provenance.contains(first_socket.to_string_lossy().as_ref()));
+    }
+
+    #[test]
+    fn a_packet_its_model_table_cannot_place_is_reported_and_its_old_file_removed() {
+        let root = TempDir::new().expect("temporary roots");
+        let workspace = root.path().join("workspace");
+        let first_socket = root.path().join("first.sock");
+        let first = source(
+            first_socket.clone(),
+            vec![composition("tester", Surface::PiAgent)],
+        );
+        let tester = ".pi/agents/tester.md";
+        assert_eq!(
+            project(configuration(&first_socket, &workspace, "tester", tester))
+                .expect("first projection"),
+            1
+        );
+        first.join().expect("first source");
+        assert!(
+            fs::read_to_string(workspace.join(tester))
+                .expect("projected tester")
+                .contains("model: 'model'\n"),
+            "the model id is written as Curriculum composed it"
+        );
+
+        let second_socket = root.path().join("second.sock");
+        let second = source(
+            second_socket.clone(),
+            vec![
+                CurriculumOutput::Rejected(Refusal::Unrunnable(Unrunnable_Data {
+                    role_selection: RoleSelection {
+                        role_name: RoleName("tester".into()),
+                        surface: Surface::PiAgent,
+                    },
+                    model_name: ModelName("Sonnet".into()),
+                })),
+                composition("reader", Surface::PiAgent),
+            ],
+        );
+        let reader = ".pi/agents/reader.md";
+        let mut request = configuration(&second_socket, &workspace, "tester", tester);
+        request.role_projection_vector.extend(
+            configuration(&second_socket, &workspace, "reader", reader).role_projection_vector,
+        );
+        assert_eq!(project(request).expect("projection goes on"), 1);
+        second.join().expect("second source");
+        assert!(
+            !workspace.join(tester).exists(),
+            "the old tester file is removed"
+        );
+        assert!(workspace.join(reader).exists());
+        assert_eq!(
+            read_inventory(&workspace).expect("inventory"),
+            vec![RoleOutputPath(reader.into())]
+        );
     }
 
     #[test]

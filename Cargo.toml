@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -74,8 +74,11 @@ required-features = ["datom"]
 
 [dependencies]
 sha2 = "=0.10.9"
+# The model-role table is the one datom block of its module, as CommonMark
+# reads the module's blocks.
+pulldown-cmark = { version = "0.13", default-features = false }
 # The wire contracts: the ordinary one and the meta one.
-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "034f61584b6ab0f4e58dd2cd797975b50840d0c0" }
+signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "175abd4968270fdd41bbf2a6bd9a24d75a8d42b6" }
 meta-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus", rev = "23173707211ae4a7b07e0f5d328b4aa79bcfd135" }
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461", default-features = false }
 nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4", default-features = false }
