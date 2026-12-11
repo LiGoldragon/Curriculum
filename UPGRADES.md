@@ -168,3 +168,15 @@ while it stands. The table is the one `datom` fenced code block of its
 module as a CommonMark reader (pulldown-cmark) finds the blocks, so a datom
 fence shown inside a longer fence or an HTML comment is not one, and a model
 listed with an empty id is `Unrunnable`.
+
+## 0.4.3: restart a stopped pair in the same place
+
+Both the Nexus and its translator use nexus-serving 0.10.1 (`aaf1949`).
+A new pair can bind its sockets in the same runtime directory after the
+launcher is terminated or the whole pair is killed. No socket cleanup or
+Matrix migration is needed.
+
+The translator client (0.7.2), serving (0.9.6) and contract (0.2.0) come
+from `86999b7`; the shared translator root stays at `834a40c`. The ordinary
+contract 0.15.1 and meta contract 0.2.1 follow those dependency pins.
+Neither Signal greeting changes.

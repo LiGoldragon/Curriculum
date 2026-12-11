@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.4.2"
+version = "0.4.3"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -78,19 +78,19 @@ sha2 = "=0.10.9"
 # reads the module's blocks.
 pulldown-cmark = { version = "0.13", default-features = false }
 # The wire contracts: the ordinary one and the meta one.
-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "175abd4968270fdd41bbf2a6bd9a24d75a8d42b6" }
-meta-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus", rev = "23173707211ae4a7b07e0f5d328b4aa79bcfd135" }
+signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "81384d3ae29ac5c68ce20a4a6e15fb991f23bda8" }
+meta-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus", rev = "9a7b8f192aea536f56bb8cdbce650b68137a3e66" }
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461", default-features = false }
-nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4", default-features = false }
-nexus-exchange = { git = "https://github.com/LiGoldragon/nexus", rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4", default-features = false }
-nexus-querying = { git = "https://github.com/LiGoldragon/nexus", rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4", default-features = false }
-nexus-serving = { git = "https://github.com/LiGoldragon/nexus", rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4", default-features = false }
-# The root translator crate stays at the commit nexus 2cfaf66 pins, so one
+nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }
+nexus-exchange = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }
+nexus-querying = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }
+nexus-serving = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }
+# The root translator crate stays at the commit nexus pins, so one
 # translator crate is in the graph.
 shared-translator = { package = "translator", git = "https://github.com/LiGoldragon/translator", rev = "834a40c484ebb35977ccfcac282afa8b8013a536", default-features = false, features = ["unix"] }
-translator-client = { git = "https://github.com/LiGoldragon/translator", rev = "08f3f45b7ef51dc00270a028387ce01cc609e8c0", default-features = false, optional = true }
-translator-serving = { git = "https://github.com/LiGoldragon/translator", rev = "08f3f45b7ef51dc00270a028387ce01cc609e8c0", default-features = false, optional = true }
-translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "08f3f45b7ef51dc00270a028387ce01cc609e8c0", default-features = false, optional = true }
+translator-client = { git = "https://github.com/LiGoldragon/translator", rev = "86999b77d274d47d26775b1cc7ebfcffa5a3ac73", default-features = false, optional = true }
+translator-serving = { git = "https://github.com/LiGoldragon/translator", rev = "86999b77d274d47d26775b1cc7ebfcffa5a3ac73", default-features = false, optional = true }
+translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "86999b77d274d47d26775b1cc7ebfcffa5a3ac73", default-features = false, optional = true }
 matrix-engine = { git = "https://github.com/LiGoldragon/matrix-engine", rev = "5cae50a" }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c", features = ["rkyv"], optional = true }
 protos = { git = "https://github.com/LiGoldragon/protos", rev = "e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3", features = ["rkyv"], optional = true }

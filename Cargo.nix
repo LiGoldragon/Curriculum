@@ -459,7 +459,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.4.2";
+        version = "0.4.3";
         edition = "2024";
         crateBin = [
           {
@@ -1473,13 +1473,13 @@ rec {
       };
       "meta-signal-curriculum-nexus" = rec {
         crateName = "meta-signal-curriculum-nexus";
-        version = "0.2.0";
+        version = "0.2.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus";
-          rev = "23173707211ae4a7b07e0f5d328b4aa79bcfd135";
-          sha256 = "140c04hzlaxxxcx9ibbxds13169dgkwy2wn8x01x0a2jlvgzqqcf";
+          rev = "9a7b8f192aea536f56bb8cdbce650b68137a3e66";
+          sha256 = "04wnsnhgiyq35206vpnahxwawk01w11lvxlsy94pim71n1n8x8pn";
         };
         libName = "meta_signal_curriculum_nexus";
         dependencies = [
@@ -1624,8 +1624,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/nexus";
-          rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4";
-          sha256 = "0vfynnac95qrpj2amlmsqx9l630r7025fvdnxf1ighvafrk9cn35";
+          rev = "aaf194984f5132a55a599288bc042687cd6b708d";
+          sha256 = "0zdjs9s3ffymc5x2la7fqmm21p7q4sgzhvrz4fkrwzsx25ixhvh5";
         };
         dependencies = [
           {
@@ -1690,8 +1690,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/nexus";
-          rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4";
-          sha256 = "0vfynnac95qrpj2amlmsqx9l630r7025fvdnxf1ighvafrk9cn35";
+          rev = "aaf194984f5132a55a599288bc042687cd6b708d";
+          sha256 = "0zdjs9s3ffymc5x2la7fqmm21p7q4sgzhvrz4fkrwzsx25ixhvh5";
         };
         libName = "nexus_exchange";
         dependencies = [
@@ -1736,8 +1736,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/nexus";
-          rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4";
-          sha256 = "0vfynnac95qrpj2amlmsqx9l630r7025fvdnxf1ighvafrk9cn35";
+          rev = "aaf194984f5132a55a599288bc042687cd6b708d";
+          sha256 = "0zdjs9s3ffymc5x2la7fqmm21p7q4sgzhvrz4fkrwzsx25ixhvh5";
         };
         libName = "nexus_querying";
         dependencies = [
@@ -1761,13 +1761,13 @@ rec {
       };
       "nexus-serving" = rec {
         crateName = "nexus-serving";
-        version = "0.10.0";
+        version = "0.10.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/nexus";
-          rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4";
-          sha256 = "0vfynnac95qrpj2amlmsqx9l630r7025fvdnxf1ighvafrk9cn35";
+          rev = "aaf194984f5132a55a599288bc042687cd6b708d";
+          sha256 = "0zdjs9s3ffymc5x2la7fqmm21p7q4sgzhvrz4fkrwzsx25ixhvh5";
         };
         libName = "nexus_serving";
         dependencies = [
@@ -1786,7 +1786,7 @@ rec {
           {
             name = "mio";
             packageId = "mio";
-            features = [ "log" ];
+            features = [ "log" "net" ];
           }
           {
             name = "nexus";
@@ -2777,13 +2777,13 @@ rec {
       };
       "signal-curriculum-nexus" = rec {
         crateName = "signal-curriculum-nexus";
-        version = "0.15.0";
+        version = "0.15.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "175abd4968270fdd41bbf2a6bd9a24d75a8d42b6";
-          sha256 = "0kb9pb23p0y3wzkr0h3m5jb6rrqi1bi4mkwp3afqcb7wnmhvzqxy";
+          rev = "81384d3ae29ac5c68ce20a4a6e15fb991f23bda8";
+          sha256 = "1g00zlv16cmg4kkczx0fn5bv866zp2c1hq9hhjip6sbikhp825ll";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [
@@ -3408,13 +3408,13 @@ rec {
       };
       "translator-client" = rec {
         crateName = "translator-client";
-        version = "0.7.1";
+        version = "0.7.2";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "08f3f45b7ef51dc00270a028387ce01cc609e8c0";
-          sha256 = "01d7pdw614cia91nqv7zkz3xj9j4bcv9p3k3azaa8r77f78hzrf6";
+          rev = "86999b77d274d47d26775b1cc7ebfcffa5a3ac73";
+          sha256 = "1447g1ja4wb8989fkmjrwv2yfj0fkd8ay7021q2z353qmbg081a4";
         };
         libName = "translator_client";
         dependencies = [
@@ -3464,8 +3464,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "08f3f45b7ef51dc00270a028387ce01cc609e8c0";
-          sha256 = "01d7pdw614cia91nqv7zkz3xj9j4bcv9p3k3azaa8r77f78hzrf6";
+          rev = "86999b77d274d47d26775b1cc7ebfcffa5a3ac73";
+          sha256 = "1447g1ja4wb8989fkmjrwv2yfj0fkd8ay7021q2z353qmbg081a4";
         };
         libName = "translator_contract";
         dependencies = [
@@ -3494,13 +3494,13 @@ rec {
       };
       "translator-serving" = rec {
         crateName = "translator-serving";
-        version = "0.9.3";
+        version = "0.9.6";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "08f3f45b7ef51dc00270a028387ce01cc609e8c0";
-          sha256 = "01d7pdw614cia91nqv7zkz3xj9j4bcv9p3k3azaa8r77f78hzrf6";
+          rev = "86999b77d274d47d26775b1cc7ebfcffa5a3ac73";
+          sha256 = "1447g1ja4wb8989fkmjrwv2yfj0fkd8ay7021q2z353qmbg081a4";
         };
         libName = "translator_serving";
         dependencies = [
