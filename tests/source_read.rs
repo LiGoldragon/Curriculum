@@ -2,9 +2,11 @@
 //! refresh program, the Git revision, the roots, their declarations and the
 //! modules they declare.
 use curriculum::{
-    emission::RefreshProgram,
+    emission::{RefreshOutcome, RefreshProgram},
+    emitting::Carried,
     registry::{SkillRegistry, SourceConfiguration},
 };
+use nexus::{Rejection, Unobserved};
 use signal_curriculum_nexus::{Diagnostic, SourceFailure, SourceFault};
 use std::{
     fs,
@@ -12,6 +14,19 @@ use std::{
 };
 
 const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
+const PROGRAM: &str = "/refresh";
+
+/// A translator that answers every refresh with one outcome, or leaves it
+/// unobserved one way.
+struct Answering(Result<RefreshOutcome, Unobserved>);
+
+impl Carried<Answering> for RefreshProgram {
+    type Outcome = RefreshOutcome;
+
+    fn carried(&self, translator: &Answering) -> Result<RefreshOutcome, Unobserved> {
+        translator.0.clone()
+    }
+}
 
 struct Sources {
     directory: tempfile::TempDir,
@@ -31,17 +46,17 @@ impl Sources {
         Self { directory, roots }
     }
 
-    fn read(&self, refresh_program: RefreshProgram) -> Result<SkillRegistry, SourceFailure> {
+    fn read(&self, refresh: Result<RefreshOutcome, Unobserved>) -> Result<SkillRegistry, SourceFailure> {
         SourceConfiguration {
             roots: self.roots.clone(),
-            refresh_program,
+            refresh_program: RefreshProgram(PROGRAM.into()),
         }
-        .read()
+        .read(&Answering(refresh))
     }
 
     /// The registry as the sources stand, their refresh program succeeding.
     fn refreshed(&self) -> Result<SkillRegistry, SourceFailure> {
-        self.read(RefreshProgram("true".into()))
+        self.read(Ok(RefreshOutcome::Refreshed))
     }
 }
 
@@ -72,28 +87,34 @@ fn fault_at(failure: SourceFailure, path: &Path) -> SourceFault {
 }
 
 #[test]
-fn a_refresh_program_that_fails_or_cannot_start_refuses_at_the_program() {
+fn a_refresh_that_failed_did_not_start_or_went_unobserved_refuses_at_the_program() {
     let sources = Sources::empty();
+    let program = Path::new(PROGRAM);
     assert_eq!(
-        fault_at(
-            sources.read(RefreshProgram("false".into())).err().unwrap(),
-            Path::new("false")
-        ),
+        fault_at(sources.read(Ok(RefreshOutcome::Failed)).err().unwrap(), program),
         SourceFault::RefreshFailed
     );
-    let absent = RefreshProgram(
-        sources
-            .directory
-            .path()
-            .join("absent")
-            .to_string_lossy()
-            .into(),
+    assert_eq!(
+        fault_at(
+            sources
+                .read(Ok(RefreshOutcome::Unstarted("absent".into())))
+                .err()
+                .unwrap(),
+            program
+        ),
+        SourceFault::RefreshUnstartable(Diagnostic("absent".into()))
     );
-    let path = PathBuf::from(&absent.0);
-    assert!(matches!(
-        fault_at(sources.read(absent).err().unwrap(), &path),
-        SourceFault::RefreshUnstartable(Diagnostic(_))
-    ));
+    for unobserved in [
+        Unobserved::Unsubmitted,
+        Unobserved::Rejected(Rejection::Unadmitted),
+        Unobserved::Rejected(Rejection::Undecodable),
+        Unobserved::Unanswered,
+    ] {
+        assert_eq!(
+            fault_at(sources.read(Err(unobserved.clone())).err().unwrap(), program),
+            SourceFault::RefreshUnobserved(unobserved)
+        );
+    }
 }
 
 #[test]

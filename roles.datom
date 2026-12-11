@@ -1,5 +1,5 @@
 ; ID-only role definitions; main modules use ComposeStartup.
-Roles.{ [
+{ [
   { general-purpose ClaudeAgent sonnet High Unrestricted { Role write-ordinary-description Single.0 } [ { Spirit knowing Single.0 } { Intent work Single.0 } { Vision book Single.0 } { Knowledge book Single.0 } { Knowledge offload Single.0 } ] Inherit Any }
   { book-author ClaudeAgent sonnet High Unrestricted { Role write-ordinary-description Single.0 } [ { Spirit knowing Single.0 } { Intent work Single.0 } { Vision book Single.0 } { Knowledge book Single.0 } { Knowledge offload Single.0 } ] Inherit Any }
   { read-trivial ClaudeAgent haiku High Restricted { Role read-trivial-description Single.0 } [ { Role general-instructions Single.0 } { Spirit knowing Single.0 } { Knowledge vocabulary Single.0 } { Knowledge psyche Single.0 } { Vision book Single.0 } { Vision aspects Single.0 } { Vision model-roles Single.0 } { Intent psyche Single.0 } { Intent code-design Single.0 } { Intent work Single.0 } { Knowledge flow-messaging Single.0 } { Knowledge offload Single.0 } ] Explicit.[ Read Grep Glob Bash WebFetch WebSearch LSP ] Any }

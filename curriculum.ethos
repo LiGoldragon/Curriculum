@@ -3,7 +3,7 @@
 ;
 ; A source's modules.datom is a ModuleDeclarations: each module's kind,
 ; subject and declared number, and the file holding its text. The roles file is a
-; RolesDocument: each role's surface, model, effort and permission, and its
+; Roles: each role's surface, model, effort and permission, and its
 ; modules by reference. A workspace projection writes every module into each
 ; SkillDirectory, rendered for the Target that directory's harness reads,
 ; and answers a ProjectionCandidate.
@@ -14,27 +14,26 @@ Library
 [ DeclaredNumber.[ Single.Version Number.Number ]
   DeclaredModuleIdentity.{ ModuleKind ModuleSubject DeclaredNumber }
   ModuleDeclaration.{ DeclaredModuleIdentity ModuleFile }
-  ModuleDeclarations.Vector<ModuleDeclaration>
+  ModuleDeclarations.⟦ ModuleDeclaration ⟧
   SkillDirectory.[ Claude Agents Codex Pi OpenCode ]
   DeploymentDestination.String
   RepositoryRevision.{ RepositoryName SourceRevision }
   PublishedInventoryDigest.String
   PublishedContentDigest.String
   RendererVersion.String
-  ProjectionCandidate.{ DeploymentDestination Vector<RepositoryRevision> PublishedInventoryDigest PublishedContentDigest RendererVersion }
+  ProjectionCandidate.{ DeploymentDestination ⟦ RepositoryRevision ⟧ PublishedInventoryDigest PublishedContentDigest RendererVersion }
   DescriptionModule.ModuleReference
-  ContextModules.Vector<ModuleReference>
+  ContextModules.⟦ ModuleReference ⟧
   RoleDefinition.{ RoleName Surface ModelId Effort Permission DescriptionModule ContextModules RoleTools RoleCallers }
-  Roles.{ Vector<RoleDefinition> }
-  RolesDocument.[ Roles ]
+  Roles.{ ⟦ RoleDefinition ⟧ }
   RepositorySnapshot.{ RepositoryName SourceRoot SourceRevision }
   ContextSnapshots.{ RepositorySnapshot RepositorySnapshot RepositorySnapshot }
   OfflineContextRequest.[ Inspect.ContextSnapshots Resolve.OfflineContextSelection ]
-  OfflineContextSelection.{ ContextSnapshots Vector<ModuleSelector> }
+  OfflineContextSelection.{ ContextSnapshots ⟦ ModuleSelector ⟧ }
   DeclaredModuleName.String
   SkillProjection.[ Projected NotProjected ]
   AdmittedModule.{ DeclaredModuleName ModuleIdentity RepositoryName SourceRevision SourceRelativePath SourceSha256 SkillProjection }
   ModuleSelection.{ ModuleSelector AdmittedModule }
-  OfflineContextReply.[ Inspected.Vector<AdmittedModule> Resolved.Vector<ModuleSelection> ] ]
+  OfflineContextReply.[ Inspected.⟦ AdmittedModule ⟧ Resolved.⟦ ModuleSelection ⟧ ] ]
 []
 []

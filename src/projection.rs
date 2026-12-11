@@ -2,11 +2,16 @@ use std::{
     collections::BTreeSet,
     fs,
     io::{self, Write},
+    os::unix::net::UnixStream,
     path::{Component, Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
 };
 
 use datom_codec::Potential;
+use nexus_exchange::ExchangeError;
+use nexus_querying::{ExchangeFollowing as _, Patience, Querying as _, QueryingConnection};
+use signal::FrameCapacity;
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::{
     Effort, Input, Output as CurriculumOutput, Permission, Refusal, RoleComposition, RoleSelection,
@@ -15,10 +20,9 @@ use signal_curriculum_nexus::{
 use thiserror::Error;
 
 use crate::{
-    client::{BudgetedActualizing, ClientError, DatomFaulting, PresentsOutput, exchange},
+    client::{BudgetedActualizing, ClientError, DatomFaulting, PresentsOutput},
     projection_types::{
-        GeneratedRoleOutputDocument, GeneratedRoleOutputs, GeneratedRoleProvenance,
-        GeneratedRoleProvenanceDocument, ModuleIdentityText, ProjectionOutput, ProjectionRequest,
+        GeneratedRoleOutputs, GeneratedRoleProvenance, ModuleIdentityText, ProjectionOutput,
         RoleOutputPath, RoleOutputProvenance, RoleOutputSha256, RoleProjectionConfiguration,
         RoleSourceProvenance,
     },
@@ -29,6 +33,14 @@ use crate::{
 enum Error {
     #[error(transparent)]
     Client(#[from] ClientError),
+    #[error("cannot connect to Curriculum at {0}: {1}")]
+    Connect(PathBuf, io::Error),
+    #[error("the exchange with Curriculum failed: {0:?}")]
+    Exchange(ExchangeError),
+    #[error("Curriculum ended the exchange unanswered")]
+    Unanswered,
+    #[error("the exchange timeout must be positive milliseconds")]
+    Timeout,
     #[error("invalid or reserved role output path: {0}")]
     Path(PathBuf),
     #[error("duplicate role output path: {0}")]
@@ -50,10 +62,10 @@ enum Error {
 pub fn run(args: impl IntoIterator<Item = String>) -> (std::process::ExitCode, String) {
     let arguments: Vec<_> = args.into_iter().collect();
     let result = match arguments.as_slice() {
-        [argument] => Potential::<ProjectionRequest>::from(argument.as_str())
+        [argument] => Potential::<RoleProjectionConfiguration>::from(argument.as_str())
             .actualize_with_limit(1_048_576)
             .map_err(|error| Error::Client(error.datom_fault()))
-            .and_then(|ProjectionRequest::ProjectRoles(configuration)| project(configuration)),
+            .and_then(project),
         _ => Err(ClientError::Arguments.into()),
     };
     let (status, output) = match result {
@@ -80,7 +92,14 @@ struct Output {
 }
 
 fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
-    let source_socket = PathBuf::from(configuration.curriculum_socket.0);
+    let source = Source {
+        socket: PathBuf::from(configuration.curriculum_socket.0),
+        patience: u64::try_from(configuration.exchange_timeout_milliseconds.0)
+            .ok()
+            .filter(|milliseconds| *milliseconds > 0)
+            .map(Duration::from_millis)
+            .ok_or(Error::Timeout)?,
+    };
     let workspace = PathBuf::from(configuration.workspace_root.0);
     let previous = read_inventory(&workspace)?;
     let mut paths = BTreeSet::new();
@@ -111,7 +130,7 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
     let mut outputs = Vec::new();
     for projection in configuration.role_projection_vector {
         let relative = PathBuf::from(&projection.role_output_path.0);
-        let (composition, text) = composed(&source_socket, &projection.role_selection)?;
+        let (composition, text) = source.composed(&projection.role_selection)?;
         let output_sha = sha256(text.as_bytes());
         let provenance = RoleOutputProvenance {
             role_output_path: projection.role_output_path,
@@ -175,17 +194,16 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
         }
     }
 
-    let inventory = GeneratedRoleOutputDocument::GeneratedRoleOutputs(GeneratedRoleOutputs {
+    let inventory = GeneratedRoleOutputs {
         role_output_path_vector: current.clone(),
-    });
+    };
     atomic_write(&workspace, Path::new(INVENTORY), &inventory.datom_text())?;
-    let provenance =
-        GeneratedRoleProvenanceDocument::GeneratedRoleProvenance(GeneratedRoleProvenance {
+    let provenance = GeneratedRoleProvenance {
             role_output_provenance_vector: outputs
                 .iter()
                 .map(|output| output.provenance.clone())
                 .collect(),
-        });
+        };
     atomic_write(&workspace, Path::new(PROVENANCE), &provenance.datom_text())?;
     read_inventory(&workspace).and_then(|read| {
         if read == current {
@@ -197,18 +215,52 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
     Ok(i64::try_from(outputs.len()).expect("vector fits in i64"))
 }
 
-fn composed(socket: &Path, selection: &RoleSelection) -> Result<(RoleComposition, String), Error> {
-    let input = Input::ComposeRole(selection.clone());
-    match exchange(socket, &input)? {
-        CurriculumOutput::RoleComposed(composition)
-            if composition.role_name == selection.role_name
-                && composition.surface == selection.surface =>
-        {
-            let text = render(&composition);
-            Ok((composition, text))
+/// The Curriculum a projection composes its roles from: its public socket,
+/// and how long each frame of an exchange may take.
+struct Source {
+    socket: PathBuf,
+    patience: Duration,
+}
+
+impl Source {
+    /// One exchange with Curriculum: its greeting, the one input and the
+    /// one answer it is answered with.
+    fn exchanged(&self, input: Input) -> Result<CurriculumOutput, Error> {
+        let stream = UnixStream::connect(&self.socket)
+            .map_err(|error| Error::Connect(self.socket.clone(), error))?;
+        let mut connection = QueryingConnection::<Input, CurriculumOutput>::greeted(
+            stream,
+            Patience::Progress(self.patience),
+            FrameCapacity::from(signal::MAXIMUM_SIGNAL_BYTES),
+        )
+        .map_err(Error::Exchange)?;
+        connection.open(input).map_err(Error::Exchange)?;
+        let mut answer = None;
+        connection.follow::<Error>(|output| {
+            answer = Some(output);
+            Ok(())
+        })?;
+        answer.ok_or(Error::Unanswered)
+    }
+
+    fn composed(&self, selection: &RoleSelection) -> Result<(RoleComposition, String), Error> {
+        match self.exchanged(Input::ComposeRole(selection.clone()))? {
+            CurriculumOutput::RoleComposed(composition)
+                if composition.role_name == selection.role_name
+                    && composition.surface == selection.surface =>
+            {
+                let text = render(&composition);
+                Ok((composition, text))
+            }
+            CurriculumOutput::Rejected(refusal) => Err(Error::RoleRejected(refusal)),
+            _ => Err(Error::RoleMismatch),
         }
-        CurriculumOutput::Rejected(refusal) => Err(Error::RoleRejected(refusal)),
-        _ => Err(Error::RoleMismatch),
+    }
+}
+
+impl From<ExchangeError> for Error {
+    fn from(error: ExchangeError) -> Self {
+        Self::Exchange(error)
     }
 }
 
@@ -266,10 +318,9 @@ fn read_inventory(workspace: &Path) -> Result<Vec<RoleOutputPath>, Error> {
         return Ok(Vec::new());
     }
     let source = fs::read_to_string(&path).map_err(|error| Error::Read(path.clone(), error))?;
-    let document = Potential::<GeneratedRoleOutputDocument>::from(source)
+    let outputs = Potential::<GeneratedRoleOutputs>::from(source)
         .actualize_with_limit(1_048_576)
         .map_err(DatomFaulting::datom_fault)?;
-    let GeneratedRoleOutputDocument::GeneratedRoleOutputs(outputs) = document;
     Ok(outputs.role_output_path_vector)
 }
 
@@ -339,10 +390,11 @@ fn sha256(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        client::{read_frame, write_frame},
-        projection_types::{CurriculumSocket, RoleProjection, WorkspaceRoot},
+    use crate::projection_types::{
+        CurriculumSocket, ExchangeTimeoutMilliseconds, RoleProjection, WorkspaceRoot,
     };
+    use nexus_exchange::{EndingFrameReading as _, ValueRestoring as _, ValueWriting as _};
+    use signal::{Conclusion, Contracted as _, Delivery, Dispatch};
     use signal_curriculum_nexus::{
         BodySha256, ContextPayloadSha256, ContextProvenance, ContextRendering, ContextText,
         DescriptionPayloadSha256, DescriptionText, ModelId, ModuleIdentity, ModuleKind,
@@ -363,15 +415,41 @@ mod tests {
         let listener = UnixListener::bind(socket).expect("mock Curriculum socket");
         thread::spawn(move || {
             for output in outputs {
-                let (mut stream, _) = listener.accept().expect("projection connects");
-                let request = read_frame(&mut stream).expect("input frame");
-                let _: Input = rkyv::from_bytes::<_, rkyv::rancor::Error>(&request)
-                    .expect("typed ComposeRole input");
-                let response =
-                    rkyv::to_bytes::<rkyv::rancor::Error>(&output).expect("typed output");
-                write_frame(&mut stream, &response).expect("outcome frame");
+                let (stream, _) = listener.accept().expect("projection connects");
+                answered(&stream, output);
             }
         })
+    }
+
+    /// The answering end of one exchange, as Curriculum serves it: the
+    /// greeting settled, the one ComposeRole input read, its one answer, and
+    /// the end.
+    fn answered(stream: &UnixStream, output: CurriculumOutput) {
+        let capacity = FrameCapacity::from(signal::MAXIMUM_SIGNAL_BYTES);
+        let patience = Duration::from_secs(5);
+        let mut reading = stream.try_clone().expect("reading end");
+        let mut dispatched = || -> Dispatch<Input> {
+            reading
+                .read_frame_or_end(capacity)
+                .expect("dispatch frame")
+                .expect("the projection dispatches before it closes")
+                .restored()
+                .expect("typed dispatch")
+        };
+        let Dispatch::Greet(greeting) = dispatched() else {
+            panic!("the first frame greets");
+        };
+        let delivered = |delivery: Delivery<CurriculumOutput>| {
+            stream
+                .write_value(&delivery, patience, capacity)
+                .expect("delivery frame");
+        };
+        delivered(Delivery::Greeted(Input::receipt(&greeting)));
+        let Dispatch::Query(Input::ComposeRole(_)) = dispatched() else {
+            panic!("the query composes a role");
+        };
+        delivered(Delivery::Answer(output));
+        delivered(Delivery::End(Conclusion::Completed));
     }
 
     fn composition(name: &str, surface: Surface) -> CurriculumOutput {
@@ -418,6 +496,7 @@ mod tests {
     ) -> RoleProjectionConfiguration {
         RoleProjectionConfiguration {
             curriculum_socket: CurriculumSocket(socket.to_string_lossy().into_owned()),
+            exchange_timeout_milliseconds: ExchangeTimeoutMilliseconds(5_000),
             workspace_root: WorkspaceRoot(workspace.to_string_lossy().into_owned()),
             role_projection_vector: vec![RoleProjection {
                 role_selection: RoleSelection {

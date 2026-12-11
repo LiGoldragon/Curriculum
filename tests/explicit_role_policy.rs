@@ -392,7 +392,7 @@ fn role_allowlist_names_distinct_faculties_not_models() {
 #[cfg(feature = "datom")]
 #[test]
 fn role_file_rejects_retired_selectors_at_the_datom_boundary() {
-    use curriculum::generated::RolesDocument;
+    use curriculum::generated::Roles;
     use datom_codec::{Actualizing, Budget, Potential};
     use protos::ReaderBudget;
 
@@ -404,10 +404,10 @@ fn role_file_rejects_retired_selectors_at_the_datom_boundary() {
             (context, description.as_str()),
         ] {
             let text = format!(
-                "Roles.{{ [ {{ worker CodexAgent sol High Restricted {description} [ {context} ] Inherit Any }} ] }}"
+                "{{ [ {{ worker CodexAgent sol High Restricted {description} [ {context} ] Inherit Any }} ] }}"
             );
             assert!(
-                Potential::<RolesDocument>::from(text)
+                Potential::<Roles>::from(text)
                     .actualize(&mut Budget {
                         remaining: 8192,
                         reader: ReaderBudget::try_from(8192).unwrap(),

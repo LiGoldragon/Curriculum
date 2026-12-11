@@ -157,43 +157,72 @@ pub fn compose(
     })
 }
 
+/// The roles in memory: those the roles file declares, none when no roles
+/// file is set, or the failure that kept the file from being read. They are
+/// loaded when Curriculum starts and again when the roles file is set or
+/// cleared, and never on an unrelated call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HeldRoles {
+    Declared(Roles),
+    Undeclared,
+    Unloadable(RegistryFailure),
+}
+
+impl HeldRoles {
+    /// The roles `roles_file` declares, or none when it is not set.
+    pub fn loaded(roles_file: Option<&std::path::Path>) -> Self {
+        match roles_file.map(read) {
+            None => Self::Undeclared,
+            Some(Ok(roles)) => Self::Declared(roles),
+            Some(Err(failure)) => Self::Unloadable(failure),
+        }
+    }
+
+    /// The declared roles, or the failure `ComposeRole` is answered with.
+    pub fn declared(&self) -> Result<&Roles, RegistryFailure> {
+        match self {
+            Self::Declared(roles) => Ok(roles),
+            Self::Undeclared => Err(RegistryFailure::RolesUndeclared),
+            Self::Unloadable(failure) => Err(failure.clone()),
+        }
+    }
+}
+
+/// The roles a roles file declares, validated.
 #[cfg(feature = "datom")]
-pub fn read_declared() -> Result<Option<Roles>, RegistryFailure> {
+pub fn read(path: &std::path::Path) -> Result<Roles, RegistryFailure> {
     use crate::registry::{invalid, unreadable};
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};
     use protos::{Protosizable, ReaderBudget, Textualizable};
     use signal_curriculum_nexus::{Diagnostic, SourceFault};
-    let Some(path) = std::env::var_os("CURRICULUM_ROLES_FILE") else {
-        return Ok(None);
-    };
-    let path = std::path::PathBuf::from(path);
-    let text = std::fs::read_to_string(&path)
-        .map_err(|error| RegistryFailure::Unreadable(unreadable(&path)(error)))?;
-    let crate::generated::RolesDocument::Roles(roles) =
-        Potential::<crate::generated::RolesDocument>::from(text)
-            .actualize(&mut Budget {
-                remaining: 1_048_576,
-                reader: ReaderBudget::try_from(1_048_576).expect("a constant reader budget"),
-                depth: 0,
-                maximum_depth: 1024,
-            })
-            .map_err(|error| {
-                RegistryFailure::Unreadable(invalid(
-                    &path,
-                    SourceFault::DeclarationsUnparsable(Diagnostic(
-                        error.datomize(vec![]).protosize().textualize(),
-                    )),
-                ))
-            })?;
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| RegistryFailure::Unreadable(unreadable(path)(error)))?;
+    let roles = Potential::<Roles>::from(text)
+        .actualize(&mut Budget {
+            remaining: 1_048_576,
+            reader: ReaderBudget::try_from(1_048_576).expect("a constant reader budget"),
+            depth: 0,
+            maximum_depth: 1024,
+        })
+        .map_err(|error| {
+            RegistryFailure::Unreadable(invalid(
+                path,
+                SourceFault::DeclarationsUnparsable(Diagnostic(
+                    error.datomize(vec![]).protosize().textualize(),
+                )),
+            ))
+        })?;
     validate(&roles).map_err(RegistryFailure::InvalidRoles)?;
-    Ok(Some(roles))
+    Ok(roles)
 }
+
+/// Without the datom feature no roles file can be read, as no source's
+/// declarations can.
 #[cfg(not(feature = "datom"))]
-pub fn read_declared() -> Result<Option<Roles>, RegistryFailure> {
-    use signal_curriculum_nexus::Setting;
-    if std::env::var_os("CURRICULUM_ROLES_FILE").is_some() {
-        Err(RegistryFailure::Unsupported(Setting::Roles))
-    } else {
-        Ok(None)
-    }
+pub fn read(path: &std::path::Path) -> Result<Roles, RegistryFailure> {
+    use signal_curriculum_nexus::SourceFault;
+    Err(RegistryFailure::Unreadable(crate::registry::invalid(
+        path,
+        SourceFault::DeclarationsUnsupported,
+    )))
 }

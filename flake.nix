@@ -11,11 +11,13 @@
     base.lib.workspaceOutputs {
       cargoNix = ./Cargo.nix;
       # Curriculum reads its sources' declarations, its roles and its
-      # requests as datom, so its check builds and lints it with that feature.
+      # requests as datom, and its translator, pair launcher and CLIs speak
+      # text, so its check builds and lints it with both features.
       memberChecks = { check, ... }: {
         curriculum = check "curriculum" [
           "default"
           "datom"
+          "text"
         ];
       };
     };

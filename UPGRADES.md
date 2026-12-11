@@ -1,26 +1,32 @@
 # Deployment
 
-The deployable consists of the `curriculum` CLI, the `curriculum-nexus`
-service, the `roles.datom` file, the consumer workspace, and the three authored
-skill repositories. Set `CURRICULUM_PSYCHES_REPOSITORY_DIR` to the Psyche
-repository root. Set `CURRICULUM_MIND_SKILLS_DIR` and
-`CURRICULUM_FIELD_SKILLS_DIR` to the Mind and Field `skills/` directories. Set
-`CURRICULUM_ROLES_FILE` to `roles.datom`, `CURRICULUM_WORKSPACE` to the
-consumer workspace, and `XDG_RUNTIME_DIR` to the runtime root containing
-`curriculum/curriculum.sock`.
+The deployable is one package built with the `text` feature: the Nexus
+`curriculum-nexus`, its translator `curriculum-translator`, the pair
+launcher `curriculum-pair` that starts the two together, the CLIs
+`curriculum` and `curriculum-meta`, the deployment compiler
+`curriculum-compile-deployment`, and the offline tools `curriculum-project`,
+`curriculum-publication` and `curriculum-context-export`. Nothing is read
+from the environment: the place and the admission are the launcher's
+arguments, and every setting is the configuration's.
 
-Build the CLI with the `datom` feature. The Nexus binary uses typed archived
-signals and does not need Datom. Send `RebuildSkills` when the workspace needs
-its current skill and role projections. Use path-only `EditSkills` signals for
-source changes within the currently configured roots. `CheckSkills` rereads
-the authored roots and checks every generated skill tree and role packet
-without writing.
+The service runs `curriculum-pair '<Place>' <nexus-executable>
+<translator-executable> <frame-deadline-ms> <frame-capacity-bytes>
+<retry-delay-ms> <text-node-limit> <text-depth-limit>`, the place written as
+`{ <name> <runtime> <state> }`. The four sockets are in the place's runtime
+directory: `curriculum.sock` and `curriculum-meta.sock` the Nexus's,
+`curriculum-translator.sock` and `curriculum-meta-translator.sock` the
+translator's. The state directory holds the Matrix, `curriculum.matrix`,
+and the deployment, `curriculum.deployment`.
 
-Changing a configured repository root is a service configuration change, not
-a path edit. Restart the Nexus after changing the root; `SkillMemory::open`
-loads the registry from the configured roots. Then send `RebuildSkills` to
-project that registry and role data. Do not send `EditSkills` paths from the
-previous root after switching roots.
+The deployer writes the place's settings as a datom vector of
+meta-signal-curriculum-nexus `Set`s, compiles it with
+`curriculum-compile-deployment < settings.datom > <state>/curriculum.deployment`,
+and starts the pair. The settings are `PsycheRepository`, `MindContext`,
+`FieldContext`, `RefreshProgram` and `RecordsDirectory`, which make the
+configuration Ready, and the optional `RolesFile`.
+
+The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
+`{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
 ## 0.3.27: Signal main's wire, typed module numbers and an offline reader
 
@@ -69,3 +75,61 @@ wire is not compatible with Curriculum 0.3.29: `Rejected` and the CST1
 refusals changed their payloads, so the offer digest moved with the contract.
 Server and clients switch together: Curriculum, Flow and every client of its
 Signal contract.
+
+## 0.4.0: the pair, its Matrix and its deployment
+
+Curriculum is a Nexus on nexus-serving 0.15.0 (nexus 2cfaf66), served beside
+its translator, the two started together by `curriculum-pair` from one
+bootstrap. Its configuration is set over its meta socket,
+meta-signal-curriculum-nexus 0.2.0: `Configure.{ <revision expected or None>
+<Set> }` sets one setting at the next revision, refused `StaleRevision` when
+the revision expected is not the one it is at, and `Observe` answers the
+revision, every setting set and the readiness. The configuration is kept in
+the Matrix, so a restart serves the configuration it stopped with. The
+public socket is published once the configuration is Ready, and a Configure
+that makes it Ready is answered with the socket already published.
+
+The deployment is read at a place's first use alone, when its Matrix keeps
+no configuration; it is applied set by set and kept in one commit. A
+configuration kept in the Matrix wins over any later deployment. A
+deployment that is present but cannot be read or decoded is reported on the
+Nexus's standard error, nothing is kept, and the meta socket is served
+alone; a later start with a readable deployment takes it. A deployment that
+is a link to nothing cannot be read; only a place with no entry for one has
+none.
+
+The environment is no longer read: `CURRICULUM_PSYCHES_REPOSITORY_DIR`,
+`CURRICULUM_MIND_CONTEXT_DIR`, `CURRICULUM_FIELD_CONTEXT_DIR`,
+`CURRICULUM_CONTEXT_REFRESH_PROGRAM`, `CURRICULUM_ROLES_FILE`,
+`CURRICULUM_RECORDS_DIR`, `CURRICULUM_CONTEXT_LAYOUT` and `XDG_RUNTIME_DIR`
+become settings or the place. The refresh program is run by the translator,
+which the Nexus asks on its emission lane before each public read; reads are
+made one at a time. The roles are read when Curriculum starts and when
+`RolesFile` is set or cleared, never by another call; `RolesFile.None`
+clears them, and `ComposeRole` is then refused `RolesUndeclared`. A
+declaration that places no module, its file absent or not a plain file in
+its source, is written to standard error when a read first finds it, and not
+again while it stands; the registry is answered without it.
+
+The ordinary wire is signal-curriculum-nexus 0.14.0 on Signal 5864ab8: a
+connection is greeted with the contract's digest, then carries one query and
+its answers to the end. The bare length-prefixed rkyv frame of 0.3 is gone,
+so every client of the public socket, Flow and `curriculum-project` among
+them, speaks the greeted exchange. The `curriculum` CLI prints every answer,
+a `Rejected` one too, on standard output and exits 0; a request the
+translator cannot read exits 1, and a CLI that cannot find its place exits 2.
+The CST1 socket for matched startups is gone: `ComposeMatchedStartup` is
+asked on the public socket like every other input.
+
+Curriculum's own files lose their wrappers. The roles file is
+`{ [ <role> … ] }`, not `Roles.{ … }`. `curriculum-project` takes
+`{ <public socket> <exchange timeout ms> <workspace> [ … ] }`, not
+`ProjectRoles.{ … }`, and refuses a timeout that is not positive. The
+publication announcement is the publication itself,
+`{ { <repository> <reference> } <old> <new> }` and a newline; an announcement
+of the 0.3 form, `PublicationReceived.{ … }`, is reported and refused
+`Invalid`, and the next connection is served. `memory.ethos` is gone, and
+`matrix.ethos` declares what the Matrix keeps.
+
+Curriculum 0.4.0, Flow's client of the new wire, the publication hook's new
+announcement and Home's unit for the pair go live together, in one deploy.

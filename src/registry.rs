@@ -1,17 +1,17 @@
 //! The sole authored module registry: three server-configured repository roots, each holding the modules its modules.datom declares.
-use crate::emission::{Emittable, RefreshOutcome, RefreshProgram};
+use crate::emission::{RefreshOutcome, RefreshProgram};
+use crate::emitting::Carried;
 #[cfg(feature = "datom")]
 use crate::generated::ModuleDeclarations;
 use crate::generated::{DeclaredNumber, ModuleDeclaration};
-use crate::refresh::ProcessLauncher;
 use crate::startup_metadata::{
     declared_placement, description, framed_source, instructions, sha256,
 };
 use signal_curriculum_nexus::{
     BodySha256, DeclaredPlacement, Diagnostic, FrontmatterFault, IntegrityFailure, Module,
     ModuleFault, ModuleFile, ModuleIdentity, ModuleKind, ModuleReference, ModuleSelector,
-    ModuleSubject, Number, ReferenceVersion, Refusal, RegistryFailure, RepositoryName,
-    RequestFault, ResolvedModule, Revision, Setting, SourceFailure, SourceFault, SourcePath,
+    ModuleSubject, Number, ReferenceVersion, Refusal, RepositoryName,
+    RequestFault, ResolvedModule, Revision, SourceFailure, SourceFault, SourcePath,
     SourceRelativePath, SourceRevision, SourceRoot, SourceSha256, Subversion, SubversionPrefix,
     Version,
 };
@@ -494,47 +494,31 @@ pub struct SourceConfiguration {
     pub roots: [PathBuf; 3],
     pub refresh_program: RefreshProgram,
 }
+/// The sources a registry is read from: the three context repositories,
+/// brought to their origin mains by the refresh program before each read.
 impl SourceConfiguration {
-    pub fn from_environment() -> Result<Self, RegistryFailure> {
-        if std::env::var("CURRICULUM_CONTEXT_LAYOUT").as_deref() != Ok("2") {
-            return Err(RegistryFailure::Unsupported(Setting::ContextLayout));
-        }
-        let mut roots: [PathBuf; 3] = Default::default();
-        for (i, (root, setting)) in [
-            (
-                "CURRICULUM_PSYCHES_REPOSITORY_DIR",
-                Setting::PsycheRepository,
-            ),
-            ("CURRICULUM_MIND_CONTEXT_DIR", Setting::MindContext),
-            ("CURRICULUM_FIELD_CONTEXT_DIR", Setting::FieldContext),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            roots[i] = std::env::var_os(root)
-                .map(PathBuf::from)
-                .ok_or(RegistryFailure::Unset(setting))?;
-        }
-        let refresh_program = std::env::var_os("CURRICULUM_CONTEXT_REFRESH_PROGRAM")
-            .ok_or(RegistryFailure::Unset(Setting::RefreshProgram))?
-            .into_string()
-            .map(RefreshProgram)
-            .map_err(|_| RegistryFailure::Unsupported(Setting::RefreshProgram))?;
-        Ok(Self {
-            roots,
-            refresh_program,
-        })
-    }
-    pub fn read(&self) -> Result<SkillRegistry, SourceFailure> {
+    /// The registry as its sources stand once the refresh program has run.
+    /// The refresh is an emission `translator` makes: a program that failed,
+    /// one that could not be started and an emission that went unobserved
+    /// are each their own fault, and no registry is read after any of them.
+    pub fn read<Translator>(&self, translator: &Translator) -> Result<SkillRegistry, SourceFailure>
+    where
+        RefreshProgram: Carried<Translator, Outcome = RefreshOutcome>,
+    {
         let program = Path::new(&self.refresh_program.0);
-        match self.refresh_program.emit(&ProcessLauncher) {
-            RefreshOutcome::Refreshed => {}
-            RefreshOutcome::Failed => return Err(invalid(program, SourceFault::RefreshFailed)),
-            RefreshOutcome::Unstarted(error) => {
+        match self.refresh_program.carried(translator) {
+            Ok(RefreshOutcome::Refreshed) => {}
+            Ok(RefreshOutcome::Failed) => {
+                return Err(invalid(program, SourceFault::RefreshFailed));
+            }
+            Ok(RefreshOutcome::Unstarted(error)) => {
                 return Err(invalid(
                     program,
                     SourceFault::RefreshUnstartable(Diagnostic(error)),
                 ));
+            }
+            Err(unobserved) => {
+                return Err(invalid(program, SourceFault::RefreshUnobserved(unobserved)));
             }
         }
         let revisions = self
@@ -591,13 +575,6 @@ fn repository_revision(root: &Path) -> Result<String, SourceFailure> {
 }
 
 impl SkillRegistry {
-    /// The registry as the environment's sources stand now.
-    pub fn from_environment() -> Result<Self, RegistryFailure> {
-        SourceConfiguration::from_environment()?
-            .read()
-            .map_err(RegistryFailure::Unreadable)
-    }
-
     pub fn from_context_repositories(
         input: &[PathBuf; 3],
         revisions: &[String; 3],

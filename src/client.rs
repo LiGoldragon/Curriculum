@@ -1,78 +1,16 @@
-use std::{
-    io::{self, Read, Write},
-    os::unix::net::UnixStream,
-    path::PathBuf,
-};
+//! What the offline tools share of datom: an output written as its text, a
+//! codec failure as the tools' error, and text read within a budget.
 
 use datom_codec::{Actualizing, Budget, Composing, Datomizable, Potential};
 use protos::{Protosizable, ReaderBudget, Textualizable};
 use thiserror::Error;
 
-use signal_curriculum_nexus::{Input, Output};
-
 #[derive(Debug, Error)]
 pub enum ClientError {
-    #[error("curriculum accepts exactly one inline Datom request")]
+    #[error("exactly one inline Datom request is accepted")]
     Arguments,
     #[error("request parsing failed: {0}")]
     Datom(String),
-    #[error("cannot connect to Curriculum Nexus at {path}: {source}")]
-    Connect {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
-    #[error("Curriculum Nexus frame failed: {0}")]
-    Frame(#[from] io::Error),
-    #[error("cannot encode Curriculum request: {0}")]
-    Encode(String),
-    #[error("Curriculum Nexus returned an invalid response")]
-    Decode,
-}
-
-pub struct CurriculumClient {
-    arguments: Vec<String>,
-}
-
-pub trait ConstructsCurriculumClient {
-    fn from_arguments(arguments: impl IntoIterator<Item = String>) -> Self;
-}
-
-impl ConstructsCurriculumClient for CurriculumClient {
-    fn from_arguments(arguments: impl IntoIterator<Item = String>) -> Self {
-        Self {
-            arguments: arguments.into_iter().collect(),
-        }
-    }
-}
-
-pub trait RunsClient {
-    fn run(&self) -> Result<Output, ClientError>;
-}
-
-impl RunsClient for CurriculumClient {
-    fn run(&self) -> Result<Output, ClientError> {
-        let [argument] = self.arguments.as_slice() else {
-            return Err(ClientError::Arguments);
-        };
-        if argument.starts_with('-') {
-            return Err(ClientError::Arguments);
-        }
-        let input = actualize_request(argument)?;
-        exchange(&socket_path(), &input)
-    }
-}
-
-pub(crate) fn exchange(socket: &std::path::Path, input: &Input) -> Result<Output, ClientError> {
-    let request = rkyv::to_bytes::<rkyv::rancor::Error>(input)
-        .map_err(|error| ClientError::Encode(error.to_string()))?;
-    let mut stream = UnixStream::connect(socket).map_err(|source| ClientError::Connect {
-        path: socket.to_owned(),
-        source,
-    })?;
-    write_frame(&mut stream, &request)?;
-    let response = read_frame(&mut stream)?;
-    rkyv::from_bytes::<Output, rkyv::rancor::Error>(&response).map_err(|_| ClientError::Decode)
 }
 
 pub trait PresentsOutput {
@@ -109,33 +47,4 @@ impl<T: Composing> BudgetedActualizing<T> for Potential<T> {
             maximum_depth: limit,
         })
     }
-}
-
-fn actualize_request(text: &str) -> Result<Input, ClientError> {
-    Potential::<Input>::from(text)
-        .actualize_with_limit(1_048_576)
-        .map_err(DatomFaulting::datom_fault)
-}
-
-fn socket_path() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join("curriculum")
-        .join("curriculum.sock")
-}
-
-pub(crate) fn write_frame(stream: &mut UnixStream, frame: &[u8]) -> io::Result<()> {
-    let length = u32::try_from(frame.len()).map_err(|_| io::Error::other("frame too large"))?;
-    stream.write_all(&length.to_be_bytes())?;
-    stream.write_all(frame)?;
-    stream.flush()
-}
-
-pub(crate) fn read_frame(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
-    let mut length = [0; 4];
-    stream.read_exact(&mut length)?;
-    let mut frame = vec![0; u32::from_be_bytes(length) as usize];
-    stream.read_exact(&mut frame)?;
-    Ok(frame)
 }

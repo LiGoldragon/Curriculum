@@ -598,11 +598,11 @@ mod declarations_and_startup {
 
     #[test]
     fn roles_use_the_same_typed_prefix_but_return_concrete_provenance_without_spans() {
-        use curriculum::generated::{RolesDocument, RolesDocument::Roles};
+        use curriculum::generated::Roles;
         let sources = fixture();
         let registry = sources.read().unwrap();
-        let role = Potential::<RolesDocument>::from(
-            "Roles.{ [ { worker CodexAgent sol High Restricted
+        let role = Potential::<Roles>::from(
+            "{ [ { worker CodexAgent sol High Restricted
                 { Spirit core Single.0 } [ { Vision flow-nexus Pair.{ 2 3 } } ]
                 Inherit Any } ] }",
         )
@@ -613,7 +613,6 @@ mod declarations_and_startup {
             maximum_depth: 64,
         })
         .unwrap();
-        let Roles(role) = role;
         let result = curriculum::roles::compose(
             &registry,
             &role,

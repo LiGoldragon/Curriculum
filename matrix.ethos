@@ -1,0 +1,8 @@
+; What Curriculum keeps in its Matrix: its configuration, the revision it is
+; at and each setting that is set, one Set each in SettingName order.
+Matrix
+[ :meta_signal_curriculum_nexus:[ ConfigurationRevision Set ] ]
+[ StoredConfiguration.{ ConfigurationRevision ⟦ Set ⟧ } ]
+[]
+[]
+[]

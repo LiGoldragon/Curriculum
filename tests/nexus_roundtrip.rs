@@ -1,185 +1,456 @@
+//! Curriculum as it is deployed: its pair launcher starts the Nexus and its
+//! translator in a scratch place whose runtime and state are the test's own,
+//! the place's deployment configures it at first use, and every request goes
+//! through the two CLIs, `curriculum` and `curriculum-meta`, each given its
+//! datom alone and reading its place from the configuration file the shared
+//! client names under the scratch configuration home. The role projection
+//! and one typed refusal are read from the Nexus's public socket itself.
+//!
+//! Every wait is on an event: a socket appearing, an answer, a process
+//! ending, each within a deadline past which the test fails. Requests are
+//! made one at a time, each answered before the next.
+
 mod support;
-use curriculum::registry::IdentityText;
-use datom_codec::{Actualizing, Budget, Potential};
-use protos::ReaderBudget;
+
+use std::fs::{self, OpenOptions};
+use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+use curriculum::naming::CurriculumNexus;
+use curriculum::registry::IdentityText as _;
+use meta_signal_curriculum_nexus as meta;
+use nexus_exchange::{ExchangeError, SocketPaths};
+use nexus_querying::{ExchangeFollowing as _, Patience, Querying as _, QueryingConnection};
+use nix::sys::signal::{Signal as ProcessSignal, kill};
+use nix::unistd::Pid;
+use notify::{RecursiveMode, Watcher as _};
 use sha2::{Digest, Sha256};
+use shared_translator::{Place, PlaceName, Runtime, State};
+use signal::FrameCapacity;
 use signal_curriculum_nexus::{
-    IntegrityFailure, ModuleFault, ModuleSelector, Output, Refusal, RequestFault, TemplateFault,
+    IntegrityFailure, ModuleFault, ModuleSelector, Output, Refusal, RegistryFailure, RequestFault,
+    TemplateFault,
 };
-use std::{
-    fs,
-    process::{Child, Command, Stdio},
-    time::{Duration, Instant},
-};
-struct Running(Child);
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+use translator_client::{ClientConfiguration, ConfigurationFile, ConfigurationLocating as _};
+use translator_serving::{Budgeting as _, ValidTextBudget};
+
+/// The name of the scratch place, as the CLIs' configuration names it.
+const PLACE_NAME: &str = "alpha";
+/// The longest any one event is waited for.
+const DEADLINE: Duration = Duration::from_secs(60);
+/// What the launcher hands both processes after the place and the two
+/// executables: a frame's deadline in milliseconds, its largest size in
+/// bytes, the delay before an accept is retried, and the text's node and
+/// depth limits.
+const LAUNCH_LIMITS: [&str; 5] = ["10000", "8388608", "25", "1048576", "64"];
+const PUBLIC_CLI: &str = env!("CARGO_BIN_EXE_curriculum");
+const META_CLI: &str = env!("CARGO_BIN_EXE_curriculum-meta");
+/// The four State modules of the field source, each with its exact body.
+const STATE_MODULES: [(&str, &str); 4] = [
+    ("astra-staffing", "EXACT_ASTRA_STAFFING_STATE"),
+    ("hosts", "EXACT_HOSTS_STATE"),
+    ("openai-abundance", "EXACT_OPENAI_ABUNDANCE_STATE"),
+    ("timeline", "EXACT_TIMELINE_STATE"),
+];
+const ROLES: &str = "{ [ { book ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { Compensation illustration Single.0 } { Notion role-witness Single.0 } ] Explicit.[ Read Bash Agent Artifact ArtifactComments ] Only.[ { Operation Book } ] } { statebook ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] Explicit.[ Read ] Any } ] }";
+const COMPOSE_BOOK: &str = "ComposeRole.{ book ClaudeAgent }";
+const COMPOSE_STATEBOOK: &str = "ComposeRole.{ statebook ClaudeAgent }";
+
+/// A value read back from a CLI's text.
+fn decoded<T>(text: &str) -> T
+where
+    T: datom_codec::Composing,
+{
+    shared_translator::decode(text.trim(), &mut ValidTextBudget::MAXIMUM.budget())
+        .unwrap_or_else(|error| panic!("{text} reads back: {error:?}"))
+}
+
+/// The test's own directory: the place's runtime and state, the private home
+/// the processes see, the configuration home whose file names the place to
+/// the CLIs, the three belief sources, the records, the refresh program and
+/// the roles file.
+struct Scratch {
+    directory: tempfile::TempDir,
+}
+
+impl Scratch {
+    fn made() -> Self {
+        let scratch = Self {
+            directory: tempfile::tempdir().expect("scratch directory"),
+        };
+        let place = scratch.place();
+        for directory in [
+            place.runtime.0.as_str(),
+            place.state.0.as_str(),
+            &scratch.text("home"),
+            &scratch.text("flows"),
+        ] {
+            fs::create_dir_all(directory).expect("scratch subdirectory");
+        }
+        let configuration = ConfigurationFile::under::<CurriculumNexus>(
+            Some(scratch.path("config").as_os_str()),
+            None,
+        )
+        .expect("the scratch configuration home is absolute");
+        written(
+            &configuration.path,
+            shared_translator::encode(&ClientConfiguration {
+                place_name: PlaceName(PLACE_NAME.into()),
+            }),
+        );
+        let refresh = scratch.path("refresh-contexts");
+        written(&refresh, "#!/bin/sh\nexit 0\n");
+        fs::set_permissions(&refresh, fs::Permissions::from_mode(0o700))
+            .expect("the refresh program is executable");
+        written(scratch.path("roles.datom"), ROLES);
+        scratch.sourced();
+        scratch
+    }
+
+    /// The three belief sources, each a checkout at its own revision, with
+    /// its modules declared.
+    fn sourced(&self) {
+        let [psyche, mind, field] = self.roots();
+        for (root, revision) in [(&psyche, "a"), (&mind, "b"), (&field, "c")] {
+            written(root.join(".git/HEAD"), format!("{}\n", revision.repeat(40)));
+        }
+        written(mind.join("notion/role-witness/0.md"), "NOTION_WIRE_BODY");
+        written(mind.join("role/book-description/0.md"), "Publish a current book.");
+        written(psyche.join("spirit/core/0.md"), "SPIRIT_BODY");
+        written(psyche.join("intent/seat/0.md"), "INTENT_BODY");
+        written(
+            psyche.join("rationale/representation/0.md"),
+            "---\nmodule: rationale:representation:0\n---\n\nRATIONALE_SOURCE_BODY\n",
+        );
+        written(
+            field.join("compensation/illustration/0.md"),
+            "---\ndescription: instruction\ndependencies: [rationale:representation:0]\nplacement: user\n---\nEXACT_USER_BODY\n{\"message\":{\"usage\":{\"input_tokens\":2}}}\n",
+        );
+        for (subject, body) in STATE_MODULES {
+            written(field.join(format!("state/{subject}/0.md")), body);
+        }
+        for root in [&psyche, &mind, &field] {
+            support::declare(root);
+        }
+        written(psyche.join("vision/wire/0.3.1.md"), "Earlier wire fixture.\n");
+        written(psyche.join("vision/wire/0.3.2.md"), WIRE_SELECTED);
+        self.declared("{ { Vision wire Number.{ 0 3 1 } } «vision/wire/0.3.1.md» }");
+        self.declared("{ { Vision wire Number.{ 0 3 2 } } «vision/wire/0.3.2.md» }");
+    }
+
+    /// One more declaration in the psyche source's declarations.
+    fn declared(&self, declaration: &str) {
+        let [psyche, _, _] = self.roots();
+        let declarations = psyche.join("modules.datom");
+        let original = fs::read_to_string(&declarations).expect("psyche declarations");
+        written(
+            &declarations,
+            format!(
+                "{} {declaration} ]",
+                original
+                    .trim_end()
+                    .strip_suffix(']')
+                    .expect("a declarations vector"),
+            ),
+        );
+    }
+
+    fn path(&self, relative: &str) -> PathBuf {
+        self.directory.path().join(relative)
+    }
+
+    fn text(&self, relative: &str) -> String {
+        self.path(relative).to_string_lossy().into_owned()
+    }
+
+    fn roots(&self) -> [PathBuf; 3] {
+        ["psyche-belief", "mind-belief", "field-belief"].map(|name| self.path(name))
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            place_name: PlaceName(PLACE_NAME.into()),
+            runtime: Runtime(self.text(&format!("run/nexus/{PLACE_NAME}"))),
+            state: State(self.text(&format!("state/nexus/{PLACE_NAME}"))),
+        }
+    }
+
+    fn sockets(&self) -> SocketPaths<CurriculumNexus> {
+        SocketPaths::<CurriculumNexus>::from(&self.place())
+    }
+
+    fn deployment(&self) -> PathBuf {
+        Path::new(&self.place().state.0).join("curriculum.deployment")
+    }
+
+    fn matrix(&self) -> PathBuf {
+        Path::new(&self.place().state.0).join("curriculum.matrix")
+    }
+
+    /// The variables every process of the pair and every CLI runs with, so
+    /// the place's name resolves inside the scratch directory.
+    fn environment(&self) -> [(&'static str, PathBuf); 4] {
+        [
+            ("XDG_CONFIG_HOME", self.path("config")),
+            ("XDG_RUNTIME_DIR", self.path("run")),
+            ("XDG_STATE_HOME", self.path("state")),
+            ("HOME", self.path("home")),
+        ]
+    }
+
+    /// The five settings that make the configuration Ready, in the order
+    /// they are set.
+    fn required(&self) -> Vec<meta::Set> {
+        let [psyche, mind, field] = self.roots().map(|root| meta::Path(text(&root)));
+        vec![
+            meta::Set::PsycheRepository(psyche),
+            meta::Set::MindContext(mind),
+            meta::Set::FieldContext(field),
+            meta::Set::RefreshProgram(meta::Path(self.text("refresh-contexts"))),
+            meta::Set::RecordsDirectory(meta::Path(self.text("flows"))),
+        ]
+    }
+
+    fn roles_file(&self) -> meta::Set {
+        meta::Set::RolesFile(Some(meta::Path(self.text("roles.datom"))))
+    }
+
+    /// Every setting the place is deployed with, in `SettingName` order.
+    fn settings(&self) -> Vec<meta::Set> {
+        let mut settings = self.required();
+        settings.push(self.roles_file());
+        settings
+    }
+
+    /// The place's deployment, compiled from `sets` as the deployer compiles
+    /// it, written whole to the place's state.
+    fn deployed(&self, sets: &[meta::Set]) {
+        let mut compiler = Command::new(env!("CARGO_BIN_EXE_curriculum-compile-deployment"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the deployment compiler starts");
+        std::io::Write::write_all(
+            &mut compiler.stdin.take().expect("the compiler's input"),
+            shared_translator::encode(&sets.to_vec()).as_bytes(),
+        )
+        .expect("the settings are written to the compiler");
+        let compiled = compiler
+            .wait_with_output()
+            .expect("the deployment compiler ends");
+        assert!(
+            compiled.status.success(),
+            "the deployment compiles: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+        fs::write(self.deployment(), compiled.stdout).expect("the deployment is written");
+    }
+
+    /// What the pair wrote on its standard error, the Nexus's and the
+    /// translator's reports among it.
+    fn reported(&self) -> String {
+        fs::read_to_string(self.path("pair.stderr")).unwrap_or_default()
+    }
+
+    /// A CLI run on its one datom, in the scratch place.
+    fn run(&self, executable: &str, datom: &str) -> std::process::Output {
+        Command::new(executable)
+            .arg(datom)
+            .envs(self.environment())
+            .output()
+            .expect("the CLI runs")
+    }
+
+    /// The public CLI's answer to `request`, as it printed it.
+    fn answered(&self, request: &str) -> String {
+        let output = self.run(PUBLIC_CLI, request);
+        assert!(
+            output.status.success(),
+            "{request} is answered: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).expect("the answer is text")
+    }
+
+    /// The public CLI's answer to `request`, read back as the contract's.
+    fn typed(&self, request: &str) -> Output {
+        decoded(&self.answered(request))
+    }
+
+    /// The refusal Curriculum answers `request` with.
+    fn rejected(&self, request: &str) -> Refusal {
+        match self.typed(request) {
+            Output::Rejected(refusal) => refusal,
+            other => panic!("{request} is refused, not answered {other:?}"),
+        }
+    }
+
+    /// The meta CLI's answer to `input`.
+    fn meta(&self, input: &meta::Input) -> meta::Output {
+        let output = self.run(META_CLI, &shared_translator::encode(input));
+        assert!(
+            output.status.success(),
+            "{input:?} is answered: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        decoded(&String::from_utf8_lossy(&output.stdout))
+    }
+
+    fn observed(&self) -> meta::CurrentConfiguration {
+        match self.meta(&meta::Input::Observe) {
+            meta::Output::Observed(current) => current,
+            other => panic!("the configuration is observed, not {other:?}"),
+        }
+    }
+
+    fn configured(&self, expected: Option<i64>, set: meta::Set) -> meta::Output {
+        self.meta(&meta::Input::Configure(meta::ConfigureRequest {
+            configuration_revision_option: expected.map(meta::ConfigurationRevision),
+            set,
+        }))
     }
 }
-/// The refusal the curriculum CLI wrote to stderr: it prints a refusal as its datom text.
-fn presented_refusal(stderr: &[u8]) -> Refusal {
-    Potential::<Refusal>::from(String::from_utf8(stderr.to_vec()).unwrap().trim())
-        .actualize(&mut Budget {
-            remaining: 1_048_576,
-            reader: ReaderBudget::try_from(1_048_576).unwrap(),
-            depth: 0,
-            maximum_depth: 1024,
+
+/// The pair as its launcher runs it, in a scratch place: the launcher and
+/// the two processes it started.
+struct Pair<'scratch> {
+    scratch: &'scratch Scratch,
+    launcher: Child,
+    members: Vec<Pid>,
+    ended: bool,
+}
+
+impl<'scratch> Pair<'scratch> {
+    /// Starts the pair in the place's runtime directory, made as the service
+    /// manager makes it, and waits for each socket of `awaited` to be bound.
+    fn started(scratch: &'scratch Scratch, awaited: &[&Path]) -> Self {
+        let place = scratch.place();
+        fs::create_dir_all(&place.runtime.0).expect("the runtime directory");
+        let (appeared, appearances) = channel();
+        let mut watcher = notify::recommended_watcher(move |event| {
+            let _ = appeared.send(event);
         })
-        .unwrap()
-}
-/// The fault of the held module that a refusal names.
-fn module_fault(refusal: Refusal) -> ModuleFault {
-    let Refusal::SourceIntegrity(IntegrityFailure::HeldModule(held)) = refusal else {
-        panic!("expected the fault of a held module, found {refusal:?}");
-    };
-    held.module_fault
-}
-fn invoke(runtime: &std::path::Path, text: &str) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_curriculum"))
-        .env("XDG_RUNTIME_DIR", runtime)
-        .arg(text)
-        .output()
-        .unwrap()
-}
-#[test]
-fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
-    let temp = tempfile::tempdir().unwrap();
-    let base = temp.path();
-    let runtime = base.join("runtime");
-    fs::create_dir(&runtime).unwrap();
-    let records = base.join("flows");
-    fs::create_dir(&records).unwrap();
-    // The Nexus binds inside an already provisioned runtime directory.
-    fs::create_dir(runtime.join("curriculum")).unwrap();
-    let stdout_path = base.join("nexus.stdout");
-    let stderr_path = base.join("nexus.stderr");
-    let roots = [
-        base.join("psyche-belief"),
-        base.join("mind-belief"),
-        base.join("field-belief"),
-    ];
-    for (index, root) in roots.iter().enumerate() {
-        fs::create_dir(root).unwrap();
-        fs::create_dir_all(root.join(".git")).unwrap();
-        let revision = ["a", "b", "c"][index].repeat(40);
-        write_source(root.join(".git/HEAD"), format!("{revision}\n")).unwrap();
+        .expect("a watch on the runtime directory");
+        watcher
+            .watch(Path::new(&place.runtime.0), RecursiveMode::NonRecursive)
+            .expect("the runtime directory is watched");
+        let reports = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(scratch.path("pair.stderr"))
+            .expect("the pair's report file");
+        let launcher = Command::new(env!("CARGO_BIN_EXE_curriculum-pair"))
+            .arg(shared_translator::encode(&place))
+            .arg(env!("CARGO_BIN_EXE_curriculum-nexus"))
+            .arg(env!("CARGO_BIN_EXE_curriculum-translator"))
+            .args(LAUNCH_LIMITS)
+            .envs(scratch.environment())
+            .stdin(Stdio::null())
+            .stderr(Stdio::from(reports))
+            .spawn()
+            .expect("the pair launcher starts");
+        let mut pending: Vec<&Path> = awaited.to_vec();
+        while !pending.is_empty() {
+            let event = appearances
+                .recv_timeout(DEADLINE)
+                .unwrap_or_else(|_| {
+                    panic!(
+                        "{pending:?} are bound; the pair reported:\n{}",
+                        scratch.reported()
+                    )
+                })
+                .expect("the runtime directory's watch reports");
+            pending.retain(|socket| {
+                !(event.paths.iter().any(|path| path == socket) && socket.exists())
+            });
+        }
+        let children = fs::read_to_string(format!("/proc/{0}/task/{0}/children", launcher.id()))
+            .expect("the launcher's children");
+        let members = children
+            .split_whitespace()
+            .map(|child| Pid::from_raw(child.parse().expect("a process id")))
+            .collect::<Vec<_>>();
+        assert_eq!(members.len(), 2, "the launcher started the Nexus and its translator");
+        Self {
+            scratch,
+            launcher,
+            members,
+            ended: false,
+        }
     }
-    fs::create_dir(roots[1].join("role")).unwrap();
-    fs::create_dir(roots[1].join("notion")).unwrap();
-    write_source(
-        roots[1].join("notion/role-witness/0.md"),
-        "NOTION_WIRE_BODY",
-    )
-    .unwrap();
-    write_source(
-        roots[1].join("role/book-description/0.md"),
-        "Publish a current book.",
-    )
-    .unwrap();
-    let refresh_program = base.join("refresh-contexts");
-    write_source(&refresh_program, "#!/bin/sh\nexit 0\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(&refresh_program, fs::Permissions::from_mode(0o700)).unwrap();
-    for kind in ["spirit", "intent"] {
-        fs::create_dir(roots[0].join(kind)).unwrap();
-    }
-    fs::create_dir(roots[2].join("compensation")).unwrap();
-    write_source(roots[0].join("spirit/core/0.md"), "SPIRIT_BODY").unwrap();
-    write_source(roots[0].join("intent/seat/0.md"), "INTENT_BODY").unwrap();
-    write_source(
-        roots[0].join("rationale/representation/0.md"),
-        "---\nmodule: rationale:representation:0\n---\n\nRATIONALE_SOURCE_BODY\n",
-    )
-    .unwrap();
-    write_source(
-        roots[2].join("compensation/illustration/0.md"),
-        "---\ndescription: instruction\ndependencies: [rationale:representation:0]\nplacement: user\n---\nEXACT_USER_BODY\n{\"message\":{\"usage\":{\"input_tokens\":2}}}\n",
-    )
-    .unwrap();
-    let state_modules = [
-        ("astra-staffing", "EXACT_ASTRA_STAFFING_STATE"),
-        ("hosts", "EXACT_HOSTS_STATE"),
-        ("openai-abundance", "EXACT_OPENAI_ABUNDANCE_STATE"),
-        ("timeline", "EXACT_TIMELINE_STATE"),
-    ];
-    for (subject, body) in state_modules {
-        write_source(roots[2].join(format!("state/{subject}/0.md")), body).unwrap();
-    }
-    let roles = base.join("roles.datom");
-    write_source(
-        &roles,
-        "Roles.{ [ { book ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { Compensation illustration Single.0 } { Notion role-witness Single.0 } ] Explicit.[ Read Bash Agent Artifact ArtifactComments ] Only.[ { Operation Book } ] } { statebook ClaudeAgent sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] Explicit.[ Read ] Any } ] }",
-    )
-    .unwrap();
-    for root in &roots {
-        support::declare(root);
-    }
-    write_source(
-        roots[0].join("vision/wire/0.3.1.md"),
-        "Earlier wire fixture.\n",
-    )
-    .unwrap();
-    let wire_selected = "Selected wire fixture.\n";
-    write_source(roots[0].join("vision/wire/0.3.2.md"), wire_selected).unwrap();
-    let declarations = roots[0].join("modules.datom");
-    let original = fs::read_to_string(&declarations).unwrap();
-    fs::write(
-        declarations,
-        format!(
-            "{} {{ {{ Vision wire Number.{{ 0 3 1 }} }} «vision/wire/0.3.1.md» }} \
-             {{ {{ Vision wire Number.{{ 0 3 2 }} }} «vision/wire/0.3.2.md» }} ]",
-            original.trim_end().strip_suffix(']').unwrap(),
-        ),
-    )
-    .unwrap();
-    let current_psyche_revision = "a".repeat(40);
-    let child = Command::new(env!("CARGO_BIN_EXE_curriculum-nexus"))
-        .env("XDG_RUNTIME_DIR", &runtime)
-        .env("CURRICULUM_CONTEXT_LAYOUT", "2")
-        .env("CURRICULUM_CONTEXT_REFRESH_PROGRAM", &refresh_program)
-        .env("CURRICULUM_ROLES_FILE", &roles)
-        .env("CURRICULUM_PSYCHES_REPOSITORY_DIR", &roots[0])
-        .env("CURRICULUM_MIND_CONTEXT_DIR", &roots[1])
-        .env("CURRICULUM_FIELD_CONTEXT_DIR", &roots[2])
-        .env("CURRICULUM_RECORDS_DIR", &records)
-        .stdout(Stdio::from(fs::File::create(&stdout_path).unwrap()))
-        .stderr(Stdio::from(fs::File::create(&stderr_path).unwrap()))
-        .spawn()
-        .unwrap();
-    let socket = runtime.join("curriculum/curriculum.sock");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut running = Running(child);
-    while !socket.exists() {
-        let status = running.0.try_wait().expect("read Nexus child status");
-        if status.is_some() || Instant::now() >= deadline {
-            let timed_out = status.is_none();
-            let terminal = if let Some(status) = status {
-                status
-            } else {
-                running.0.kill().expect("stop timed-out Nexus child");
-                running.0.wait().expect("reap timed-out Nexus child")
-            };
-            panic!(
-                "Nexus failed before socket {}; timed_out={timed_out}; status={terminal}; stdout:\n{}\nstderr:\n{}",
-                socket.display(),
-                fs::read_to_string(&stdout_path).expect("read Nexus stdout"),
-                fs::read_to_string(&stderr_path).expect("read Nexus stderr")
+
+    /// Ends the pair as its service manager ends it, the launcher signalled
+    /// to end, and waits for it: it ends both processes, and neither is left.
+    /// The runtime directory is then removed, as a unit's is when it stops,
+    /// and with it the sockets of the processes the signal ended.
+    fn stopped(mut self) {
+        kill(
+            Pid::from_raw(i32::try_from(self.launcher.id()).expect("a process id")),
+            ProcessSignal::SIGTERM,
+        )
+        .expect("the launcher is signalled");
+        self.launcher.wait().expect("the launcher ends");
+        self.ended = true;
+        for member in &self.members {
+            assert!(
+                !Path::new(&format!("/proc/{member}")).exists(),
+                "the pair's process {member} is ended and reaped; the pair reported:\n{}",
+                self.scratch.reported()
             );
         }
-        std::thread::sleep(Duration::from_millis(20));
+        fs::remove_dir_all(&self.scratch.place().runtime.0)
+            .expect("the runtime directory is removed");
     }
-    let response = invoke(
-        &runtime,
+}
+
+/// Whatever a failed test left running is killed.
+impl Drop for Pair<'_> {
+    fn drop(&mut self) {
+        if self.ended {
+            return;
+        }
+        for member in &self.members {
+            let _ = kill(*member, ProcessSignal::SIGKILL);
+        }
+        let _ = self.launcher.kill();
+        let _ = self.launcher.wait();
+    }
+}
+
+const WIRE_SELECTED: &str = "Selected wire fixture.\n";
+
+#[test]
+fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
+    let scratch = Scratch::made();
+    scratch.deployed(&scratch.settings());
+    let sockets = scratch.sockets();
+    let _pair = Pair::started(
+        &scratch,
+        &[
+            &sockets.meta,
+            &sockets.public,
+            &sockets.translator,
+            &sockets.meta_translator,
+        ],
+    );
+    assert_eq!(
+        scratch.observed(),
+        meta::CurrentConfiguration {
+            configuration_revision: meta::ConfigurationRevision(6),
+            set_vector: scratch.settings(),
+            readiness: meta::Readiness::Ready,
+        },
+        "the deployment is the first configuration, one revision a setting"
+    );
+
+    let text = scratch.answered(
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] }",
     );
-    assert!(
-        response.status.success(),
-        "{}",
-        String::from_utf8_lossy(&response.stderr)
-    );
-    let text = String::from_utf8(response.stdout).unwrap();
     assert!(text.starts_with("StartupComposed."));
     assert!(text.contains("EXACT_USER_BODY"));
     assert!(text.contains(r#"{"message":{"usage":{"input_tokens":2}}}"#));
@@ -188,104 +459,70 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     assert!(!text.contains("rationale:representation:0"));
     assert!(!text.contains("RATIONALE_SOURCE_BODY"));
 
-    let rationale = invoke(
-        &runtime,
-        "ResolveSources.[ { Rationale representation Single.0 } ]",
-    );
-    assert!(rationale.status.success(), "{:?}", rationale.stderr);
-    let rationale_text = String::from_utf8(rationale.stdout).unwrap();
-    assert!(rationale_text.starts_with("SourcesResolved."));
-    assert!(rationale_text.contains("rationale/representation/0.md"));
-    assert!(rationale_text.contains("RATIONALE_SOURCE_BODY"));
+    let rationale = scratch.answered("ResolveSources.[ { Rationale representation Single.0 } ]");
+    assert!(rationale.starts_with("SourcesResolved."));
+    assert!(rationale.contains("rationale/representation/0.md"));
+    assert!(rationale.contains("RATIONALE_SOURCE_BODY"));
     for request in [
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { Rationale representation Single.0 } ] [] [] }",
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Rationale representation Single.0 } ] [] }",
     ] {
-        let refusal = invoke(&runtime, request);
-        assert!(!refusal.status.success());
         assert_eq!(
-            presented_refusal(&refusal.stderr),
+            scratch.rejected(request),
             Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
                 "rationale:representation:0".into()
             )))
         );
     }
-    let ordinary = invoke(
-        &runtime,
+    let ordinary = scratch.answered(
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [] [] }",
     );
-    assert!(ordinary.status.success(), "{:?}", ordinary.stderr);
-    let ordinary_text = String::from_utf8(ordinary.stdout).unwrap();
-    assert!(ordinary_text.starts_with("StartupComposed."));
-    assert!(!ordinary_text.contains("Rationale"));
-    assert!(!ordinary_text.contains("RATIONALE_SOURCE_BODY"));
+    assert!(ordinary.starts_with("StartupComposed."));
+    assert!(!ordinary.contains("Rationale"));
+    assert!(!ordinary.contains("RATIONALE_SOURCE_BODY"));
 
-    for (_, body) in state_modules {
+    for (_, body) in STATE_MODULES {
         assert!(!text.contains(body), "State entered startup composition");
     }
-    let state_user = invoke(
-        &runtime,
+    let state_user = scratch.answered(
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { State hosts Single.0 } ] [] }",
     );
-    assert!(state_user.status.success());
-    let state_user_text = String::from_utf8(state_user.stdout).unwrap();
-    assert!(state_user_text.contains("EXACT_HOSTS_STATE"));
-    assert!(state_user_text.contains("field-belief"));
-    assert!(state_user_text.contains("state/hosts/0.md"));
-    let state_system = invoke(
-        &runtime,
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] [] [] }",
-    );
-    assert!(!state_system.status.success());
+    assert!(state_user.contains("EXACT_HOSTS_STATE"));
+    assert!(state_user.contains("field-belief"));
+    assert!(state_user.contains("state/hosts/0.md"));
     assert_eq!(
-        presented_refusal(&state_system.stderr),
+        scratch.rejected(
+            "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] [] [] }",
+        ),
         Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
             "state:hosts:0".into()
         )))
     );
-    let modules = invoke(&runtime, "ModulesVerbose");
-    assert!(modules.status.success());
-    let module_text = String::from_utf8_lossy(&modules.stdout);
-    assert!(module_text.starts_with("ModulesVerbose."));
-    assert_eq!(module_text.matches("State").count(), state_modules.len());
-    for (subject, _) in state_modules {
-        assert!(module_text.contains(subject));
+    let modules = scratch.answered("ModulesVerbose");
+    assert!(modules.starts_with("ModulesVerbose."));
+    assert_eq!(modules.matches("State").count(), STATE_MODULES.len());
+    for (subject, _) in STATE_MODULES {
+        assert!(modules.contains(subject));
     }
-    for (subject, body) in state_modules {
-        let state = invoke(
-            &runtime,
-            &format!("ResolveSources.[ {{ State {subject} Single.0 }} ]"),
-        );
-        assert!(state.status.success());
-        assert!(String::from_utf8_lossy(&state.stdout).contains(body));
+    for (subject, body) in STATE_MODULES {
+        let state = scratch.answered(&format!("ResolveSources.[ {{ State {subject} Single.0 }} ]"));
+        assert!(state.contains(body));
     }
+    assert!(matches!(
+        scratch.rejected("ResolveSources.[ { State absent Single.0 } ]"),
+        Refusal::UnknownModule(_)
+    ));
+    let sources = scratch.answered("ResolveSources.[ { Compensation illustration Single.0 } ]");
+    assert!(sources.contains("compensation/illustration/0.md"));
+    assert!(sources.contains("rationale/representation/0.md"));
+    let current_psyche_revision = "a".repeat(40);
     assert!(
-        !invoke(&runtime, "ResolveSources.[ { State absent Single.0 } ]")
-            .status
-            .success()
+        scratch
+            .answered("ResolveSources.[ { Intent seat Single.0 } ]")
+            .contains(&current_psyche_revision)
     );
-    let sources = invoke(
-        &runtime,
-        "ResolveSources.[ { Compensation illustration Single.0 } ]",
-    );
-    assert!(sources.status.success());
-    let source_text = String::from_utf8_lossy(&sources.stdout);
-    assert!(source_text.contains("compensation/illustration/0.md"));
-    assert!(source_text.contains("rationale/representation/0.md"));
-    let psyche_sources = invoke(&runtime, "ResolveSources.[ { Intent seat Single.0 } ]");
-    assert!(psyche_sources.status.success());
-    assert!(String::from_utf8_lossy(&psyche_sources.stdout).contains(&current_psyche_revision));
-    let prefix = invoke(&runtime, "ResolveSources.[ { Vision wire Pair.{ 0 3 } } ]");
-    assert!(prefix.status.success());
-    let reply = Potential::<Output>::from(String::from_utf8(prefix.stdout).unwrap())
-        .actualize(&mut Budget {
-            remaining: 1_048_576,
-            reader: ReaderBudget::try_from(1_048_576).unwrap(),
-            depth: 0,
-            maximum_depth: 1024,
-        })
-        .unwrap();
-    let Output::SourcesResolved(rows) = reply else {
+    let Output::SourcesResolved(rows) = scratch.typed("ResolveSources.[ { Vision wire Pair.{ 0 3 } } ]")
+    else {
         panic!("expected a typed sources reply");
     };
     let [row] = rows.as_slice() else {
@@ -299,34 +536,28 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     assert_eq!(row.source_relative_path.0, "vision/wire/0.3.2.md");
     assert_eq!(
         row.source_sha256.0,
-        format!("{:x}", Sha256::digest(wire_selected))
+        format!("{:x}", Sha256::digest(WIRE_SELECTED))
     );
-    let role = invoke(&runtime, "ComposeRole.{ book ClaudeAgent }");
-    assert!(role.status.success());
-    let role_text = String::from_utf8_lossy(&role.stdout);
-    assert!(role_text.contains("Only."));
-    assert!(role_text.contains("EXACT_USER_BODY"));
-    for (_, body) in state_modules {
-        assert!(!role_text.contains(body), "State entered role composition");
+    let role = scratch.answered(COMPOSE_BOOK);
+    assert!(role.contains("Only."));
+    assert!(role.contains("EXACT_USER_BODY"));
+    assert!(role.contains(r#"{"message":{"usage":{"input_tokens":2}}}"#));
+    for (_, body) in STATE_MODULES {
+        assert!(!role.contains(body), "State entered role composition");
     }
-    let state_role = invoke(&runtime, "ComposeRole.{ statebook ClaudeAgent }");
-    assert!(state_role.status.success());
-    assert!(String::from_utf8_lossy(&state_role.stdout).contains("EXACT_HOSTS_STATE"));
-    assert!(
-        String::from_utf8_lossy(&role.stdout)
-            .contains(r#"{"message":{"usage":{"input_tokens":2}}}"#)
-    );
-    let stage = base.join("role-projection");
+    assert!(scratch.answered(COMPOSE_STATEBOOK).contains("EXACT_HOSTS_STATE"));
+
+    let stage = scratch.path("role-projection");
     let packet_path = ".claude/agents/book.md";
     let project = |destinations: &str| {
         Command::new(env!("CARGO_BIN_EXE_curriculum-project"))
             .arg(format!(
-                "ProjectRoles.{{ {} {} [ {destinations} ] }}",
-                socket.display(),
+                "{{ {} 10000 {} [ {destinations} ] }}",
+                sockets.public.display(),
                 stage.display()
             ))
             .output()
-            .unwrap()
+            .expect("the projection runs")
     };
     let book = format!("{{ {{ book ClaudeAgent }} {packet_path} }}");
     let projected = project(&book);
@@ -355,33 +586,25 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ «/tmp/arbitrary.md» ] [] }",
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ «inline prompt text» ] [] }",
     ] {
-        assert!(!invoke(&runtime, old).status.success(), "accepted {old}");
+        assert!(
+            !scratch.run(PUBLIC_CLI, old).status.success(),
+            "accepted {old}"
+        );
     }
-    assert!(!base.join("tools").exists());
-    assert!(!base.join(".claude").exists());
-    write_source(
-        roots[2].join("compensation/illustration/0.md"),
-        "CHANGED_SOURCE",
-    )
-    .unwrap();
-    let changed = invoke(
-        &runtime,
+    assert!(!scratch.path("tools").exists());
+    assert!(!scratch.path(".claude").exists());
+
+    let [_, _, field] = scratch.roots();
+    written(field.join("compensation/illustration/0.md"), "CHANGED_SOURCE");
+    let changed = scratch.answered(
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] }",
     );
-    assert!(
-        changed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&changed.stderr)
-    );
-    let changed_text = String::from_utf8(changed.stdout).unwrap();
-    assert!(changed_text.starts_with("StartupComposed."));
-    assert!(changed_text.contains("CHANGED_SOURCE"));
-    assert!(!changed_text.contains("EXACT_USER_BODY"));
-    let changed_role = invoke(&runtime, "ComposeRole.{ book ClaudeAgent }");
-    assert!(changed_role.status.success());
-    let changed_role_text = String::from_utf8(changed_role.stdout).unwrap();
-    assert!(changed_role_text.contains("CHANGED_SOURCE"));
-    assert!(!changed_role_text.contains("EXACT_USER_BODY"));
+    assert!(changed.starts_with("StartupComposed."));
+    assert!(changed.contains("CHANGED_SOURCE"));
+    assert!(!changed.contains("EXACT_USER_BODY"));
+    let changed_role = scratch.answered(COMPOSE_BOOK);
+    assert!(changed_role.contains("CHANGED_SOURCE"));
+    assert!(!changed_role.contains("EXACT_USER_BODY"));
     let refused_batch = project(&format!(
         "{book} {{ {{ missing ClaudeAgent }} .claude/agents/missing.md }}"
     ));
@@ -403,36 +626,23 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
             .unwrap()
             .contains("CHANGED_SOURCE")
     );
-    write_source(
-        roots[2].join("compensation/illustration/0.md"),
+
+    written(
+        field.join("compensation/illustration/0.md"),
         "{{ missing_variable }}",
-    )
-    .unwrap();
+    );
     for request in [
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] }",
-        "ComposeRole.{ book ClaudeAgent }",
+        COMPOSE_BOOK,
     ] {
-        let refused = invoke(&runtime, request);
-        assert!(!refused.status.success());
         assert_eq!(
-            module_fault(presented_refusal(&refused.stderr)),
+            module_fault(scratch.rejected(request)),
             ModuleFault::Template(TemplateFault::UnresolvedVariable)
         );
-        // The default CLI presents a refusal on stderr. Read the wire itself
-        // to assert its typed shape independently of that presentation.
-        use datom_codec::{Actualizing, Budget, Potential};
-        use protos::ReaderBudget;
-        let input = Potential::<signal_curriculum_nexus::Input>::from(request)
-            .actualize(&mut Budget {
-                remaining: 1_048_576,
-                reader: ReaderBudget::try_from(1_048_576).unwrap(),
-                depth: 0,
-                maximum_depth: 1024,
-            })
-            .unwrap();
-        let output = signal_reply(&socket, &input);
-        let Output::Rejected(refusal) = output else {
-            panic!("expected a refusal, found {output:?}");
+        // The same refusal read from the Nexus's own socket, apart from the
+        // translator's text.
+        let Output::Rejected(refusal) = public_answer(&sockets.public, decoded(request)) else {
+            panic!("expected a refusal on the wire");
         };
         assert_eq!(
             module_fault(refusal),
@@ -441,29 +651,286 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     }
 }
 
-fn write_source(
-    path: impl AsRef<std::path::Path>,
-    contents: impl AsRef<[u8]>,
-) -> std::io::Result<()> {
-    let path = path.as_ref();
-    fs::create_dir_all(path.parent().unwrap())?;
-    fs::write(path, contents)
+#[test]
+fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last() {
+    let scratch = Scratch::made();
+    let sockets = scratch.sockets();
+    let pair = Pair::started(
+        &scratch,
+        &[&sockets.meta, &sockets.translator, &sockets.meta_translator],
+    );
+    let required = scratch.required();
+    let names = [
+        meta::SettingName::PsycheRepository,
+        meta::SettingName::MindContext,
+        meta::SettingName::FieldContext,
+        meta::SettingName::RefreshProgram,
+        meta::SettingName::RecordsDirectory,
+    ];
+    assert_eq!(
+        scratch.observed(),
+        meta::CurrentConfiguration {
+            configuration_revision: meta::ConfigurationRevision(0),
+            set_vector: vec![],
+            readiness: meta::Readiness::Awaiting(names.to_vec()),
+        }
+    );
+    assert!(scratch.matrix().exists(), "the first use is kept");
+    assert!(!sockets.public.exists());
+    assert!(!scratch.run(PUBLIC_CLI, "ModulesVerbose").status.success());
+
+    for (index, set) in required.iter().enumerate() {
+        assert!(!sockets.public.exists(), "published before it is Ready");
+        let readiness = match names[index + 1..].to_vec() {
+            awaited if awaited.is_empty() => meta::Readiness::Ready,
+            awaited => meta::Readiness::Awaiting(awaited),
+        };
+        let revision = i64::try_from(index).expect("a small index");
+        assert_eq!(
+            scratch.configured(Some(revision), set.clone()),
+            meta::Output::Configured(meta::ConfiguredState {
+                set: set.clone(),
+                configuration_revision: meta::ConfigurationRevision(revision + 1),
+                readiness,
+            })
+        );
+    }
+    assert!(sockets.public.exists(), "answered Ready once published");
+    assert!(scratch.answered("ModulesVerbose").starts_with("ModulesVerbose."));
+    assert_eq!(
+        scratch.rejected(COMPOSE_STATEBOOK),
+        Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
+    );
+
+    assert!(matches!(
+        scratch.configured(None, scratch.roles_file()),
+        meta::Output::Configured(_)
+    ));
+    assert!(scratch.answered(COMPOSE_STATEBOOK).contains("EXACT_HOSTS_STATE"));
+    // The roles are read when their file is set, and not again by a call:
+    // a file changed under them changes nothing until it is set again.
+    written(scratch.path("roles.datom"), "not roles");
+    assert!(scratch.answered(COMPOSE_STATEBOOK).contains("EXACT_HOSTS_STATE"));
+    assert!(matches!(
+        scratch.configured(None, scratch.roles_file()),
+        meta::Output::Configured(_)
+    ));
+    assert!(matches!(
+        scratch.rejected(COMPOSE_STATEBOOK),
+        Refusal::RegistryUnavailable(RegistryFailure::Unreadable(_))
+    ));
+    written(scratch.path("roles.datom"), ROLES);
+    assert!(matches!(
+        scratch.configured(None, scratch.roles_file()),
+        meta::Output::Configured(_)
+    ));
+    assert!(matches!(
+        scratch.configured(None, meta::Set::RolesFile(None)),
+        meta::Output::Configured(_)
+    ));
+    assert_eq!(
+        scratch.rejected(COMPOSE_STATEBOOK),
+        Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
+    );
+
+    let current = scratch.observed();
+    assert_eq!(
+        current.configuration_revision,
+        meta::ConfigurationRevision(9)
+    );
+    assert_eq!(
+        scratch.configured(Some(4), scratch.roles_file()),
+        meta::Output::ConfigureRefused(meta::ConfigurationRefusal::StaleRevision(
+            meta::StaleRevision {
+                configuration_revision_option: Some(meta::ConfigurationRevision(4)),
+                configuration_revision: meta::ConfigurationRevision(9),
+            }
+        ))
+    );
+    assert_eq!(scratch.observed(), current, "a stale Configure changes nothing");
+
+    pair.stopped();
+    let _reopened = Pair::started(
+        &scratch,
+        &[
+            &sockets.meta,
+            &sockets.public,
+            &sockets.translator,
+            &sockets.meta_translator,
+        ],
+    );
+    assert_eq!(scratch.observed(), current, "the Matrix keeps the configuration");
+    assert_eq!(
+        scratch.rejected(COMPOSE_STATEBOOK),
+        Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
+    );
 }
 
-fn signal_reply(
-    socket: &std::path::Path,
-    input: &signal_curriculum_nexus::Input,
-) -> signal_curriculum_nexus::Output {
-    use std::io::{Read, Write};
-    let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
-    let request = rkyv::to_bytes::<rkyv::rancor::Error>(input).unwrap();
-    stream
-        .write_all(&u32::try_from(request.len()).unwrap().to_be_bytes())
-        .unwrap();
-    stream.write_all(&request).unwrap();
-    let mut length = [0; 4];
-    stream.read_exact(&mut length).unwrap();
-    let mut reply = vec![0; u32::from_be_bytes(length) as usize];
-    stream.read_exact(&mut reply).unwrap();
-    rkyv::from_bytes::<signal_curriculum_nexus::Output, rkyv::rancor::Error>(&reply).unwrap()
+#[test]
+fn a_kept_configuration_outlasts_a_restart_and_a_changed_deployment() {
+    let scratch = Scratch::made();
+    scratch.deployed(&scratch.settings());
+    let sockets = scratch.sockets();
+    let ready: [&Path; 4] = [
+        &sockets.meta,
+        &sockets.public,
+        &sockets.translator,
+        &sockets.meta_translator,
+    ];
+    let pair = Pair::started(&scratch, &ready);
+    let kept = scratch.observed();
+    assert_eq!(kept.readiness, meta::Readiness::Ready);
+    pair.stopped();
+
+    scratch.deployed(&scratch.required());
+    let _reopened = Pair::started(&scratch, &ready);
+    assert_eq!(
+        scratch.observed(),
+        kept,
+        "a place's deployment is read at its first use alone"
+    );
+    assert!(scratch.answered(COMPOSE_STATEBOOK).contains("EXACT_HOSTS_STATE"));
+}
+
+#[test]
+fn an_undecodable_deployment_is_reported_and_nothing_is_kept() {
+    let scratch = Scratch::made();
+    fs::write(scratch.deployment(), b"not a Signal of settings").expect("a broken deployment");
+    let sockets = scratch.sockets();
+    let pair = Pair::started(
+        &scratch,
+        &[&sockets.meta, &sockets.translator, &sockets.meta_translator],
+    );
+    let unset = scratch.observed();
+    assert_eq!(unset.configuration_revision, meta::ConfigurationRevision(0));
+    assert!(unset.set_vector.is_empty());
+    assert!(!sockets.public.exists());
+    assert!(
+        scratch.reported().contains("Curriculum keeps no configuration"),
+        "the deployment's fault is reported:\n{}",
+        scratch.reported()
+    );
+    pair.stopped();
+
+    scratch.deployed(&scratch.settings());
+    let _redeployed = Pair::started(
+        &scratch,
+        &[
+            &sockets.meta,
+            &sockets.public,
+            &sockets.translator,
+            &sockets.meta_translator,
+        ],
+    );
+    let taken = scratch.observed();
+    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(6));
+    assert_eq!(taken.readiness, meta::Readiness::Ready);
+}
+
+#[test]
+fn a_deployment_linked_to_nothing_is_reported_and_taken_once_its_target_is_there() {
+    let scratch = Scratch::made();
+    let target = scratch.path("deployments/curriculum.deployment");
+    fs::create_dir_all(target.parent().expect("the target's directory"))
+        .expect("the deployments directory");
+    std::os::unix::fs::symlink(&target, scratch.deployment()).expect("a link to nothing");
+    let sockets = scratch.sockets();
+    let pair = Pair::started(
+        &scratch,
+        &[&sockets.meta, &sockets.translator, &sockets.meta_translator],
+    );
+    let unset = scratch.observed();
+    assert_eq!(unset.configuration_revision, meta::ConfigurationRevision(0));
+    assert!(unset.set_vector.is_empty());
+    assert!(!sockets.public.exists());
+    assert!(
+        scratch.reported().contains("could not be read"),
+        "the deployment's fault is reported:\n{}",
+        scratch.reported()
+    );
+    pair.stopped();
+
+    scratch.deployed(&scratch.settings());
+    assert!(target.exists(), "the deployment is written through its link");
+    let _repaired = Pair::started(
+        &scratch,
+        &[
+            &sockets.meta,
+            &sockets.public,
+            &sockets.translator,
+            &sockets.meta_translator,
+        ],
+    );
+    let taken = scratch.observed();
+    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(6));
+    assert_eq!(taken.readiness, meta::Readiness::Ready);
+}
+
+#[test]
+fn a_declaration_that_places_no_module_is_reported_when_first_read() {
+    let scratch = Scratch::made();
+    scratch.declared("{ { Spirit audit Single.0 } «spirit/audit/0.md» }");
+    scratch.deployed(&scratch.settings());
+    let sockets = scratch.sockets();
+    let _pair = Pair::started(
+        &scratch,
+        &[
+            &sockets.meta,
+            &sockets.public,
+            &sockets.translator,
+            &sockets.meta_translator,
+        ],
+    );
+    let finding = "spirit/audit/0.md";
+    for _ in 0..2 {
+        let modules = scratch.answered("ModulesVerbose");
+        assert!(modules.starts_with("ModulesVerbose."));
+        assert!(!modules.contains("audit"));
+    }
+    assert_eq!(
+        scratch.reported().matches(finding).count(),
+        1,
+        "the finding is reported once while it stands:\n{}",
+        scratch.reported()
+    );
+}
+
+/// The fault of the held module that a refusal names.
+fn module_fault(refusal: Refusal) -> ModuleFault {
+    let Refusal::SourceIntegrity(IntegrityFailure::HeldModule(held)) = refusal else {
+        panic!("expected the fault of a held module, found {refusal:?}");
+    };
+    held.module_fault
+}
+
+/// The one answer the Nexus's public socket gives `input`, greeted and
+/// followed to its end as the translator reads it.
+fn public_answer(socket: &Path, input: signal_curriculum_nexus::Input) -> Output {
+    let stream = UnixStream::connect(socket).expect("the public socket accepts");
+    let mut connection = QueryingConnection::<signal_curriculum_nexus::Input, Output>::greeted(
+        stream,
+        Patience::Progress(DEADLINE),
+        FrameCapacity::from(signal::MAXIMUM_SIGNAL_BYTES),
+    )
+    .expect("the contract is settled");
+    connection.open(input).expect("the exchange opens");
+    let mut answers = Vec::new();
+    connection
+        .follow::<ExchangeError>(|output| {
+            answers.push(output);
+            Ok(())
+        })
+        .expect("the exchange ends completed");
+    let [answer] = <[Output; 1]>::try_from(answers).expect("exactly one answer");
+    answer
+}
+
+fn written(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) {
+    let path = path.as_ref();
+    fs::create_dir_all(path.parent().expect("a file's directory")).expect("its directory");
+    fs::write(path, contents).expect("the fixture is written");
+}
+
+fn text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
 }

@@ -8,21 +8,11 @@ use crate::{
 };
 use signal_curriculum_nexus::{
     Flow_Data, FlowId, ModuleKind, ModuleSelector, RecordFailure, RecordFault,
-    RecordsPayloadSha256, RecordsText, Refusal, RegistryFailure, RequestFault, Setting,
+    RecordsPayloadSha256, RecordsText, Refusal, RequestFault,
     StartupComposition, StartupPlacement, StartupSelection, SystemPayloadSha256, SystemText,
     UserPayloadSha256, UserText,
 };
-use std::{
-    collections::BTreeSet,
-    path::{Path, PathBuf},
-};
-
-/// The directory the records of remembered flows are read from, as the environment names it.
-pub(crate) fn records_directory() -> Result<PathBuf, RegistryFailure> {
-    std::env::var_os("CURRICULUM_RECORDS_DIR")
-        .map(PathBuf::from)
-        .ok_or(RegistryFailure::Unset(Setting::RecordsDirectory))
-}
+use std::{collections::BTreeSet, path::Path};
 
 pub fn compose(
     registry: &SkillRegistry,
@@ -196,49 +186,4 @@ fn flow_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-}
-
-#[cfg(test)]
-mod tests {
-    use super::records_directory;
-    use signal_curriculum_nexus::{RegistryFailure, Setting};
-    use std::process::{Command, Stdio};
-
-    const SET: &str = "CURRICULUM_RECORDS_DIR";
-    const CASE: &str = "CURRICULUM_RECORDS_CASE";
-
-    /// The environment of one process cannot be changed by safe code, so each case
-    /// runs this test binary again on the probe alone, in the environment it names.
-    #[test]
-    fn the_records_directory_is_the_environments_or_unset() {
-        for (case, directory) in [("unset", None), ("set", Some("/records"))] {
-            let mut command = Command::new(std::env::current_exe().unwrap());
-            command
-                .args([
-                    "--exact",
-                    "startup::tests::records_directory_probe",
-                    "--nocapture",
-                ])
-                .stdout(Stdio::null())
-                .env_clear()
-                .env(CASE, case);
-            if let Some(directory) = directory {
-                command.env(SET, directory);
-            }
-            assert!(command.status().unwrap().success(), "{case}");
-        }
-    }
-
-    /// The child of the test above; alone it checks nothing.
-    #[test]
-    fn records_directory_probe() {
-        match std::env::var(CASE).as_deref() {
-            Ok("unset") => assert_eq!(
-                records_directory(),
-                Err(RegistryFailure::Unset(Setting::RecordsDirectory))
-            ),
-            Ok("set") => assert_eq!(records_directory(), Ok("/records".into())),
-            _ => {}
-        }
-    }
 }

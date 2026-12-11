@@ -1,6 +1,7 @@
-//! Curriculum's own file formats, its Memory and its Emission are generated
-//! from curriculum.ethos, memory.ethos and emission.ethos by ethos-zero; the
-//! committed Rust must equal fresh generation.
+//! Curriculum's own file formats, its Emission and its Matrix are generated
+//! from curriculum.ethos, emission.ethos and matrix.ethos by ethos-zero, with
+//! the publication and projection formats; the committed Rust must equal
+//! fresh generation.
 
 use ethos_zero::{Actualizing, File, Generating, Potential};
 
@@ -8,8 +9,8 @@ fn main() {
     let root = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("manifest"));
     for (source_path, generated_path) in [
         ("curriculum.ethos", "src/generated.rs"),
-        ("memory.ethos", "src/memory.rs"),
         ("emission.ethos", "src/emission.rs"),
+        ("matrix.ethos", "src/matrix.rs"),
         ("publication.ethos", "src/publication_types.rs"),
         ("projection.ethos", "src/projection_types.rs"),
     ] {

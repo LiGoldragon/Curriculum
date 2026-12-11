@@ -1,0 +1,309 @@
+//! Curriculum's configuration: the revision it is at and each setting that
+//! is set, one `Set` each in `SettingName` order, as its Matrix keeps it.
+//! A Configure sets one value under the revision. The three context
+//! repositories, the refresh program and the records directory make it
+//! Ready; the roles file is optional, and `RolesFile.None` clears it. A
+//! path is kept as it was given: a value that cannot be used is reported
+//! where it is used.
+
+use std::path::PathBuf;
+
+use meta_signal_curriculum_nexus::{
+    ConfigurationRevision, CurrentConfiguration, Path, Readiness, Set, SettingName, StaleRevision,
+};
+
+use crate::emission::RefreshProgram;
+pub use crate::matrix::StoredConfiguration;
+use crate::registry::SourceConfiguration;
+
+/// The settings a Ready configuration holds, in `SettingName` order.
+const REQUIRED: [SettingName; 5] = [
+    SettingName::PsycheRepository,
+    SettingName::MindContext,
+    SettingName::FieldContext,
+    SettingName::RefreshProgram,
+    SettingName::RecordsDirectory,
+];
+
+/// The name of the setting a value sets.
+pub trait SettingNaming {
+    fn setting_name(&self) -> SettingName;
+}
+
+impl SettingNaming for Set {
+    fn setting_name(&self) -> SettingName {
+        match self {
+            Set::PsycheRepository(_) => SettingName::PsycheRepository,
+            Set::MindContext(_) => SettingName::MindContext,
+            Set::FieldContext(_) => SettingName::FieldContext,
+            Set::RefreshProgram(_) => SettingName::RefreshProgram,
+            Set::RecordsDirectory(_) => SettingName::RecordsDirectory,
+            Set::RolesFile(_) => SettingName::RolesFile,
+        }
+    }
+}
+
+/// A setting's place in `SettingName` order.
+trait Ordinal {
+    fn ordinal(&self) -> usize;
+}
+
+impl Ordinal for SettingName {
+    fn ordinal(&self) -> usize {
+        match self {
+            SettingName::PsycheRepository => 0,
+            SettingName::MindContext => 1,
+            SettingName::FieldContext => 2,
+            SettingName::RefreshProgram => 3,
+            SettingName::RecordsDirectory => 4,
+            SettingName::RolesFile => 5,
+        }
+    }
+}
+
+/// What a configuration is, what one Configure makes of it, and what it
+/// gives the registry, the records and the roles.
+pub trait Configuring: Sized {
+    /// The configuration of a place that has none yet: revision 0, nothing
+    /// set.
+    fn unset() -> Self;
+
+    /// This configuration with `set` applied at the next revision, when
+    /// `expected` is none or the revision it is at; otherwise the stale
+    /// revision, and nothing applied.
+    fn configured(
+        &self,
+        expected: Option<ConfigurationRevision>,
+        set: Set,
+    ) -> Result<Self, StaleRevision>;
+
+    /// Ready when every required setting is set; otherwise awaiting those
+    /// that are not, in `SettingName` order.
+    fn readiness(&self) -> Readiness;
+
+    /// Observe's answer: the revision, each setting that is set and the
+    /// readiness.
+    fn current(&self) -> CurrentConfiguration;
+
+    /// The three context repositories and the refresh program, once all
+    /// four are set.
+    fn sources(&self) -> Option<SourceConfiguration>;
+
+    /// The directory the remembered flows' records are read from.
+    fn records_directory(&self) -> Option<PathBuf>;
+
+    /// The roles file, when one is set.
+    fn roles_file(&self) -> Option<PathBuf>;
+}
+
+impl Configuring for StoredConfiguration {
+    fn unset() -> Self {
+        Self {
+            configuration_revision: ConfigurationRevision(0),
+            set_vector: Vec::new(),
+        }
+    }
+
+    fn configured(
+        &self,
+        expected: Option<ConfigurationRevision>,
+        set: Set,
+    ) -> Result<Self, StaleRevision> {
+        if expected
+            .as_ref()
+            .is_some_and(|revision| *revision != self.configuration_revision)
+        {
+            return Err(StaleRevision {
+                configuration_revision_option: expected,
+                configuration_revision: self.configuration_revision,
+            });
+        }
+        let name = set.setting_name();
+        let mut set_vector: Vec<Set> = self
+            .set_vector
+            .iter()
+            .filter(|kept| kept.setting_name() != name)
+            .cloned()
+            .collect();
+        if set != Set::RolesFile(None) {
+            let place = set_vector
+                .iter()
+                .position(|kept| kept.setting_name().ordinal() > name.ordinal())
+                .unwrap_or(set_vector.len());
+            set_vector.insert(place, set);
+        }
+        Ok(Self {
+            configuration_revision: ConfigurationRevision(self.configuration_revision.0 + 1),
+            set_vector,
+        })
+    }
+
+    fn readiness(&self) -> Readiness {
+        let awaiting: Vec<SettingName> = REQUIRED
+            .into_iter()
+            .filter(|name| {
+                !self
+                    .set_vector
+                    .iter()
+                    .any(|set| set.setting_name() == *name)
+            })
+            .collect();
+        if awaiting.is_empty() {
+            Readiness::Ready
+        } else {
+            Readiness::Awaiting(awaiting)
+        }
+    }
+
+    fn current(&self) -> CurrentConfiguration {
+        CurrentConfiguration {
+            configuration_revision: self.configuration_revision,
+            set_vector: self.set_vector.clone(),
+            readiness: self.readiness(),
+        }
+    }
+
+    fn sources(&self) -> Option<SourceConfiguration> {
+        let mut psyche = None;
+        let mut mind = None;
+        let mut field = None;
+        let mut refresh = None;
+        for set in &self.set_vector {
+            match set {
+                Set::PsycheRepository(path) => psyche = Some(path.buf()),
+                Set::MindContext(path) => mind = Some(path.buf()),
+                Set::FieldContext(path) => field = Some(path.buf()),
+                Set::RefreshProgram(Path(program)) => {
+                    refresh = Some(RefreshProgram(program.clone()))
+                }
+                Set::RecordsDirectory(_) | Set::RolesFile(_) => {}
+            }
+        }
+        Some(SourceConfiguration {
+            roots: [psyche?, mind?, field?],
+            refresh_program: refresh?,
+        })
+    }
+
+    fn records_directory(&self) -> Option<PathBuf> {
+        self.set_vector.iter().find_map(|set| match set {
+            Set::RecordsDirectory(path) => Some(path.buf()),
+            _ => None,
+        })
+    }
+
+    fn roles_file(&self) -> Option<PathBuf> {
+        self.set_vector.iter().find_map(|set| match set {
+            Set::RolesFile(Some(path)) => Some(path.buf()),
+            _ => None,
+        })
+    }
+}
+
+/// A configured path, as the file system path it names.
+trait PathNaming {
+    fn buf(&self) -> PathBuf;
+}
+
+impl PathNaming for Path {
+    fn buf(&self) -> PathBuf {
+        PathBuf::from(&self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn path(text: &str) -> Path {
+        Path(text.into())
+    }
+
+    fn configured(sets: Vec<Set>) -> StoredConfiguration {
+        sets.into_iter()
+            .fold(StoredConfiguration::unset(), |configuration, set| {
+                configuration.configured(None, set).unwrap()
+            })
+    }
+
+    #[test]
+    fn each_set_is_kept_once_in_setting_name_order_and_bumps_the_revision() {
+        let configuration = configured(vec![
+            Set::RolesFile(Some(path("/roles"))),
+            Set::RecordsDirectory(path("/records")),
+            Set::PsycheRepository(path("/psyche")),
+            Set::PsycheRepository(path("/psyche-2")),
+        ]);
+        assert_eq!(configuration.configuration_revision, ConfigurationRevision(4));
+        assert_eq!(
+            configuration.set_vector,
+            vec![
+                Set::PsycheRepository(path("/psyche-2")),
+                Set::RecordsDirectory(path("/records")),
+                Set::RolesFile(Some(path("/roles"))),
+            ]
+        );
+        assert_eq!(
+            configuration.readiness(),
+            Readiness::Awaiting(vec![
+                SettingName::MindContext,
+                SettingName::FieldContext,
+                SettingName::RefreshProgram,
+            ])
+        );
+    }
+
+    #[test]
+    fn five_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
+        let configuration = configured(vec![
+            Set::PsycheRepository(path("/psyche")),
+            Set::MindContext(path("/mind")),
+            Set::FieldContext(path("/field")),
+            Set::RefreshProgram(path("/refresh")),
+            Set::RecordsDirectory(path("/records")),
+            Set::RolesFile(Some(path("/roles"))),
+        ]);
+        assert_eq!(configuration.readiness(), Readiness::Ready);
+        assert_eq!(configuration.roles_file(), Some(PathBuf::from("/roles")));
+        assert_eq!(
+            configuration.sources(),
+            Some(SourceConfiguration {
+                roots: ["/psyche", "/mind", "/field"].map(PathBuf::from),
+                refresh_program: RefreshProgram("/refresh".into()),
+            })
+        );
+        assert_eq!(
+            configuration.records_directory(),
+            Some(PathBuf::from("/records"))
+        );
+        let cleared = configuration
+            .configured(None, Set::RolesFile(None))
+            .unwrap();
+        assert_eq!(cleared.roles_file(), None);
+        assert_eq!(cleared.set_vector.len(), 5);
+        assert_eq!(cleared.readiness(), Readiness::Ready);
+        assert_eq!(cleared.configuration_revision, ConfigurationRevision(7));
+    }
+
+    #[test]
+    fn a_stale_revision_applies_nothing() {
+        let configuration = configured(vec![Set::MindContext(path("/mind"))]);
+        assert_eq!(
+            configuration.configured(
+                Some(ConfigurationRevision(0)),
+                Set::FieldContext(path("/field"))
+            ),
+            Err(StaleRevision {
+                configuration_revision_option: Some(ConfigurationRevision(0)),
+                configuration_revision: ConfigurationRevision(1),
+            })
+        );
+        let next = configuration
+            .configured(
+                Some(ConfigurationRevision(1)),
+                Set::FieldContext(path("/field")),
+            )
+            .unwrap();
+        assert_eq!(next.configuration_revision, ConfigurationRevision(2));
+    }
+}

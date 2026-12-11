@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.3.30"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -9,18 +9,53 @@ description = "Curriculum skill registry and Nexus."
 publish = false
 build = "build.rs"
 
+# `datom` reads and writes Curriculum's own files as datom: its sources'
+# declarations, its roles file and the offline tools' requests. `text` is
+# its translator's: the shared serving's text lanes, the pair launcher, the
+# two CLIs and the deployment compiler, and the refresh program the
+# translator runs for the Nexus.
 [features]
 default = []
-datom = ["dep:datom-codec", "dep:protos", "signal-curriculum-nexus/datom"]
+datom = ["dep:datom-codec", "dep:protos", "signal-curriculum-nexus/datom", "meta-signal-curriculum-nexus/datom"]
+text = ["datom", "dep:translator-client", "dep:translator-serving", "dep:translator-contract", "translator-client/datom", "translator-serving/text", "shared-translator/text", "signal-curriculum-nexus/translating", "meta-signal-curriculum-nexus/translating"]
 
-[[bin]]
-name = "curriculum"
-path = "src/main.rs"
-required-features = ["datom"]
-
+# The Nexus: it reads its bootstrap from the pair launcher and serves its
+# meta socket, and its public socket once its configuration is Ready.
 [[bin]]
 name = "curriculum-nexus"
-path = "src/nexus_main.rs"
+path = "src/bin/curriculum-nexus.rs"
+
+# The translator the pair launcher starts beside the Nexus.
+[[bin]]
+name = "curriculum-translator"
+path = "src/bin/curriculum-translator.rs"
+required-features = ["text"]
+
+# The public CLI: one datom request, answered as datom text.
+[[bin]]
+name = "curriculum"
+path = "src/bin/curriculum.rs"
+required-features = ["text"]
+
+# The meta CLI: Configure and Observe, as datom text.
+[[bin]]
+name = "curriculum-meta"
+path = "src/bin/curriculum-meta.rs"
+required-features = ["text"]
+
+# The pair launcher: a place, the two executables, the admission and the
+# text limits.
+[[bin]]
+name = "curriculum-pair"
+path = "src/bin/curriculum-pair.rs"
+required-features = ["text"]
+
+# A place's deployment, its settings as datom on standard input, compiled
+# into the Signal file its Nexus reads at its first start.
+[[bin]]
+name = "curriculum-compile-deployment"
+path = "src/bin/curriculum-compile-deployment.rs"
+required-features = ["text"]
 
 [[bin]]
 name = "curriculum-project"
@@ -39,35 +74,47 @@ required-features = ["datom"]
 
 [dependencies]
 sha2 = "=0.10.9"
-datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f", features = ["rkyv"], optional = true }
-nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "69946db066bb70bdbc1fd7dbf5e6c88dcf05c363" }
-# The wire contract: Input, Output and the Answering capabilities.
-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "213f10cca165c41dc2a68db8305ba7dd073d8bf4" }
-protos = { git = "https://github.com/LiGoldragon/protos", rev = "88d3cdb6a59ac7399c81a672e2c469a85e4743cb", optional = true }
+# The wire contracts: the ordinary one and the meta one.
+signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "034f61584b6ab0f4e58dd2cd797975b50840d0c0" }
+meta-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus", rev = "23173707211ae4a7b07e0f5d328b4aa79bcfd135" }
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461", default-features = false }
+nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4", default-features = false }
+nexus-exchange = { git = "https://github.com/LiGoldragon/nexus", rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4", default-features = false }
+nexus-querying = { git = "https://github.com/LiGoldragon/nexus", rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4", default-features = false }
+nexus-serving = { git = "https://github.com/LiGoldragon/nexus", rev = "2cfaf660a2ccbdae42f45579f29d97b51b3ff0a4", default-features = false }
+# The root translator crate stays at the commit nexus 2cfaf66 pins, so one
+# translator crate is in the graph.
+shared-translator = { package = "translator", git = "https://github.com/LiGoldragon/translator", rev = "834a40c484ebb35977ccfcac282afa8b8013a536", default-features = false, features = ["unix"] }
+translator-client = { git = "https://github.com/LiGoldragon/translator", rev = "08f3f45b7ef51dc00270a028387ce01cc609e8c0", default-features = false, optional = true }
+translator-serving = { git = "https://github.com/LiGoldragon/translator", rev = "08f3f45b7ef51dc00270a028387ce01cc609e8c0", default-features = false, optional = true }
+translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "08f3f45b7ef51dc00270a028387ce01cc609e8c0", default-features = false, optional = true }
+matrix-engine = { git = "https://github.com/LiGoldragon/matrix-engine", rev = "5cae50a" }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c", features = ["rkyv"], optional = true }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3", features = ["rkyv"], optional = true }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "signal", "time", "macros"] }
 # The build base builds mio with its default log feature everywhere; this crate carries that edge.
 mio = "1"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-meta-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus", rev = "41521e90149b1f1f5c7cab74bccbc804fd505b69" }
-rustix = { version = "=1.1.4", features = ["fs", "net", "process"] }
-
-# curriculum.ethos, memory.ethos and emission.ethos are generated into
-# src/generated.rs, src/memory.rs and src/emission.rs by ethos-zero; the build script fails when the committed Rust
-# differs from fresh generation. The rev string is the one Flow and the
-# contract write, so one ethos-zero source stands in every graph.
+# curriculum.ethos, emission.ethos, matrix.ethos, publication.ethos and
+# projection.ethos are generated into src/ by ethos-zero; the build script
+# fails when the committed Rust differs from fresh generation. The rev is the
+# one the contracts write, so one ethos-zero source stands in every graph.
 [build-dependencies]
-ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "970459d" }
+ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "e6081fccf52a60b8facd8f66b79f733f5e093689" }
 
 [dev-dependencies]
 tempfile = "3"
+# The pair's end, signalled as its service manager signals it, and the
+# runtime directory watched for its sockets.
+nix = { version = "0.30", features = ["signal"] }
+notify = "8.2.0"
 
 [[test]]
 name = "nexus_roundtrip"
 path = "tests/nexus_roundtrip.rs"
-required-features = ["datom"]
+required-features = ["text"]
 
 [[test]]
 name = "context_export"

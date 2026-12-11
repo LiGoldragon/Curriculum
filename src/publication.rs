@@ -19,7 +19,7 @@ use tokio::{
 use crate::{
     client::{BudgetedActualizing, ClientError, DatomFaulting, PresentsOutput},
     publication_types::{
-        Admission, AdmissionConfiguration, Announcement, Publication, PublicationDigest, Refusal,
+        Admission, AdmissionConfiguration, Publication, PublicationDigest, Refusal,
     },
 };
 
@@ -137,13 +137,15 @@ impl Listener {
         if text.len() > TEXT_BUDGET {
             return Admission::Refused(Refusal::Invalid);
         }
-        let Some(Announcement::PublicationReceived(publication)) =
-            std::str::from_utf8(text).ok().and_then(|text| {
-                Potential::<Announcement>::from(text)
-                    .actualize_with_limit(TEXT_BUDGET as i64)
-                    .ok()
-            })
-        else {
+        // The announcement is the publication itself. One that does not read
+        // as one, an announcement of the form before 0.4.0 among them, is
+        // reported and refused, and the next connection is served.
+        let Some(publication) = std::str::from_utf8(text).ok().and_then(|text| {
+            Potential::<Publication>::from(text)
+                .actualize_with_limit(TEXT_BUDGET as i64)
+                .ok()
+        }) else {
+            eprintln!("a publication announcement that is not a Publication was refused");
             return Admission::Refused(Refusal::Invalid);
         };
         let Some(digest) = publication.digest() else {
@@ -268,10 +270,16 @@ mod tests {
         let flat = format!("{{ sample/belief refs/heads/main {old} {new} }}\n");
         let digest = format!("{:x}", Sha256::digest(flat.as_bytes()));
         let event = |reference: &str, new: &str| {
-            format!("PublicationReceived.{{ {{ sample/belief {reference} }} {old} {new} }}\n")
+            format!("{{ {{ sample/belief {reference} }} {old} {new} }}\n")
         };
         assert!(matches!(
             listener.admit(event("refs/heads/main", &"z".repeat(40)).as_bytes()),
+            Admission::Refused(Refusal::Invalid)
+        ));
+        assert_eq!(fs::read_dir(storage.path()).unwrap().count(), 0);
+        let before = format!("PublicationReceived.{{ {{ sample/belief refs/heads/main }} {old} {new} }}\n");
+        assert!(matches!(
+            listener.admit(before.as_bytes()),
             Admission::Refused(Refusal::Invalid)
         ));
         assert_eq!(fs::read_dir(storage.path()).unwrap().count(), 0);
