@@ -53,8 +53,9 @@ ComposeRole and ComposeMatchedStartup. The former edit/rebuild/check/file-projec
 SYSTEM/USER references. `ComposeMatchedStartup` uses the same registry and
 renderer and additionally echoes the selectors, maps them to placed parts,
 and returns those parts and provenance. A module title spells all three
-numbers; the prelude retains the declared name. Spirit and intent must be
-SYSTEM, and startup requires both kinds. Both producers concatenate
+numbers; the prelude retains the declared name. Startup requires SYSTEM
+Intent. Spirit is optional and goes in SYSTEM when selected; Rationale
+goes in USER when selected. Both producers concatenate
 per-flow words and notion records in the supplied flow order and exclude
 vision-stage and archived records. Records have their own payload digest.
 

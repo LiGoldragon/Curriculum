@@ -496,11 +496,39 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
             "rationale:representation:0".into()
         )))
     );
-    let explicit = scratch.answered(
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Rationale representation Single.0 } ] [] }",
+    let Output::StartupComposed(explicit) = scratch.typed(
+        "ComposeStartup.{ { Operation Book } Claude [ { Intent seat Single.0 } ] [ { Rationale representation Single.0 } ] [] }",
+    ) else {
+        panic!("ordinary startup accepts Intent without Spirit");
+    };
+    assert!(!explicit.system_text.0.contains("RATIONALE_SOURCE_BODY"));
+    assert!(explicit.user_text.0.contains("RATIONALE_SOURCE_BODY"));
+    let Output::MatchedStartupComposed(matched) = scratch.typed(
+        "ComposeMatchedStartup.{ { Operation Book } Claude [ { intent:seat:0 System } { rationale:representation:0 User } ] [] }",
+    ) else {
+        panic!("matched startup accepts Intent without Spirit");
+    };
+    assert_eq!(
+        matched.system_payload_sha256,
+        explicit.system_payload_sha256
     );
-    assert!(explicit.starts_with("StartupComposed."));
-    assert!(explicit.contains("RATIONALE_SOURCE_BODY"));
+    assert_eq!(matched.user_payload_sha256, explicit.user_payload_sha256);
+    assert_eq!(matched.user_parts.0.len(), 1);
+    assert!(
+        matched.user_parts.0[0]
+            .native_part_text
+            .0
+            .contains("RATIONALE_SOURCE_BODY")
+    );
+    for request in [
+        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } ] [ { Rationale representation Single.0 } ] [] }",
+        "ComposeMatchedStartup.{ { Operation Book } Claude [ { spirit:core:0 System } { rationale:representation:0 User } ] [] }",
+    ] {
+        assert_eq!(
+            scratch.rejected(request),
+            Refusal::InvalidRequest(RequestFault::NoSpiritOrIntent)
+        );
+    }
     let ordinary = scratch.answered(
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [] [] }",
     );

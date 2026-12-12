@@ -7,7 +7,7 @@ use crate::{
     startup_metadata::sha256,
 };
 use signal_curriculum_nexus::{
-    Flow_Data, FlowId, ModuleKind, ModuleSelector, RecordFailure, RecordFault,
+    ContextProvenance, Flow_Data, FlowId, ModuleKind, ModuleSelector, RecordFailure, RecordFault,
     RecordsPayloadSha256, RecordsText, Refusal, RequestFault, StartupComposition, StartupPlacement,
     StartupSelection, SystemPayloadSha256, SystemText, UserPayloadSha256, UserText,
 };
@@ -55,16 +55,12 @@ pub fn compose(
         .map_err(Refusal::SourceIntegrity)?;
     let mut system = ModuleContext::default();
     let mut user = ModuleContext::default();
-    let mut spirit = false;
-    let mut intent = false;
     let mut provenance = Vec::new();
     for source in snapshot {
         let placement = module_placement(&source.identity.module_kind);
         let module = registry
             .describe(&source)
             .map_err(Refusal::SourceIntegrity)?;
-        spirit |= module.module_identity.module_kind == ModuleKind::Spirit;
-        intent |= module.module_identity.module_kind == ModuleKind::Intent;
         let output = match placement {
             StartupPlacement::System => &mut system,
             StartupPlacement::User => &mut user,
@@ -77,9 +73,7 @@ pub fn compose(
             .map_err(Refusal::SourceIntegrity)?;
         provenance.push(rendered.provenance(module, placement, ordinal, rendering));
     }
-    if !spirit || !intent {
-        return Err(invalid_request(RequestFault::NoSpiritOrIntent));
-    }
+    require_system_intent(&provenance)?;
     let system_text = system.startup_text();
     let user_text = user.startup_text();
     let records_text =
@@ -93,6 +87,20 @@ pub fn compose(
         records_text: RecordsText(records_text),
         context_provenance_vector: provenance,
     })
+}
+
+pub(crate) fn require_system_intent<'a>(
+    provenance: impl IntoIterator<Item = &'a ContextProvenance>,
+) -> Result<(), Refusal> {
+    if provenance.into_iter().any(|module| {
+        module.startup_placement == StartupPlacement::System
+            && module.module_identity.module_kind == ModuleKind::Intent
+    }) {
+        Ok(())
+    } else {
+        // Keep the existing Signal 0.15.2 fault for a missing required module.
+        Err(Refusal::InvalidRequest(RequestFault::NoSpiritOrIntent))
+    }
 }
 
 pub(crate) fn records(root: &Path, flows: &[FlowId]) -> Result<String, RecordFailure> {

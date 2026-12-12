@@ -11,7 +11,7 @@ use crate::{
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::{
     CompositionOrdinal, ContextProvenance, IntegrityFailure, MatchedStartupComposition,
-    MatchedStartupSelection, ModuleKind, NativePart,
+    MatchedStartupSelection, NativePart,
     NativePartSha256, NativePartText, PlacementOrdinal, RecordsPayloadSha256, RecordsText,
     Refusal, RequestFault, SelectorMapping, SelectorOrdinal, StartupPlacement, SystemParts,
     SystemPayloadSha256, UserParts, UserPayloadSha256,
@@ -103,8 +103,6 @@ pub fn compose(
     let mut system = Placement::default();
     let mut user = Placement::default();
     let mut actual = HashMap::new();
-    let mut has_spirit = false;
-    let mut has_intent = false;
     for (index, source) in sources.into_iter().enumerate() {
         let place = startup::module_placement(&source.identity.module_kind);
         let rendered = RenderedModule::from_entry(&selection.target, &source)
@@ -113,9 +111,6 @@ pub fn compose(
         let module = registry
             .describe(&source)
             .map_err(Refusal::SourceIntegrity)?;
-        let kind = &module.module_identity.module_kind;
-        has_spirit |= *kind == ModuleKind::Spirit;
-        has_intent |= *kind == ModuleKind::Intent;
         let output = match place {
             StartupPlacement::System => &mut system,
             StartupPlacement::User => &mut user,
@@ -131,11 +126,7 @@ pub fn compose(
         ));
         actual.insert(name, (place, PlacementOrdinal(part_ordinal)));
     }
-    if !has_spirit || !has_intent {
-        return Err(Refusal::InvalidRequest(
-            RequestFault::NoSpiritOrIntent,
-        ));
-    }
+    startup::require_system_intent(system.evidence.iter().map(|(_, module)| module))?;
     let selector_mapping_vector = explicit
         .iter()
         .zip(&selection.declared_selector_vector)

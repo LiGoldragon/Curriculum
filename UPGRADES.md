@@ -189,3 +189,10 @@ reported in provenance; moving a module without changing its declaration
 does not change startup text or payload digests. Rationale is USER startup
 context when selected directly or as a dependency; it cannot be selected as
 SYSTEM. The Matrix and Signal schema are unchanged.
+
+## 0.4.5: startup without Spirit
+
+Ordinary and matched startup require SYSTEM Intent, not Spirit. Spirit is
+still SYSTEM if selected, and Rationale remains USER. A missing SYSTEM
+Intent uses the existing `NoSpiritOrIntent` refusal; the Signal 0.15.2
+contract and the Matrix format are unchanged.
