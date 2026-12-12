@@ -1,14 +1,15 @@
 //! The sole authored module registry: three server-configured repository roots, each holding the modules its modules.datom declares.
 use crate::emission::{Emittable, RefreshOutcome, RefreshProgram};
 use crate::generated::ModuleDeclarations;
+use crate::generated::{DeclaredNumber, ModuleDeclaration};
 use crate::refresh::ProcessLauncher;
 use crate::startup_metadata::{
     declared_placement, description, framed_source, instructions, sha256,
 };
 use signal_curriculum_nexus::{
-    BodySha256, DeclaredPlacement, Module, ModuleIdentity, ModuleKind, ModuleSubject,
+    BodySha256, DeclaredPlacement, Module, ModuleFile, ModuleIdentity, ModuleKind, ModuleSubject,
     RepositoryName, ResolvedModule, SourceRelativePath, SourceRevision, SourceRoot, SourceSha256,
-    Versions,
+    Span_Data, Versions,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -289,18 +290,52 @@ impl NamesModuleVersion for Versions {
     }
 }
 
-trait DeclaresModuleIdentity {
-    fn declared_identity(&self) -> Result<String, String>;
+/// One source declaration read by the integer-wire registry. The binding
+/// spells that wire's identity; the file stem spells the authored number.
+struct LegacyDeclaration {
+    binding: String,
+    versions: Versions,
+    module_file: ModuleFile,
+    file_stem: String,
 }
 
-impl DeclaresModuleIdentity for Module {
-    fn declared_identity(&self) -> Result<String, String> {
-        self.module_identity.versions.version_name().map(|version| {
-            format!(
-                "{}:{}:{version}",
-                self.module_identity.module_kind.word(),
-                self.module_identity.module_subject.0
-            )
+impl TryFrom<ModuleDeclaration> for LegacyDeclaration {
+    type Error = String;
+
+    fn try_from(declaration: ModuleDeclaration) -> Result<Self, Self::Error> {
+        let identity = declaration.declared_module_identity;
+        let kind = identity.module_kind.word();
+        let subject = &identity.module_subject.0;
+        let versions = match &identity.declared_number {
+            DeclaredNumber::Single(version) => Versions::Single(*version),
+            DeclaredNumber::Span(bounds) => Versions::Span(Span_Data {
+                first: bounds.first,
+                last: bounds.last,
+            }),
+            DeclaredNumber::Number(number)
+                if number.subversion.0 == 0 && number.revision.0 == 0 =>
+            {
+                Versions::Single(number.version)
+            }
+            DeclaredNumber::Number(number) => {
+                return Err(format!(
+                    "{kind}:{subject}:{}.{}.{} cannot be represented on the integer contract",
+                    number.version.0, number.subversion.0, number.revision.0
+                ));
+            }
+        };
+        let version = versions.version_name()?;
+        let file_stem = match identity.declared_number {
+            DeclaredNumber::Number(number) => {
+                format!("{version}.{}.{}", number.subversion.0, number.revision.0)
+            }
+            _ => version.clone(),
+        };
+        Ok(Self {
+            binding: format!("{kind}:{subject}:{version}"),
+            versions,
+            module_file: declaration.module_file,
+            file_stem,
         })
     }
 }
@@ -448,11 +483,9 @@ impl SkillRegistry {
         let mut identities = BTreeSet::new();
         let mut declared_files = BTreeMap::new();
         for (root_index, declaration) in &declarations {
-            let identity = declaration
-                .declared_identity()
-                .map_err(|message| invalid(&roots[*root_index].join(DECLARATIONS_FILE), message))?;
-            if valid_id(&identity) && !identities.insert(identity.clone()) {
-                return Err(RegistryError::Duplicate(identity));
+            let identity = &declaration.binding;
+            if valid_id(identity) && !identities.insert(identity.clone()) {
+                return Err(RegistryError::Duplicate(identity.clone()));
             }
             let file = (*root_index, declaration.module_file.0.clone());
             if let Some(first) = declared_files.insert(file, identity.clone()) {
@@ -1091,7 +1124,7 @@ pub mod workspace {
 }
 /// Reads the declarations of the source at this root: its modules.datom, whole.
 #[cfg(feature = "datom")]
-fn read_declarations(root: &Path) -> Result<Vec<Module>, RegistryError> {
+fn read_declarations(root: &Path) -> Result<Vec<LegacyDeclaration>, RegistryError> {
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};
     use protos::{Protosizable, ReaderBudget, Textualizable};
     let path = root.join(DECLARATIONS_FILE);
@@ -1100,18 +1133,21 @@ fn read_declarations(root: &Path) -> Result<Vec<Module>, RegistryError> {
         return Err(invalid(&path, "declarations must be a plain file"));
     }
     let text = fs::read_to_string(&path).map_err(|e| invalid(&path, e))?;
-    Potential::<ModuleDeclarations>::from(text)
+    let ModuleDeclarations(declarations) = Potential::<ModuleDeclarations>::from(text)
         .actualize(&mut Budget {
             remaining: 1_048_576,
             reader: ReaderBudget::try_from(1_048_576).expect("a constant reader budget"),
             depth: 0,
             maximum_depth: 1024,
         })
-        .map(|ModuleDeclarations(declarations)| declarations)
-        .map_err(|e| invalid(&path, e.datomize(vec![]).protosize().textualize()))
+        .map_err(|e| invalid(&path, e.datomize(vec![]).protosize().textualize()))?;
+    declarations
+        .into_iter()
+        .map(|declaration| LegacyDeclaration::try_from(declaration).map_err(|e| invalid(&path, e)))
+        .collect()
 }
 #[cfg(not(feature = "datom"))]
-fn read_declarations(root: &Path) -> Result<Vec<Module>, RegistryError> {
+fn read_declarations(root: &Path) -> Result<Vec<LegacyDeclaration>, RegistryError> {
     Err(invalid(
         &root.join(DECLARATIONS_FILE),
         "source declarations require the datom package feature",
@@ -1123,7 +1159,7 @@ fn read_declarations(root: &Path) -> Result<Vec<Module>, RegistryError> {
 /// duplicate identities and every inadmissible span file refuse the registry.
 fn admit(
     root: &Path,
-    declaration: Module,
+    declaration: LegacyDeclaration,
     entries: &mut BTreeMap<String, SkillEntry>,
     reports: &mut Vec<DeclarationReport>,
 ) -> Result<(), RegistryError> {
@@ -1135,17 +1171,10 @@ fn admit(
             finding,
         })
     };
-    let name = declaration
-        .declared_identity()
-        .map_err(|message| invalid(&declarations, message))?;
-    let version_name = declaration
-        .module_identity
-        .versions
-        .version_name()
-        .map_err(|message| invalid(&declarations, message))?;
-    let span = declaration.module_identity.versions.names_span();
+    let name = declaration.binding;
+    let span = declaration.versions.names_span();
     let relative = Path::new(&declaration.module_file.0);
-    let expected_file_name = format!("{version_name}.md");
+    let expected_file_name = format!("{}.md", declaration.file_stem);
     if relative.file_name().and_then(|file| file.to_str()) != Some(expected_file_name.as_str()) {
         return Err(invalid(
             &declarations,

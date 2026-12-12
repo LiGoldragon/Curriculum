@@ -2,15 +2,21 @@
 ; signal-curriculum-nexus.
 ;
 ; A source's modules.datom is a ModuleDeclarations: each module's kind,
-; subject and versions, and the file holding its text. The roles file is a
+; subject and declared number, and the file holding its text. The roles file is a
 ; RolesDocument: each role's surface, model, effort and permission, and its
 ; modules by identity. A workspace projection writes every module into each
 ; SkillDirectory, rendered for the Target that directory's harness reads,
 ; and answers a ProjectionCandidate.
 Library
-[ :signal_curriculum_nexus:[ ModuleIdentity ModuleSubject ModuleKind Version Versions ModuleFile Module
+[ :signal_curriculum_nexus:[ ModuleIdentity ModuleSubject ModuleKind Version First Last ModuleFile
                               RepositoryName SourceRevision RoleName Surface ModelId Effort Permission RoleTools RoleCallers ] ]
-[ ModuleDeclarations.Vector<Module>
+[ Subversion.Integer
+  Revision.Integer
+  Number.{ Version Subversion Revision }
+  DeclaredNumber.[ Single.Version Span.{ First Last } Number.Number ]
+  DeclaredModuleIdentity.{ ModuleKind ModuleSubject DeclaredNumber }
+  ModuleDeclaration.{ DeclaredModuleIdentity ModuleFile }
+  ModuleDeclarations.Vector<ModuleDeclaration>
   SkillDirectory.[ Claude Agents Codex Pi OpenCode ]
   DeploymentDestination.String
   RepositoryRevision.{ RepositoryName SourceRevision }
