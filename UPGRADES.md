@@ -1,3 +1,18 @@
+# Curriculum 0.3.33: flat source files on the integer wire
+
+A concrete singleton may now be declared at the repository root as
+`kind:topic:N.0.0.md`. The kind, topic, and point in the filename must agree
+with the declaration. Nested short and dotted paths remain readable; existing
+span declarations keep their original paths. The selected source, not a
+search for another spelling, supplies the body. For a path-only move, the
+binding, startup rendering, and archive are unchanged; provenance names the
+new path. Like 0.3.32, this reader does not coerce a nonzero subversion or
+revision onto the integer wire.
+
+Rationale can be selected as USER startup context, directly or as a
+dependency. A SYSTEM selection still refuses it; a caller must speak the
+Rationale-capable wire to request it explicitly.
+
 # Curriculum 0.3.32: three-number declarations on the integer wire
 
 The authoring registry also reads `Number.{ N 0 0 }` declarations from

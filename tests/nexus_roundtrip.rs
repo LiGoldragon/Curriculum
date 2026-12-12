@@ -132,9 +132,8 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     assert!(text.contains("EXACT_USER_BODY"));
     assert!(text.contains(r#"{"message":{"usage":{"input_tokens":2}}}"#));
     assert!(text.contains("field-belief"));
-    assert!(!text.contains("Rationale"));
-    assert!(!text.contains("rationale:representation:0"));
-    assert!(!text.contains("RATIONALE_SOURCE_BODY"));
+    assert!(text.contains("rationale:representation:0"));
+    assert!(text.contains("RATIONALE_SOURCE_BODY"));
 
     let rationale = invoke(
         &runtime,
@@ -145,17 +144,23 @@ fn native_nexus_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
     assert!(rationale_text.starts_with("SourcesResolved."));
     assert!(rationale_text.contains("rationale/representation/0.md"));
     assert!(rationale_text.contains("RATIONALE_SOURCE_BODY"));
-    for request in [
+    let refusal = invoke(
+        &runtime,
         "ComposeStartup.{ { Field Publisher Quaternary } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { Rationale representation Single.0 } ] [] [] }",
+    );
+    assert!(!refusal.status.success());
+    assert_eq!(
+        String::from_utf8(refusal.stderr).unwrap().trim(),
+        "module has the wrong startup placement: rationale:representation:0"
+    );
+    let explicit = invoke(
+        &runtime,
         "ComposeStartup.{ { Field Publisher Quaternary } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Rationale representation Single.0 } ] [] }",
-    ] {
-        let refusal = invoke(&runtime, request);
-        assert!(!refusal.status.success());
-        assert_eq!(
-            String::from_utf8(refusal.stderr).unwrap().trim(),
-            "module has the wrong startup placement: rationale:representation:0"
-        );
-    }
+    );
+    assert!(explicit.status.success(), "{:?}", explicit.stderr);
+    let explicit = String::from_utf8(explicit.stdout).unwrap();
+    assert!(explicit.starts_with("StartupComposed."));
+    assert!(explicit.contains("RATIONALE_SOURCE_BODY"));
     let ordinary = invoke(
         &runtime,
         "ComposeStartup.{ { Field Publisher Quaternary } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [] [] }",

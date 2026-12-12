@@ -296,7 +296,37 @@ struct LegacyDeclaration {
     binding: String,
     versions: Versions,
     module_file: ModuleFile,
-    file_stem: String,
+    file_names: DeclarationFileNames,
+}
+
+/// The written paths a declaration can name without changing its wire binding.
+struct DeclarationFileNames {
+    nested: String,
+    short: Option<String>,
+    flat: Option<String>,
+}
+
+impl DeclarationFileNames {
+    fn concrete(kind: &str, subject: &str, version: &str, short: Option<&str>) -> Self {
+        Self {
+            nested: format!("{version}.md"),
+            short: short.map(|version| format!("{version}.md")),
+            flat: Some(format!("{kind}:{subject}:{version}.md")),
+        }
+    }
+
+    fn admits(&self, relative: &Path) -> bool {
+        let basename = relative.file_name().and_then(|name| name.to_str());
+        basename.is_some_and(|name| name == self.nested || self.short.as_deref() == Some(name))
+            || self
+                .flat
+                .as_deref()
+                .is_some_and(|name| relative.as_os_str() == Path::new(name).as_os_str())
+    }
+
+    fn historical_name(&self) -> &str {
+        self.short.as_deref().unwrap_or(&self.nested)
+    }
 }
 
 impl TryFrom<ModuleDeclaration> for LegacyDeclaration {
@@ -325,17 +355,30 @@ impl TryFrom<ModuleDeclaration> for LegacyDeclaration {
             }
         };
         let version = versions.version_name()?;
-        let file_stem = match identity.declared_number {
-            DeclaredNumber::Number(number) => {
-                format!("{version}.{}.{}", number.subversion.0, number.revision.0)
-            }
-            _ => version.clone(),
+        let file_names = match identity.declared_number {
+            DeclaredNumber::Single(_) => DeclarationFileNames::concrete(
+                kind,
+                subject,
+                &format!("{version}.0.0"),
+                Some(&version),
+            ),
+            DeclaredNumber::Number(number) => DeclarationFileNames::concrete(
+                kind,
+                subject,
+                &format!("{version}.{}.{}", number.subversion.0, number.revision.0),
+                None,
+            ),
+            DeclaredNumber::Span(_) => DeclarationFileNames {
+                nested: format!("{version}.md"),
+                short: None,
+                flat: None,
+            },
         };
         Ok(Self {
             binding: format!("{kind}:{subject}:{version}"),
             versions,
             module_file: declaration.module_file,
-            file_stem,
+            file_names,
         })
     }
 }
@@ -1174,8 +1217,8 @@ fn admit(
     let name = declaration.binding;
     let span = declaration.versions.names_span();
     let relative = Path::new(&declaration.module_file.0);
-    let expected_file_name = format!("{}.md", declaration.file_stem);
-    if relative.file_name().and_then(|file| file.to_str()) != Some(expected_file_name.as_str()) {
+    if !declaration.file_names.admits(relative) {
+        let expected_file_name = declaration.file_names.historical_name();
         return Err(invalid(
             &declarations,
             format!(

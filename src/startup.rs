@@ -47,7 +47,7 @@ pub fn compose(
             if !crate::registry::valid_id(&name) || !explicit.insert(name.clone()) {
                 return Err("invalid, duplicate or cross-placement module ID".into());
             }
-            if identity.module_kind.startup_placement().as_ref() != Some(&placement) {
+            if identity.module_kind.startup_placement() != placement {
                 return Err(format!("module has the wrong startup placement: {name}"));
             }
         }
@@ -68,9 +68,7 @@ pub fn compose(
     let mut provenance = Vec::new();
     for source in snapshot {
         let kind = source.name.as_str().module_identity()?.module_kind;
-        let Some(placement) = kind.startup_placement() else {
-            continue;
-        };
+        let placement = kind.startup_placement();
         let module = registry.describe(&source).map_err(|e| e.to_string())?;
         let output = match placement {
             StartupPlacement::System => &mut system,
@@ -199,15 +197,14 @@ fn render(modules: &[(String, String)]) -> String {
     text
 }
 trait PlacesStartupModule {
-    fn startup_placement(&self) -> Option<StartupPlacement>;
+    fn startup_placement(&self) -> StartupPlacement;
 }
 
 impl PlacesStartupModule for ModuleKind {
-    fn startup_placement(&self) -> Option<StartupPlacement> {
+    fn startup_placement(&self) -> StartupPlacement {
         match self {
-            Self::Spirit | Self::Intent => Some(StartupPlacement::System),
-            Self::Rationale => None,
-            _ => Some(StartupPlacement::User),
+            Self::Spirit | Self::Intent => StartupPlacement::System,
+            _ => StartupPlacement::User,
         }
     }
 }

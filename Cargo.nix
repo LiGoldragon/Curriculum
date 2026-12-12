@@ -302,7 +302,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.3.32";
+        version = "0.3.33";
         edition = "2024";
         crateBin = [
           {
