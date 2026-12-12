@@ -86,9 +86,7 @@ pub fn compose(
                     selector.clone(),
                 )));
             }
-            if startup::module_placement(&parsed.module_kind).as_ref()
-                != Some(&declared.startup_placement)
-            {
+            if startup::module_placement(&parsed.module_kind) != declared.startup_placement {
                 return Err(Refusal::InvalidRequest(
                     RequestFault::WrongPlacement(selector.clone()),
                 ));
@@ -107,13 +105,8 @@ pub fn compose(
     let mut actual = HashMap::new();
     let mut has_spirit = false;
     let mut has_intent = false;
-    let mut composed = 0;
-    for source in sources {
-        let Some(place) = startup::module_placement(&source.identity.module_kind) else {
-            continue;
-        };
-        let index = composed;
-        composed += 1;
+    for (index, source) in sources.into_iter().enumerate() {
+        let place = startup::module_placement(&source.identity.module_kind);
         let rendered = RenderedModule::from_entry(&selection.target, &source)
             .map_err(Refusal::SourceIntegrity)?;
         let name = source.name.clone();

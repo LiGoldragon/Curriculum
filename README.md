@@ -14,10 +14,12 @@ published once the configuration is Ready. UPGRADES.md has the launcher's
 arguments and the files of a place.
 
 
-A concrete module is identified by `kind:topic:V.S.R`. Its `Number.{ V S R }`
-declaration names `V.S.R.md`. A legacy `Single.N` declaration still names
-exact `N.0.0` and keeps the declared name `kind:topic:N`, whether its source
-is `N.md` or `N.0.0.md`. Requests and dependencies with fewer than three
+A concrete module is identified by `kind:topic:V.S.R`. Its canonical source
+file is `kind:topic:V.S.R.md` at the repository root; historical
+`V.S.R.md` paths still read. A legacy `Single.N` declaration still names
+exact `N.0.0` and keeps the declared name `kind:topic:N` with either the
+canonical filename or the historical `N.md` and `N.0.0.md` basenames.
+Requests and dependencies with fewer than three
 numbers select the highest numeric point under that prefix. An exact
 request never moves to a different point.
 Every refusal is typed: `Rejected` carries the contract's `Refusal`, built

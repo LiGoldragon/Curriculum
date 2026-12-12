@@ -8,9 +8,8 @@ use crate::{
 };
 use signal_curriculum_nexus::{
     Flow_Data, FlowId, ModuleKind, ModuleSelector, RecordFailure, RecordFault,
-    RecordsPayloadSha256, RecordsText, Refusal, RequestFault,
-    StartupComposition, StartupPlacement, StartupSelection, SystemPayloadSha256, SystemText,
-    UserPayloadSha256, UserText,
+    RecordsPayloadSha256, RecordsText, Refusal, RequestFault, StartupComposition, StartupPlacement,
+    StartupSelection, SystemPayloadSha256, SystemText, UserPayloadSha256, UserText,
 };
 use std::{collections::BTreeSet, path::Path};
 
@@ -36,7 +35,7 @@ pub fn compose(
                     spelling,
                 ))));
             }
-            if module_placement(&reference.module_kind).as_ref() != Some(&placement) {
+            if module_placement(&reference.module_kind) != placement {
                 return Err(invalid_request(RequestFault::WrongPlacement(
                     ModuleSelector(spelling),
                 )));
@@ -60,9 +59,7 @@ pub fn compose(
     let mut intent = false;
     let mut provenance = Vec::new();
     for source in snapshot {
-        let Some(placement) = module_placement(&source.identity.module_kind) else {
-            continue;
-        };
+        let placement = module_placement(&source.identity.module_kind);
         let module = registry
             .describe(&source)
             .map_err(Refusal::SourceIntegrity)?;
@@ -173,12 +170,11 @@ pub(crate) fn records(root: &Path, flows: &[FlowId]) -> Result<String, RecordFai
     Ok(output)
 }
 
-/// Where a module of this kind is placed in a startup; a Rationale is placed nowhere.
-pub(crate) fn module_placement(kind: &ModuleKind) -> Option<StartupPlacement> {
+/// Where a module of this kind is placed in a startup.
+pub(crate) fn module_placement(kind: &ModuleKind) -> StartupPlacement {
     match kind {
-        ModuleKind::Spirit | ModuleKind::Intent => Some(StartupPlacement::System),
-        ModuleKind::Rationale => None,
-        _ => Some(StartupPlacement::User),
+        ModuleKind::Spirit | ModuleKind::Intent => StartupPlacement::System,
+        _ => StartupPlacement::User,
     }
 }
 fn flow_id(value: &str) -> bool {

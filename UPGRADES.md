@@ -180,3 +180,12 @@ The translator client (0.7.2), serving (0.9.6) and contract (0.2.0) come
 from `86999b7`; the shared translator root stays at `834a40c`. The ordinary
 contract 0.15.1 and meta contract 0.2.1 follow those dependency pins.
 Neither Signal greeting changes.
+
+## 0.4.4: flat source paths and Rationale startup
+
+The registry also accepts `kind:topic:V.S.R.md` at the repository root when it
+agrees with the declaration. Nested paths still work. The source path is
+reported in provenance; moving a module without changing its declaration
+does not change startup text or payload digests. Rationale is USER startup
+context when selected directly or as a dependency; it cannot be selected as
+SYSTEM. The Matrix and Signal schema are unchanged.

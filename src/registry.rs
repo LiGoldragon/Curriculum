@@ -10,10 +10,9 @@ use crate::startup_metadata::{
 use signal_curriculum_nexus::{
     BodySha256, DeclaredPlacement, Diagnostic, FrontmatterFault, IntegrityFailure, Module,
     ModuleFault, ModuleFile, ModuleIdentity, ModuleKind, ModuleReference, ModuleSelector,
-    ModuleSubject, Number, ReferenceVersion, Refusal, RepositoryName,
-    RequestFault, ResolvedModule, Revision, SourceFailure, SourceFault, SourcePath,
-    SourceRelativePath, SourceRevision, SourceRoot, SourceSha256, Subversion, SubversionPrefix,
-    Version,
+    ModuleSubject, Number, ReferenceVersion, Refusal, RepositoryName, RequestFault, ResolvedModule,
+    Revision, SourceFailure, SourceFault, SourcePath, SourceRelativePath, SourceRevision,
+    SourceRoot, SourceSha256, Subversion, SubversionPrefix, Version, markdown::AuthoredModuleName,
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -62,16 +61,8 @@ impl IdentityText for ModuleIdentity {
     }
 
     fn authored_identity_text(&self, source: &Path) -> Option<String> {
-        let name = source
-            .file_stem()
-            .filter(|_| {
-                source
-                    .extension()
-                    .is_some_and(|extension| extension == "md")
-            })
-            .and_then(|stem| stem.to_str())?;
-        let identity = module_name(&self.module_kind, &self.module_subject, name)?;
-        (identity.module_identity()?.number == self.number).then_some(identity)
+        let source = SourceRelativePath(source.to_str()?.into());
+        AuthoredModuleName::from_source(self, &source).map(|name| name.id())
     }
 }
 
@@ -416,10 +407,8 @@ impl NamesModuleVersion for DeclaredNumber {
     }
 }
 
-/// The file names a declaration may name. A legacy `Single.N` names `N.md`
-/// or, once its file carries three numbers, `N.0.0.md`; either way its
-/// identity is `N.0.0` and its written ID stays `kind:topic:N`. An explicit
-/// `Number` names only its own dotted file.
+/// The historical basenames a declaration may name. A legacy `Single.N`
+/// keeps its written ID even when its filename carries three numbers.
 trait NamesModuleFile {
     fn file_names(&self, version_name: &str) -> Vec<String>;
 }
@@ -1420,12 +1409,20 @@ fn admit(
         .declared_module_identity
         .declared_number
         .file_names(&version);
+    let identity = declaration.concrete_identity();
     let relative = Path::new(&declaration.module_file.0);
     let file_name = relative.file_name().and_then(|file| file.to_str());
-    if !file_names
+    let historical_name = file_names
         .iter()
-        .any(|expected| Some(expected.as_str()) == file_name)
-    {
+        .any(|expected| Some(expected.as_str()) == file_name);
+    let flat_name = identity
+        .as_ref()
+        .and_then(IdentityText::identity_text)
+        .map(|name| format!("{name}.md"));
+    let canonical_flat_name = flat_name
+        .as_deref()
+        .is_some_and(|name| relative.as_os_str() == Path::new(name).as_os_str());
+    if !historical_name && !canonical_flat_name {
         return Err(invalid(
             &declarations,
             SourceFault::MisnamedFile(signal_curriculum_nexus::MisnamedFile_Data {
@@ -1457,7 +1454,7 @@ fn admit(
             return Ok(());
         }
     };
-    let Some(identity) = declaration.concrete_identity() else {
+    let Some(identity) = identity else {
         report(name, DeclarationFinding::InvalidName);
         return Ok(());
     };

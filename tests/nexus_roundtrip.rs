@@ -481,25 +481,26 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     assert!(text.contains("EXACT_USER_BODY"));
     assert!(text.contains(r#"{"message":{"usage":{"input_tokens":2}}}"#));
     assert!(text.contains("field-belief"));
-    assert!(!text.contains("Rationale"));
-    assert!(!text.contains("rationale:representation:0"));
-    assert!(!text.contains("RATIONALE_SOURCE_BODY"));
+    assert!(text.contains("rationale:representation:0"));
+    assert!(text.contains("RATIONALE_SOURCE_BODY"));
 
     let rationale = scratch.answered("ResolveSources.[ { Rationale representation Single.0 } ]");
     assert!(rationale.starts_with("SourcesResolved."));
     assert!(rationale.contains("rationale/representation/0.md"));
     assert!(rationale.contains("RATIONALE_SOURCE_BODY"));
-    for request in [
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { Rationale representation Single.0 } ] [] [] }",
+    assert_eq!(
+        scratch.rejected(
+            "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { Rationale representation Single.0 } ] [] [] }"
+        ),
+        Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
+            "rationale:representation:0".into()
+        )))
+    );
+    let explicit = scratch.answered(
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Rationale representation Single.0 } ] [] }",
-    ] {
-        assert_eq!(
-            scratch.rejected(request),
-            Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
-                "rationale:representation:0".into()
-            )))
-        );
-    }
+    );
+    assert!(explicit.starts_with("StartupComposed."));
+    assert!(explicit.contains("RATIONALE_SOURCE_BODY"));
     let ordinary = scratch.answered(
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [] [] }",
     );
