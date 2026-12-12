@@ -1,3 +1,7 @@
+# Curriculum 0.3.31: Spirit is optional in startup
+
+Backport to the serving 0.3.25 line. Startup composition requires SYSTEM intent but no longer requires Spirit. Spirit, when selected or authored as a dependency, is composed as before. Nothing supplies a substitute. The registry, roles, storage and wire contracts are unchanged.
+
 # Deployment
 
 The deployable consists of the `curriculum` CLI, the `curriculum-nexus`

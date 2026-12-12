@@ -92,10 +92,8 @@ pub fn compose(
             integer: ordinal,
         });
     }
-    if !system.iter().any(|(id, _)| id.starts_with("spirit:"))
-        || !system.iter().any(|(id, _)| id.starts_with("intent:"))
-    {
-        return Err("startup requires explicit Spirit and seat-intent SYSTEM context".into());
+    if !system.iter().any(|(id, _)| id.starts_with("intent:")) {
+        return Err("startup requires seat-intent SYSTEM context".into());
     }
     let system_text = render(&system);
     let user_text = render(&user);

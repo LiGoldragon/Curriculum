@@ -132,6 +132,49 @@ fn composes_all_selected_text_in_memory_once_with_exact_hashes_and_placement() {
 }
 
 #[test]
+fn startup_does_not_require_or_supply_spirit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, registry, mut selection) = fixture(tmp.path());
+    let records_root = tmp.path().join("flows");
+    let with_spirit = startup::compose(&registry, &records_root, &selection).unwrap();
+    selection.system_modules = SystemModules(vec![identity("intent:seat:0")]);
+    let without_spirit = startup::compose(&registry, &records_root, &selection).unwrap();
+
+    assert_ne!(without_spirit.system_text, with_spirit.system_text);
+    assert!(without_spirit.system_text.0.contains("SEAT_INTENT"));
+    assert_eq!(
+        without_spirit.system_text.0.matches("SEAT_INTENT").count(),
+        1
+    );
+    assert!(!without_spirit.system_text.0.contains("SPIRIT"));
+    assert_eq!(without_spirit.user_text, with_spirit.user_text);
+    assert_eq!(without_spirit.records_text, with_spirit.records_text);
+    assert_eq!(
+        without_spirit.system_payload_sha256.0,
+        digest(&without_spirit.system_text.0)
+    );
+    let system_ids = without_spirit
+        .context_provenance_vector
+        .iter()
+        .filter(|row| row.startup_placement == StartupPlacement::System)
+        .map(|row| row.module_identity.identity_text().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(system_ids, ["intent:seat:0"]);
+}
+
+#[test]
+fn startup_still_requires_intent_even_when_spirit_is_present() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, registry, mut selection) = fixture(tmp.path());
+    selection.system_modules = SystemModules(vec![identity("spirit:core:0")]);
+    let result = startup::compose(&registry, &tmp.path().join("flows"), &selection);
+    assert_eq!(
+        result.unwrap_err(),
+        "startup requires seat-intent SYSTEM context"
+    );
+}
+
+#[test]
 fn accepts_module_and_role_as_metadata_in_both_prompt_placements() {
     let tmp = tempfile::tempdir().unwrap();
     let (roots, _, mut selection) = fixture(tmp.path());
