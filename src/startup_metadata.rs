@@ -69,7 +69,7 @@ pub(crate) fn instructions(source: &str) -> Result<&str, FrontmatterFault> {
         }
         continuation = matches!(key, "description" | "dependencies");
         match key {
-            "description" | "dependencies" | "module" | "role" | "loadedBy" => (),
+            "description" | "dependencies" | "module" | "role" | "loadedBy" | "readFrom" => (),
             "visibility" if matches!(value.trim(), "skill" | "start") => (),
             "placement" if matches!(value.trim(), "system" | "user" | "on-demand") => (),
             "user-only" | "disable-model-invocation"
