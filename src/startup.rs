@@ -65,7 +65,7 @@ pub fn compose(
             StartupPlacement::System => &mut system,
             StartupPlacement::User => &mut user,
         };
-        let rendered = RenderedModule::from_entry(&selection.target, &source)
+        let rendered = RenderedModule::from_entry(&selection.target, &source, &module)
             .map_err(Refusal::SourceIntegrity)?;
         let ordinal = output.len();
         let rendering = output

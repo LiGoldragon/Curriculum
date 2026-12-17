@@ -651,7 +651,8 @@ fn startup_deduplicates_prefixes_that_select_the_same_concrete_point() {
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
     )
-    .unwrap();
+    .unwrap()
+    .with_front_matter(support::front_matter());
     use curriculum::registry::ModuleReferenceConversion;
     for id in [
         "compensation:user00:0.1",

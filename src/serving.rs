@@ -274,7 +274,7 @@ impl Daemon {
 
     /// The answer to one public input, from the registry read for it.
     fn registry_answer(&self, input: Input) -> Output {
-        let (sources, records_root, roles) = {
+        let (sources, records_root, roles, front_matter) = {
             let held = self.held();
             (
                 held.configuration
@@ -284,6 +284,12 @@ impl Daemon {
                     .records_directory()
                     .expect("the public socket is published only once the records are set"),
                 Arc::clone(&held.roles),
+                held.configuration
+                    .front_matter()
+                    .expect(
+                        "the public socket is published only once the front matter table is set",
+                    )
+                    .to_vec(),
             )
         };
         let mut reading = self.reading();
@@ -293,7 +299,7 @@ impl Daemon {
                 let models = ModelTable::read(&registry, &roles);
                 reading.models.reported(models.findings());
                 input.answer(&Curriculum {
-                    registry,
+                    registry: registry.with_front_matter(front_matter),
                     roles,
                     models,
                     records_root,

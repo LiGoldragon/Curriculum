@@ -110,26 +110,25 @@ pub fn compose(
     let description = sources
         .next()
         .ok_or_else(|| invalid_roles(RoleFault::UnresolvedDescription))?;
-    let description_rendered =
-        RenderedModule::from_entry(&target, &description).map_err(Refusal::SourceIntegrity)?;
+    let module = registry
+        .describe(&description)
+        .map_err(Refusal::SourceIntegrity)?;
+    let description_rendered = RenderedModule::from_entry(&target, &description, &module)
+        .map_err(Refusal::SourceIntegrity)?;
     let description_text = description_rendered.interior();
-    let mut provenance = vec![
-        description_rendered.provenance(
-            registry
-                .describe(&description)
-                .map_err(Refusal::SourceIntegrity)?,
-            StartupPlacement::System,
-            0,
-            ContextRendering::SeparateDescription,
-        ),
-    ];
+    let mut provenance = vec![description_rendered.provenance(
+        module,
+        StartupPlacement::System,
+        0,
+        ContextRendering::SeparateDescription,
+    )];
     let mut context = ModuleContext::default();
     for source in sources {
-        let rendered =
-            RenderedModule::from_entry(&target, &source).map_err(Refusal::SourceIntegrity)?;
         let declared_name = source.name.clone();
         let module = registry
             .describe(&source)
+            .map_err(Refusal::SourceIntegrity)?;
+        let rendered = RenderedModule::from_entry(&target, &source, &module)
             .map_err(Refusal::SourceIntegrity)?;
         let ordinal = context.len() + 1;
         let rendering = context

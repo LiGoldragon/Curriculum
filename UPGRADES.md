@@ -22,11 +22,27 @@ The deployer writes the place's settings as a datom vector of
 meta-signal-curriculum-nexus `Set`s, compiles it with
 `curriculum-compile-deployment < settings.datom > <state>/curriculum.deployment`,
 and starts the pair. The settings are `PsycheRepository`, `MindContext`,
-`FieldContext`, `RefreshProgram` and `RecordsDirectory`, which make the
-configuration Ready, and the optional `RolesFile`.
+`FieldContext`, `RefreshProgram`, `RecordsDirectory` and `FrontMatter`,
+which make the configuration Ready, and the optional `RolesFile`.
 
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
+
+## 0.4.8: front matter as configuration
+
+Use the 0.4.8 package's Meta CLI and deployment compiler. For a new place,
+include the authored `FrontMatter` setting in the deployment vector. For
+an existing place, the Matrix configuration takes precedence over the
+deployment: after starting 0.4.8, apply
+`Configure.{ Some.<observed revision> <FrontMatter setting> }` over the
+meta surface. Until it is set, `Observe` reports `Awaiting.[ FrontMatter ]`
+when the other required settings are present and the public socket is
+not published. The ordinary Signal contract is unchanged.
+
+The qualification baseline is `reference/front-matter.datom`. To change
+admission, replace the table with another `Configure`: a key may take
+`AnyValue` or only the listed `OneOf` values, and may be `SingleLine`
+or `Continued`. There is no embedded baseline or restart requirement.
 
 ## 0.3.27: Signal main's wire, typed module numbers and an offline reader
 

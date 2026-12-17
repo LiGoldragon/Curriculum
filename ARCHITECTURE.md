@@ -59,10 +59,16 @@ goes in USER when selected. Both producers concatenate
 per-flow words and notion records in the supplied flow order and exclude
 vision-stage and archived records. Records have their own payload digest.
 
-Authored front matter can name a role or topic with `loadedBy` and can
-record a source program name and version with `readFrom`. Like the older
-`role` key, both are descriptive: selection and placement still follow the
-explicit consumer request, and the header is not rendered into the body.
+The required Meta Signal setting `FrontMatter` is the table of keys, allowed
+values and continuation rules used when resolving bodies for source reads
+and composing startup or roles. Each request reads the table from its
+configuration snapshot. The operator replaces it with `Configure`; the
+initial deployment can supply the same setting. The baseline is authored
+data in `reference/front-matter.datom`, not a binary default. Unknown keys
+and inadmissible values still refuse. The representation fields `type`,
+`name`, `version` and `roles` are descriptive: identity, selection and
+placement still follow the registry and consumer request. The header is
+not rendered into the body.
 
 Target conditionals and raw blocks use the existing renderer syntax. Malformed or unknown directives and unresolved {{variables}} refuse. A variable placeholder is a matched `{{` and `}}` enclosing an ASCII identifier (`[A-Za-z_][A-Za-z0-9_]*`) with optional surrounding whitespace; other brace text, including fenced JSON and incomplete delimiters, is literal; shell ${...} examples remain literal. No caller inline-variable map exists. SourceSha256 covers complete authored bytes, BodySha256 covers the original instruction slice, RenderedSha256 covers target-rendered instruction bytes, and each complete output text has its own SHA-256. No composed prompt, skill, manifest or subagent file is written by the service.
 

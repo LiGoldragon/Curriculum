@@ -120,6 +120,32 @@ pub fn registry(
         declare(root);
     }
     SkillRegistry::from_context_repositories(roots, revisions)
+        .map(|registry| registry.with_front_matter(front_matter()))
+}
+
+#[cfg(feature = "datom")]
+pub fn front_matter() -> Vec<meta_signal_curriculum_nexus::FrontMatterRule> {
+    use datom_codec::{Actualizing, Budget, Potential};
+    use meta_signal_curriculum_nexus::Set;
+
+    let Set::FrontMatter(rules) =
+        Potential::from(include_str!("../../reference/front-matter.datom"))
+            .actualize(&mut Budget {
+                remaining: 4096,
+                reader: protos::ReaderBudget::try_from(4096).unwrap(),
+                depth: 0,
+                maximum_depth: 32,
+            })
+            .unwrap()
+    else {
+        panic!("the qualification data holds a FrontMatter setting");
+    };
+    rules
+}
+
+#[cfg(not(feature = "datom"))]
+pub fn front_matter() -> Vec<meta_signal_curriculum_nexus::FrontMatterRule> {
+    unreachable!("the fixture registry requires the datom feature")
 }
 
 /// A roles file of `packets` whose every surface runs `model`, its table

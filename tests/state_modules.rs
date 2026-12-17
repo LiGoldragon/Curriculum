@@ -1,3 +1,4 @@
+mod support;
 use curriculum::{
     registry::{ModuleIdentityConversion, ModuleReferenceConversion, SkillRegistry},
     startup,
@@ -47,7 +48,8 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
     )
-    .unwrap();
+    .unwrap()
+    .with_front_matter(support::front_matter());
     let name = "state:hosts:0";
     let identity = name.module_identity().unwrap();
     assert_eq!(identity.module_kind, ModuleKind::State);

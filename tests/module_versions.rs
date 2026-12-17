@@ -1,4 +1,6 @@
 #[cfg(feature = "datom")]
+mod support;
+#[cfg(feature = "datom")]
 use curriculum::registry::ModuleReferenceConversion;
 use curriculum::registry::{IdentityText, ModuleIdentityConversion, valid_id};
 use signal_curriculum_nexus::{Number, Revision, Subversion, Version};
@@ -110,6 +112,7 @@ mod declarations_and_startup {
                 &self.roots,
                 &["a", "b", "c"].map(|hex| hex.repeat(40)),
             )
+            .map(|registry| registry.with_front_matter(crate::support::front_matter()))
         }
     }
 

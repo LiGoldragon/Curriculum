@@ -224,7 +224,7 @@ impl Scratch {
         ]
     }
 
-    /// The five settings that make the configuration Ready, in the order
+    /// The six settings that make the configuration Ready, in the order
     /// they are set.
     fn required(&self) -> Vec<meta::Set> {
         let [psyche, mind, field] = self.roots().map(|root| meta::Path(text(&root)));
@@ -234,6 +234,7 @@ impl Scratch {
             meta::Set::FieldContext(field),
             meta::Set::RefreshProgram(meta::Path(self.text("refresh-contexts"))),
             meta::Set::RecordsDirectory(meta::Path(self.text("flows"))),
+            meta::Set::FrontMatter(support::front_matter()),
         ]
     }
 
@@ -244,7 +245,7 @@ impl Scratch {
     /// Every setting the place is deployed with, in `SettingName` order.
     fn settings(&self) -> Vec<meta::Set> {
         let mut settings = self.required();
-        settings.push(self.roles_file());
+        settings.insert(settings.len() - 1, self.roles_file());
         settings
     }
 
@@ -467,7 +468,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     assert_eq!(
         scratch.observed(),
         meta::CurrentConfiguration {
-            configuration_revision: meta::ConfigurationRevision(6),
+            configuration_revision: meta::ConfigurationRevision(7),
             set_vector: scratch.settings(),
             readiness: meta::Readiness::Ready,
         },
@@ -743,6 +744,7 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
         meta::SettingName::FieldContext,
         meta::SettingName::RefreshProgram,
         meta::SettingName::RecordsDirectory,
+        meta::SettingName::FrontMatter,
     ];
     assert_eq!(
         scratch.observed(),
@@ -825,14 +827,14 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
     let current = scratch.observed();
     assert_eq!(
         current.configuration_revision,
-        meta::ConfigurationRevision(9)
+        meta::ConfigurationRevision(10)
     );
     assert_eq!(
         scratch.configured(Some(4), scratch.roles_file()),
         meta::Output::ConfigureRefused(meta::ConfigurationRefusal::StaleRevision(
             meta::StaleRevision {
                 configuration_revision_option: Some(meta::ConfigurationRevision(4)),
-                configuration_revision: meta::ConfigurationRevision(9),
+                configuration_revision: meta::ConfigurationRevision(10),
             }
         ))
     );
@@ -861,6 +863,78 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
         scratch.rejected(COMPOSE_STATEBOOK),
         Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
     );
+}
+
+#[test]
+fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
+    let scratch = Scratch::made();
+    let [psyche, _, _] = scratch.roots();
+    written(
+        psyche.join("intent/seat/0.md"),
+        "---\ntype: intent\nname: seat\nversion: 0.0.0\nroles: [Design, Assistance]\nreviewed-with: a witness\n---\nINTENT_BODY\n",
+    );
+    scratch.deployed(&scratch.settings());
+    let sockets = scratch.sockets();
+    let pair = Pair::started(
+        &scratch,
+        &[
+            &sockets.meta,
+            &sockets.public,
+            &sockets.translator,
+            &sockets.meta_translator,
+        ],
+    );
+    let source = "ResolveSources.[ { Intent seat Single.0 } ]";
+    let ordinary =
+        "ComposeStartup.{ { Operation Book } Claude [ { Intent seat Single.0 } ] [] [] }";
+    let matched =
+        "ComposeMatchedStartup.{ { Operation Book } Claude [ { intent:seat:0 System } ] [] }";
+    let refused = Refusal::SourceIntegrity(IntegrityFailure::HeldModule(
+        signal_curriculum_nexus::HeldModule_Data {
+            module_identity: support::identity("intent:seat:0"),
+            module_fault: ModuleFault::Frontmatter(
+                signal_curriculum_nexus::FrontmatterFault::UnsupportedKey(
+                    signal_curriculum_nexus::FrontmatterKey("reviewed-with".into()),
+                ),
+            ),
+        },
+    ));
+    for request in [source, ordinary, matched] {
+        assert_eq!(scratch.rejected(request), refused);
+    }
+    let first = scratch.observed();
+    let mut rules = support::front_matter();
+    rules.push(meta::FrontMatterRule {
+        front_matter_key: meta::FrontMatterKey("reviewed-with".into()),
+        front_matter_lines: meta::FrontMatterLines::SingleLine,
+        front_matter_value: meta::FrontMatterValue::AnyValue,
+    });
+    assert!(matches!(
+        scratch.configured(
+            Some(first.configuration_revision.0),
+            meta::Set::FrontMatter(rules.clone())
+        ),
+        meta::Output::Configured(_)
+    ));
+    assert!(
+        scratch
+            .observed()
+            .set_vector
+            .contains(&meta::Set::FrontMatter(rules))
+    );
+    for request in [source, ordinary, matched] {
+        let answer = scratch.answered(request);
+        assert!(answer.contains("INTENT_BODY"), "{answer}");
+        assert!(!answer.contains("reviewed-with"), "{answer}");
+    }
+    assert!(matches!(
+        scratch.configured(None, meta::Set::FrontMatter(support::front_matter())),
+        meta::Output::Configured(_)
+    ));
+    for request in [source, ordinary, matched] {
+        assert_eq!(scratch.rejected(request), refused);
+    }
+    pair.stopped();
 }
 
 #[test]
@@ -926,7 +1000,7 @@ fn an_undecodable_deployment_is_reported_and_nothing_is_kept() {
         ],
     );
     let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(6));
+    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(7));
     assert_eq!(taken.readiness, meta::Readiness::Ready);
 }
 
@@ -968,7 +1042,7 @@ fn a_deployment_linked_to_nothing_is_reported_and_taken_once_its_target_is_there
         ],
     );
     let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(6));
+    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(7));
     assert_eq!(taken.readiness, meta::Readiness::Ready);
 }
 

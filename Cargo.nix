@@ -459,7 +459,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.4.7";
+        version = "0.4.8";
         edition = "2024";
         crateBin = [
           {
@@ -1473,13 +1473,13 @@ rec {
       };
       "meta-signal-curriculum-nexus" = rec {
         crateName = "meta-signal-curriculum-nexus";
-        version = "0.2.1";
+        version = "0.2.2";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus";
-          rev = "9a7b8f192aea536f56bb8cdbce650b68137a3e66";
-          sha256 = "04wnsnhgiyq35206vpnahxwawk01w11lvxlsy94pim71n1n8x8pn";
+          rev = "419e14e7cd5a75ed70e7411c6d6e1a7627b1e5ea";
+          sha256 = "19kdakjm3i9xrvfr34izzi52b8jlcwrnz3zvy994qmrj4y7fh04r";
         };
         libName = "meta_signal_curriculum_nexus";
         dependencies = [

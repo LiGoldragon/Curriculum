@@ -22,16 +22,14 @@ impl RenderedModule {
     pub(crate) fn from_entry(
         target: &Target,
         entry: &SkillEntry,
+        described: &ResolvedModule,
     ) -> Result<Self, IntegrityFailure> {
-        Self::from_source(target, &entry.body).map_err(|fault| fault.in_module(&entry.identity))
+        Self::from_source(target, &entry.body, &described.string)
+            .map_err(|fault| fault.in_module(&entry.identity))
     }
 
-    fn from_source(target: &Target, source: &str) -> Result<Self, ModuleFault> {
-        let body = render(
-            target,
-            crate::startup_metadata::instructions(source).map_err(ModuleFault::Frontmatter)?,
-        )
-        .map_err(ModuleFault::Template)?;
+    fn from_source(target: &Target, source: &str, body: &str) -> Result<Self, ModuleFault> {
+        let body = render(target, body).map_err(ModuleFault::Template)?;
         let description = render(target, &crate::startup_metadata::description(source)?)
             .map_err(ModuleFault::Template)?;
         Ok(Self {

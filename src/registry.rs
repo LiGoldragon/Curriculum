@@ -7,6 +7,7 @@ use crate::generated::{DeclaredNumber, ModuleDeclaration};
 use crate::startup_metadata::{
     declared_placement, description, framed_source, instructions, sha256,
 };
+use meta_signal_curriculum_nexus::FrontMatterRule;
 use signal_curriculum_nexus::{
     BodySha256, DeclaredPlacement, Diagnostic, FrontmatterFault, IntegrityFailure, Module,
     ModuleFault, ModuleFile, ModuleIdentity, ModuleKind, ModuleReference, ModuleSelector,
@@ -218,6 +219,7 @@ pub struct SkillRegistry {
     roots: [PathBuf; 3],
     revisions: [String; 3],
     reports: Vec<DeclarationReport>,
+    front_matter: Vec<FrontMatterRule>,
 }
 
 /// A fault of a held module, as the integrity failure that names the module.
@@ -632,9 +634,15 @@ impl SkillRegistry {
             roots,
             revisions: revisions.clone(),
             reports,
+            front_matter: Vec::new(),
         };
         registry.validate_dependencies()?;
         Ok(registry)
+    }
+    /// Apply the front matter rules for resolving source bodies and composing context.
+    pub fn with_front_matter(mut self, front_matter: Vec<FrontMatterRule>) -> Self {
+        self.front_matter = front_matter;
+        self
     }
     /// The declarations that put no module in the registry, as reported when the sources were read.
     pub fn reports(&self) -> &[DeclarationReport] {
@@ -714,7 +722,7 @@ impl SkillRegistry {
             .iter()
             .position(|r| skill.path.starts_with(r))
             .ok_or_else(|| skill.held(ModuleFault::OutsideRoots))?;
-        let text = instructions(&skill.body)
+        let text = instructions(&skill.body, &self.front_matter)
             .map_err(|fault| skill.held(ModuleFault::Frontmatter(fault)))?;
         Ok(ResolvedModule {
             module_identity: skill.identity.clone(),

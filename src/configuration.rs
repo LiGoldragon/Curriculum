@@ -1,7 +1,7 @@
 //! Curriculum's configuration: the revision it is at and each setting that
 //! is set, one `Set` each in `SettingName` order, as its Matrix keeps it.
 //! A Configure sets one value under the revision. The three context
-//! repositories, the refresh program and the records directory make it
+//! repositories, the refresh program, records directory and front matter table make it
 //! Ready; the roles file is optional, and `RolesFile.None` clears it. A
 //! path is kept as it was given: a value that cannot be used is reported
 //! where it is used.
@@ -9,7 +9,8 @@
 use std::path::PathBuf;
 
 use meta_signal_curriculum_nexus::{
-    ConfigurationRevision, CurrentConfiguration, Path, Readiness, Set, SettingName, StaleRevision,
+    ConfigurationRevision, CurrentConfiguration, FrontMatterRule, Path, Readiness, Set,
+    SettingName, StaleRevision,
 };
 
 use crate::emission::RefreshProgram;
@@ -17,12 +18,13 @@ pub use crate::matrix::StoredConfiguration;
 use crate::registry::SourceConfiguration;
 
 /// The settings a Ready configuration holds, in `SettingName` order.
-const REQUIRED: [SettingName; 5] = [
+const REQUIRED: [SettingName; 6] = [
     SettingName::PsycheRepository,
     SettingName::MindContext,
     SettingName::FieldContext,
     SettingName::RefreshProgram,
     SettingName::RecordsDirectory,
+    SettingName::FrontMatter,
 ];
 
 /// The name of the setting a value sets.
@@ -39,6 +41,7 @@ impl SettingNaming for Set {
             Set::RefreshProgram(_) => SettingName::RefreshProgram,
             Set::RecordsDirectory(_) => SettingName::RecordsDirectory,
             Set::RolesFile(_) => SettingName::RolesFile,
+            Set::FrontMatter(_) => SettingName::FrontMatter,
         }
     }
 }
@@ -57,6 +60,7 @@ impl Ordinal for SettingName {
             SettingName::RefreshProgram => 3,
             SettingName::RecordsDirectory => 4,
             SettingName::RolesFile => 5,
+            SettingName::FrontMatter => 6,
         }
     }
 }
@@ -94,6 +98,9 @@ pub trait Configuring: Sized {
 
     /// The roles file, when one is set.
     fn roles_file(&self) -> Option<PathBuf>;
+
+    /// The rules for admitting authored front matter, when set.
+    fn front_matter(&self) -> Option<&[FrontMatterRule]>;
 }
 
 impl Configuring for StoredConfiguration {
@@ -176,7 +183,7 @@ impl Configuring for StoredConfiguration {
                 Set::RefreshProgram(Path(program)) => {
                     refresh = Some(RefreshProgram(program.clone()))
                 }
-                Set::RecordsDirectory(_) | Set::RolesFile(_) => {}
+                Set::RecordsDirectory(_) | Set::RolesFile(_) | Set::FrontMatter(_) => {}
             }
         }
         Some(SourceConfiguration {
@@ -195,6 +202,12 @@ impl Configuring for StoredConfiguration {
     fn roles_file(&self) -> Option<PathBuf> {
         self.set_vector.iter().find_map(|set| match set {
             Set::RolesFile(Some(path)) => Some(path.buf()),
+            _ => None,
+        })
+    }
+    fn front_matter(&self) -> Option<&[FrontMatterRule]> {
+        self.set_vector.iter().find_map(|set| match set {
+            Set::FrontMatter(rules) => Some(rules.as_slice()),
             _ => None,
         })
     }
@@ -234,7 +247,10 @@ mod tests {
             Set::PsycheRepository(path("/psyche")),
             Set::PsycheRepository(path("/psyche-2")),
         ]);
-        assert_eq!(configuration.configuration_revision, ConfigurationRevision(4));
+        assert_eq!(
+            configuration.configuration_revision,
+            ConfigurationRevision(4)
+        );
         assert_eq!(
             configuration.set_vector,
             vec![
@@ -249,12 +265,13 @@ mod tests {
                 SettingName::MindContext,
                 SettingName::FieldContext,
                 SettingName::RefreshProgram,
+                SettingName::FrontMatter,
             ])
         );
     }
 
     #[test]
-    fn five_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
+    fn six_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
         let configuration = configured(vec![
             Set::PsycheRepository(path("/psyche")),
             Set::MindContext(path("/mind")),
@@ -262,6 +279,7 @@ mod tests {
             Set::RefreshProgram(path("/refresh")),
             Set::RecordsDirectory(path("/records")),
             Set::RolesFile(Some(path("/roles"))),
+            Set::FrontMatter(vec![]),
         ]);
         assert_eq!(configuration.readiness(), Readiness::Ready);
         assert_eq!(configuration.roles_file(), Some(PathBuf::from("/roles")));
@@ -280,9 +298,9 @@ mod tests {
             .configured(None, Set::RolesFile(None))
             .unwrap();
         assert_eq!(cleared.roles_file(), None);
-        assert_eq!(cleared.set_vector.len(), 5);
+        assert_eq!(cleared.set_vector.len(), 6);
         assert_eq!(cleared.readiness(), Readiness::Ready);
-        assert_eq!(cleared.configuration_revision, ConfigurationRevision(7));
+        assert_eq!(cleared.configuration_revision, ConfigurationRevision(8));
     }
 
     #[test]

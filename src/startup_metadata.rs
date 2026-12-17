@@ -1,4 +1,5 @@
 //! Conservative flattening: execution metadata is never silently discarded.
+use meta_signal_curriculum_nexus::{FrontMatterLines, FrontMatterRule, FrontMatterValue};
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::{
     DescriptionFault, FrontmatterFault, FrontmatterKey, ModuleFault, VisibilityValue,
@@ -47,7 +48,10 @@ impl Visibility {
     }
 }
 
-pub(crate) fn instructions(source: &str) -> Result<&str, FrontmatterFault> {
+pub(crate) fn instructions<'source>(
+    source: &'source str,
+    rules: &[FrontMatterRule],
+) -> Result<&'source str, FrontmatterFault> {
     let (header, body) = framed_source(source)?;
     let mut keys = std::collections::BTreeSet::new();
     let mut continuation = false;
@@ -67,20 +71,15 @@ pub(crate) fn instructions(source: &str) -> Result<&str, FrontmatterFault> {
         if !keys.insert(key) {
             return Err(FrontmatterFault::DuplicateKey);
         }
-        continuation = matches!(key, "description" | "dependencies");
-        match key {
-            "description" | "dependencies" | "module" | "role" | "loadedBy" | "readFrom" => (),
-            "visibility" if matches!(value.trim(), "skill" | "start") => (),
-            "placement" if matches!(value.trim(), "system" | "user" | "on-demand") => (),
-            "user-only" | "disable-model-invocation"
-                if matches!(value.trim(), "true" | "false") => {}
-            "user-invocable" if value.trim() == "true" => (),
-            _ => {
-                return Err(FrontmatterFault::UnsupportedKey(FrontmatterKey(
-                    key.to_owned(),
-                )));
-            }
-        }
+        let rule = rules
+            .iter()
+            .find(|rule| rule.front_matter_key.0 == key)
+            .filter(|rule| match &rule.front_matter_value {
+                FrontMatterValue::AnyValue => true,
+                FrontMatterValue::OneOf(values) => values.iter().any(|kept| kept == value.trim()),
+            })
+            .ok_or_else(|| FrontmatterFault::UnsupportedKey(FrontmatterKey(key.to_owned())))?;
+        continuation = rule.front_matter_lines == FrontMatterLines::Continued;
     }
     Ok(body)
 }

@@ -105,11 +105,11 @@ pub fn compose(
     let mut actual = HashMap::new();
     for (index, source) in sources.into_iter().enumerate() {
         let place = startup::module_placement(&source.identity.module_kind);
-        let rendered = RenderedModule::from_entry(&selection.target, &source)
-            .map_err(Refusal::SourceIntegrity)?;
         let name = source.name.clone();
         let module = registry
             .describe(&source)
+            .map_err(Refusal::SourceIntegrity)?;
+        let rendered = RenderedModule::from_entry(&selection.target, &source, &module)
             .map_err(Refusal::SourceIntegrity)?;
         let output = match place {
             StartupPlacement::System => &mut system,
@@ -216,7 +216,17 @@ mod tests {
             &roots,
             &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
         )
-        .unwrap();
+        .unwrap()
+        .with_front_matter(
+            ["description", "dependencies"]
+                .into_iter()
+                .map(|key| meta_signal_curriculum_nexus::FrontMatterRule {
+                    front_matter_key: meta_signal_curriculum_nexus::FrontMatterKey(key.into()),
+                    front_matter_lines: meta_signal_curriculum_nexus::FrontMatterLines::Continued,
+                    front_matter_value: meta_signal_curriculum_nexus::FrontMatterValue::AnyValue,
+                })
+                .collect(),
+        );
         (tmp, registry)
     }
 
