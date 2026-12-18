@@ -92,7 +92,7 @@ fn an_unconfigured_kind_does_not_reserve_a_file_or_refuse_the_registry() {
     let reports = registry.reports();
     assert_eq!(reports.len(), 1);
     assert_eq!(reports[0].name, "retired:old:0");
-    assert_eq!(reports[0].finding, DeclarationFinding::InvalidName);
+    assert_eq!(reports[0].finding, DeclarationFinding::UnknownKind);
     assert_eq!(registry.listed_modules().unwrap().len(), 1);
     assert!(registry.resolve_exact(&["fieldnote:kept:0".into()]).is_ok());
 }

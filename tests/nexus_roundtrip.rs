@@ -528,7 +528,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     ] {
         assert_eq!(
             scratch.rejected(request),
-            Refusal::InvalidRequest(RequestFault::NoSpiritOrIntent)
+            Refusal::InvalidRequest(RequestFault::NoSystemModule)
         );
     }
     let ordinary = scratch.answered(

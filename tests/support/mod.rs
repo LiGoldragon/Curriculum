@@ -5,7 +5,9 @@
 use curriculum::registry::SkillRegistry;
 use meta_signal_curriculum_nexus::KindDeclaration;
 #[cfg(not(feature = "datom"))]
-use meta_signal_curriculum_nexus::{ModuleKind as ConfiguredKind, Placement, Projection};
+use meta_signal_curriculum_nexus::{Placement, Projection};
+#[cfg(not(feature = "datom"))]
+use signal_curriculum_nexus::ModuleKind as ConfiguredKind;
 use signal_curriculum_nexus::SourceFailure;
 use std::{fs, path::Path, path::PathBuf};
 
@@ -14,13 +16,11 @@ pub fn identity(text: &str) -> signal_curriculum_nexus::ModuleIdentity {
     let Some(kind) = fields.next() else {
         return invalid_identity(text);
     };
-    let module_kind = signal_curriculum_nexus::ModuleKind(
-        kinds()
-            .into_iter()
-            .find(|row| row.module_kind.0.eq_ignore_ascii_case(kind))
-            .map(|row| row.module_kind.0)
-            .unwrap_or_else(|| kind.into()),
-    );
+    let module_kind = kinds()
+        .into_iter()
+        .find(|row| row.module_kind.0.eq_ignore_ascii_case(kind))
+        .map(|row| row.module_kind)
+        .unwrap_or_else(|| signal_curriculum_nexus::ModuleKind(kind.into()));
     let Some(subject) = fields.next() else {
         return invalid_identity(text);
     };

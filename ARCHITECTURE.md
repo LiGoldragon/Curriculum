@@ -54,14 +54,14 @@ SYSTEM/USER references. `ComposeMatchedStartup` uses the same registry and
 renderer and additionally echoes the selectors, maps them to placed parts,
 and returns those parts and provenance. A module title spells all three
 numbers; the prelude retains the declared name. Startup requires at least one
-SYSTEM module after dependency expansion. Both producers concatenate
+SYSTEM module after dependency expansion, else it is refused `NoSystemModule`. Both producers concatenate
 per-flow words and notion records in the supplied flow order and exclude
 vision-stage and archived records. Records have their own payload digest.
 
 The required Meta Signal setting `Kinds` gives each authored kind its
 name, placement and projection. The registry checks the name before
-checking the declaration's file or reserving its identity. An unknown
-kind is reported and skipped. Selectors spell the configured name in
+checking the declaration's file or reserving its identity. A declaration of a kind
+in no row is reported `UnknownKind` and skipped; the registry stands. Selectors spell the configured name in
 lowercase; wire references and Markdown titles use its authored case.
 System and Prompt place modules in SYSTEM and USER respectively. Only
 a Skill row combined with `visibility: skill` permits skill projection.

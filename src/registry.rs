@@ -122,6 +122,8 @@ pub enum DeclarationFinding {
     Unplaceable(PathBuf),
     /// The declared kind, subject and version make no valid name.
     InvalidName,
+    /// The declared kind is in no row of the configured kind table.
+    UnknownKind,
 }
 impl std::fmt::Display for DeclarationReport {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -144,6 +146,12 @@ impl std::fmt::Display for DeclarationReport {
                 write!(
                     formatter,
                     "{declarations}: {name} is not a valid module name"
+                )
+            }
+            DeclarationFinding::UnknownKind => {
+                write!(
+                    formatter,
+                    "{declarations}: {name}: its kind is in no row of the kind table"
                 )
             }
         }
@@ -298,10 +306,8 @@ fn module_name_parts<'a>(
 ) -> Option<(ModuleKind, &'a str, &'a str)> {
     let (kind, rest) = text.split_once(':')?;
     let (topic, version) = rest.split_once(':')?;
-    let row = kinds
-        .iter()
-        .find(|row| row.module_kind.0.to_ascii_lowercase() == kind)?;
-    let kind = ModuleKind(row.module_kind.0.clone());
+    let row = kinds.iter().find(|row| row.module_kind.word() == kind)?;
+    let kind = row.module_kind.clone();
     valid_segment(topic).then_some((kind, topic, version))
 }
 
@@ -579,7 +585,7 @@ impl SkillRegistry {
             }
             for declaration in read_declarations(root)? {
                 let kind = &declaration.declared_module_identity.module_kind;
-                if let Some(row) = kinds.iter().find(|row| row.module_kind.0 == kind.0) {
+                if let Some(row) = kinds.iter().find(|row| row.module_kind == *kind) {
                     declarations.push((i, declaration, row));
                 } else {
                     let declarations = root.join(DECLARATIONS_FILE);
@@ -588,7 +594,7 @@ impl SkillRegistry {
                             .declared_identity()
                             .map_err(|fault| invalid(&declarations, fault))?,
                         declarations,
-                        finding: DeclarationFinding::InvalidName,
+                        finding: DeclarationFinding::UnknownKind,
                     });
                 }
             }

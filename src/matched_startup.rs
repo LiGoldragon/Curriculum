@@ -423,7 +423,7 @@ mod tests {
         selection.declared_selector_vector = selection.declared_selector_vector.split_off(2);
         assert_eq!(
             refused(selection),
-            Err(Refusal::InvalidRequest(RequestFault::NoSpiritOrIntent))
+            Err(Refusal::InvalidRequest(RequestFault::NoSystemModule))
         );
     }
 }

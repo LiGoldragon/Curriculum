@@ -28,11 +28,16 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
-## 0.4.9: module kinds as configuration
+## 0.4.10: module kinds as configuration
 
-Deploy the pair and binary clients together with Signal 0.15.3 and Meta
-0.2.3. A kind now travels as its name rather than an archived enum.
-Authored declarations and role packets keep their existing Datom spelling.
+Deploy the pair and binary clients together with Signal 0.16.0 and Meta
+0.2.4. A kind now travels as its name rather than an archived enum, and
+the kind table's rows name it with the same `ModuleKind` the ordinary
+contract carries. Authored declarations and role packets keep their
+existing Datom spelling. A declaration whose kind is in no row is
+reported, `UnknownKind` (offline, `Unadmitted` with `UnknownKind`), and
+skipped; the registry stands. A startup with no module placed System is
+refused `NoSystemModule`, which replaces `NoSpiritOrIntent`.
 
 Include `reference/kinds.datom` and the updated `reference/front-matter.datom`
 in the deployment. A place with an existing Matrix keeps its settings and
@@ -44,6 +49,8 @@ request without restarting. No kind table is compiled into the server.
 Both modes of `curriculum-context-export` now require a leading path to
 the Kinds setting, before the output directory or the Inspect/Resolve
 request.
+
+The 0.4.9 build of branch 3cah-0c7a93 was never released.
 
 ## 0.4.8: front matter as configuration
 

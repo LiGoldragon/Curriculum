@@ -51,6 +51,8 @@ pub enum UnadmittedFinding {
     Unplaceable(ModuleFile),
     /// The declared kind, subject and version make no valid name.
     InvalidName,
+    /// The declared kind is in no row of the configured kind table.
+    UnknownKind,
 }
 
 impl From<&DeclarationReport> for UnadmittedDeclaration {
@@ -63,6 +65,7 @@ impl From<&DeclarationReport> for UnadmittedDeclaration {
                 DeclarationFinding::Absent(path) => UnadmittedFinding::Absent(file(path)),
                 DeclarationFinding::Unplaceable(path) => UnadmittedFinding::Unplaceable(file(path)),
                 DeclarationFinding::InvalidName => UnadmittedFinding::InvalidName,
+                DeclarationFinding::UnknownKind => UnadmittedFinding::UnknownKind,
             },
         }
     }

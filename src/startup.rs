@@ -95,7 +95,7 @@ pub(crate) fn require_system_module<'a>(
     {
         Ok(())
     } else {
-        Err(Refusal::InvalidRequest(RequestFault::NoSpiritOrIntent))
+        Err(Refusal::InvalidRequest(RequestFault::NoSystemModule))
     }
 }
 

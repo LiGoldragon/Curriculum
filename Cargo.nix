@@ -459,7 +459,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.4.9";
+        version = "0.4.10";
         edition = "2024";
         crateBin = [
           {
@@ -1473,13 +1473,13 @@ rec {
       };
       "meta-signal-curriculum-nexus" = rec {
         crateName = "meta-signal-curriculum-nexus";
-        version = "0.2.3";
+        version = "0.2.4";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus";
-          rev = "7f211508951b7ba0efabb1c455e923750722e2c5";
-          sha256 = "012k7wa3iv5xl9b2738xx1pw11pnpnpc06s67124fl0a0pia475h";
+          rev = "3b7b37e2b7cc3e015c9d2b3e1974db2949dfd567";
+          sha256 = "0z73bc0n68gpdaqhbyzjndk1cz8xdgpfnnn7vla8h4b9nvybm9yv";
         };
         libName = "meta_signal_curriculum_nexus";
         dependencies = [
@@ -1506,6 +1506,11 @@ rec {
             packageId = "signal";
           }
           {
+            name = "signal-curriculum-nexus";
+            packageId = "signal-curriculum-nexus";
+            usesDefaultFeatures = false;
+          }
+          {
             name = "translator";
             packageId = "translator";
             rename = "shared-translator";
@@ -1526,7 +1531,7 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" ];
+          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "signal-curriculum-nexus/datom" ];
           "translating" = [ "dep:translator-contract" "dep:shared-translator" ];
         };
         resolvedDefaultFeatures = [ "datom" "default" "translating" ];
@@ -2777,13 +2782,13 @@ rec {
       };
       "signal-curriculum-nexus" = rec {
         crateName = "signal-curriculum-nexus";
-        version = "0.15.3";
+        version = "0.16.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "1b6b3ae0b3dce10ce66a9d6274c60a73bfdf0ce9";
-          sha256 = "07j23ywjrnajwzpwjqz892grb654riy0n690vp72bs38dhjn1rsa";
+          rev = "ef2f3ac613d1208bfbc685661f5ad6e8071c4b08";
+          sha256 = "0vx7m0zg7ka4zxwgb790gc068yclyfwz0q31igamc9yng93df853";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [
