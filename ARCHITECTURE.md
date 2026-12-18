@@ -4,9 +4,10 @@ Curriculum owns one registry over the configured psyche-belief, mind-belief
 and field-belief roots. A declaration in `modules.datom` gives one concrete
 `Number.{ Version Subversion Revision }` to one declared source path.
 `Single.N` declares exact `N.0.0` and retains a short declared name.
-The canonical source filename is `kind:topic:V.S.R.md` at the repository
-root. Historical version-only basenames still read. The name must agree with
-the declaration; the path and title do not supply the identity.
+The canonical source path is `kind/topic_V.S.R.md`, one directory per kind.
+Legacy root `kind:topic:V.S.R.md` and historical version-only basenames still
+read. The name must agree with the declaration; the path and title do not
+supply the identity.
 Duplicate concrete points and shared source
 paths refuse admission. Requests and dependencies use a full triple for
 exact selection, or select the highest numeric point under a major or

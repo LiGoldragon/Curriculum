@@ -1,13 +1,13 @@
 //! Existing target/raw syntax, now strict about malformed and unknown directives.
 use crate::{
-    registry::{FaultsHeldModule, SkillEntry},
+    registry::{FaultsHeldModule, NamesAuthoredSource, SkillEntry},
     startup_metadata::sha256,
 };
 use signal_curriculum_nexus::{
     ContextProvenance, ContextRendering, IntegrityFailure, MarkdownSegment, ModuleFault,
     RenderedDescription, RenderedSha256, ResolvedModule, SegmentByteLength, SegmentSha256,
     StartupPlacement, Target, TemplateFault,
-    markdown::{AuthoredModuleName, ModuleBody, Nested, SEGMENT_SEPARATOR, prelude},
+    markdown::{ModuleBody, Nested, SEGMENT_SEPARATOR, prelude},
 };
 
 /// Target rendering precedes presentation. The standalone role description
@@ -90,17 +90,18 @@ impl ModuleContext {
         rendered: &RenderedModule,
     ) -> Result<ContextRendering, IntegrityFailure> {
         let held = |fault: ModuleFault| fault.in_module(&module.module_identity);
-        let name =
-            AuthoredModuleName::from_source(&module.module_identity, &module.source_relative_path)
-                .ok_or_else(|| {
-                    held(ModuleFault::NameMismatch(
-                        module.source_relative_path.clone(),
-                    ))
-                })?;
         let identity = declared_name.to_owned();
         let description = rendered.description.clone();
-        let mut text = name
-            .opening(description.as_ref())
+        let mut text = module
+            .module_identity
+            .with_authored_name(&module.source_relative_path, |name| {
+                name.opening(description.as_ref())
+            })
+            .ok_or_else(|| {
+                held(ModuleFault::NameMismatch(
+                    module.source_relative_path.clone(),
+                ))
+            })?
             .ok_or_else(|| held(ModuleFault::InvalidMarkdownDescription))?;
         text.push_str(&ModuleBody(&rendered.body).nested());
         let evidence = MarkdownSegment {

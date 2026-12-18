@@ -23,11 +23,11 @@ either through `curriculum-meta` while running. The supplied settings are
 pass both paths first, in that order, to `curriculum-context-export` for
 both directory export and offline requests.
 
-A concrete module is identified by `kind:topic:V.S.R`. Its canonical source
-file is `kind:topic:V.S.R.md` at the repository root; historical
-`V.S.R.md` paths still read. A legacy `Single.N` declaration still names
-exact `N.0.0` and keeps the declared name `kind:topic:N` with either the
-canonical filename or the historical `N.md` and `N.0.0.md` basenames.
+A concrete module is identified by `kind:topic:V.S.R`. In `modules.datom`,
+declare its source at `kind/topic_V.S.R.md`, in one directory per kind.
+Existing root `kind:topic:V.S.R.md` and historical version-only basenames
+still read. A legacy `Single.N` declaration still names exact `N.0.0`;
+its grouped filename can use `topic_N.md` or `topic_N.0.0.md`.
 Requests and dependencies with fewer than three
 numbers select the highest numeric point under that prefix. An exact
 request never moves to a different point.

@@ -50,7 +50,53 @@ impl IdentityText for ModuleIdentity {
 
     fn authored_identity_text(&self, source: &Path) -> Option<String> {
         let source = SourceRelativePath(source.to_str()?.into());
-        AuthoredModuleName::from_source(self, &source).map(|name| name.id())
+        self.with_authored_name(&source, |name| name.id())
+    }
+}
+
+/// Recognize the grouped source spelling without inferring a module's
+/// identity from a pathname. Only the presentation helper sees the extracted
+/// version basename; reads and provenance always use the actual source path.
+pub(crate) trait NamesAuthoredSource {
+    fn grouped_version_file<'a>(&self, source: &'a str) -> Option<&'a str>;
+
+    fn with_authored_name<T>(
+        &self,
+        source: &SourceRelativePath,
+        use_name: impl FnOnce(AuthoredModuleName<'_>) -> T,
+    ) -> Option<T>;
+}
+
+impl NamesAuthoredSource for ModuleIdentity {
+    fn grouped_version_file<'a>(&self, source: &'a str) -> Option<&'a str> {
+        let (kind, file) = source.split_once('/')?;
+        if kind != self.module_kind.word()
+            || file.contains('/')
+            || source.chars().any(char::is_control)
+        {
+            return None;
+        }
+        let version_file = file
+            .strip_prefix(self.module_subject.0.as_str())?
+            .strip_prefix('_')?;
+        version_file
+            .strip_suffix(".md")?
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || byte == b'.')
+            .then_some(version_file)
+    }
+
+    fn with_authored_name<T>(
+        &self,
+        source: &SourceRelativePath,
+        use_name: impl FnOnce(AuthoredModuleName<'_>) -> T,
+    ) -> Option<T> {
+        if let Some(version_file) = self.grouped_version_file(&source.0) {
+            let version_source = SourceRelativePath(version_file.into());
+            AuthoredModuleName::from_source(self, &version_source).map(use_name)
+        } else {
+            AuthoredModuleName::from_source(self, source).map(use_name)
+        }
     }
 }
 
@@ -1475,7 +1521,11 @@ fn admit(
     let canonical_flat_name = flat_name
         .as_deref()
         .is_some_and(|name| relative.as_os_str() == Path::new(name).as_os_str());
-    if !historical_name && !canonical_flat_name {
+    let grouped_name = identity
+        .as_ref()
+        .and_then(|identity| identity.grouped_version_file(&declaration.module_file.0))
+        .is_some_and(|version_file| file_names.iter().any(|expected| expected == version_file));
+    if !historical_name && !canonical_flat_name && !grouped_name {
         return Err(invalid(
             &declarations,
             SourceFault::MisnamedFile(signal_curriculum_nexus::MisnamedFile_Data {

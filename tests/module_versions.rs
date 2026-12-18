@@ -279,11 +279,14 @@ mod declarations_and_startup {
     /// Spirit and intent in the first root, and one `vision:notes` module
     /// declared in `root` as `declared` at `file`.
     fn notes(root: usize, declared: &str, file: &str) -> Sources {
+        notes_at(root, declared, &format!("vision/notes/{file}"))
+    }
+
+    fn notes_at(root: usize, declared: &str, path: &str) -> Sources {
         let sources = Sources::empty();
         sources.write(0, "spirit/core/0.md", "Spirit.\n");
         sources.write(0, "intent/seat/0.md", "Intent.\n");
-        let path = format!("vision/notes/{file}");
-        sources.write(root, &path, "Notes.\n");
+        sources.write(root, path, "Notes.\n");
         let base = "{ { Spirit core Single.0 } «spirit/core/0.md» } \
                     { { Intent seat Single.0 } «intent/seat/0.md» }";
         let module = format!("{{ {{ Vision notes {declared} }} «{path}» }}");
@@ -325,6 +328,75 @@ mod declarations_and_startup {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn grouped_paths_preserve_identity_and_rendering_but_report_the_actual_source() {
+        for (declaration, previous, grouped, selector) in [
+            (
+                "Number.{ 0 1 2 }",
+                "vision:notes:0.1.2.md",
+                "vision/notes_0.1.2.md",
+                "vision:notes:0.1.2",
+            ),
+            (
+                "Single.2",
+                "vision/notes/2.md",
+                "vision/notes_2.md",
+                "vision:notes:2",
+            ),
+        ] {
+            let old = notes_at(0, declaration, previous);
+            let new = notes_at(0, declaration, grouped);
+            let old = matched(&old, &old.read().unwrap(), selector);
+            let registry = new.read().unwrap();
+            let new = matched(&new, &registry, selector);
+            assert_eq!(old.selector_mapping_vector, new.selector_mapping_vector);
+            assert_eq!(old.user_payload_sha256, new.user_payload_sha256);
+            let old = &old.user_parts.0[0];
+            let new = &new.user_parts.0[0];
+            assert_eq!(old.native_part_text, new.native_part_text);
+            assert_eq!(new.context_provenance.source_relative_path.0, grouped);
+            assert_eq!(
+                new.context_provenance
+                    .module_identity
+                    .authored_identity_text(std::path::Path::new(grouped))
+                    .as_deref(),
+                Some(selector)
+            );
+            assert_eq!(
+                registry.resolved_sources(&[selector.into()]).unwrap()[0]
+                    .source_relative_path
+                    .0,
+                grouped
+            );
+        }
+    }
+
+    #[test]
+    fn grouped_paths_must_match_every_part_of_the_declaration() {
+        for path in [
+            "intent/notes_0.1.2.md",
+            "vision/other_0.1.2.md",
+            "vision/notes_0.1.3.md",
+            "vision/notes_0.01.2.md",
+            "vision/notes_0.md",
+            "vision/notes/notes_0.1.2.md",
+            "vision//notes_0.1.2.md",
+            "notes_0.1.2.md",
+        ] {
+            let source = notes_at(0, "Number.{ 0 1 2 }", path);
+            let SourceFailure::InvalidSource(failure) = source.read().unwrap_err() else {
+                panic!("expected an invalid source for {path}");
+            };
+            assert_eq!(
+                failure.source_fault,
+                SourceFault::MisnamedFile(MisnamedFile_Data {
+                    module_selector: ModuleSelector("vision:notes:0.1.2".into()),
+                    module_file: ModuleFile(path.into()),
+                })
+            );
+        }
     }
 
     #[test]

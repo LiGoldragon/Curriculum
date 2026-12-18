@@ -29,6 +29,14 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.4.13: grouped source paths
+
+The registry and renderers also accept declared `kind/topic_V.S.R.md`
+paths, without changing selectors or the wire. Existing source layouts still
+read; do not move registered files until this reader and any separate Home
+skill reader that consumes the same corpus are live. Move each file together
+with its `modules.datom` path.
+
 ## 0.4.12: quoted dependency Datoms
 
 This release also reads dependencies written as quoted Datoms in an inline
