@@ -1534,7 +1534,7 @@ fn admit(
     let projectable = kind_configuration
         .legacy_harness_visible(row, header)
         .map_err(authored)?;
-    let dependencies = dependencies(&text, &kind_configuration.kinds).map_err(authored)?;
+    let dependencies = dependencies(header, &kind_configuration.kinds).map_err(authored)?;
     entries.insert(
         name.clone(),
         SkillEntry {
@@ -1553,25 +1553,40 @@ fn admit(
     Ok(())
 }
 
-fn dependencies(body: &str, kinds: &[KindDeclaration]) -> Result<Vec<String>, FrontmatterFault> {
-    let Some((header, _)) = body
-        .strip_prefix("---\n")
-        .and_then(|b| b.split_once("\n---\n"))
+fn dependencies(header: &str, kinds: &[KindDeclaration]) -> Result<Vec<String>, FrontmatterFault> {
+    let mut lines = header.lines();
+    let Some(value) = lines
+        .by_ref()
+        .find_map(|line| line.strip_prefix("dependencies:"))
     else {
         return Ok(vec![]);
     };
-    let Some(value) = header.lines().find_map(|l| l.strip_prefix("dependencies:")) else {
-        return Ok(vec![]);
+    if lines.clone().any(|line| line.starts_with("dependencies:")) {
+        return Err(FrontmatterFault::DuplicateKey);
+    }
+    let inner = value
+        .trim()
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .ok_or(FrontmatterFault::DependenciesNotList)?
+        .trim();
+    let ids: Vec<String> = if inner.starts_with(['"', '\'']) {
+        inner
+            .strip_suffix(',')
+            .unwrap_or(inner)
+            .split(',')
+            .map(|item| {
+                quoted_dependency(item.trim(), kinds).ok_or(FrontmatterFault::InvalidDependency)
+            })
+            .collect::<Result<_, _>>()?
+    } else {
+        // Keep reading the old selector lists while the authored modules migrate.
+        inner
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect()
     };
-    let value = value.trim();
-    let Some(inner) = value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) else {
-        return Err(FrontmatterFault::DependenciesNotList);
-    };
-    let ids: Vec<String> = inner
-        .split(|c: char| c == ',' || c.is_whitespace())
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect();
     let mut seen = BTreeSet::new();
     if ids
         .iter()
@@ -1580,6 +1595,23 @@ fn dependencies(body: &str, kinds: &[KindDeclaration]) -> Result<Vec<String>, Fr
         return Err(FrontmatterFault::InvalidDependency);
     }
     Ok(ids)
+}
+
+/// The quoted form uses the same three plain Datom fields as a module
+/// heading. The resolver and wire still use colon selectors.
+fn quoted_dependency(item: &str, kinds: &[KindDeclaration]) -> Option<String> {
+    let quote = item.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let datom = item.strip_prefix(quote)?.strip_suffix(quote)?.trim();
+    let fields = datom.strip_prefix('{')?.strip_suffix('}')?;
+    let mut fields = fields.split_ascii_whitespace();
+    let kind = fields.next()?;
+    let name = fields.next()?;
+    let version = fields.next()?;
+    if fields.next().is_some() {
+        return None;
+    }
+    let row = kinds.iter().find(|row| row.module_kind.0 == kind)?;
+    Some(format!("{}:{name}:{version}", row.module_kind.word()))
 }
 
 #[cfg(all(test, feature = "datom"))]

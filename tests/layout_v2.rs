@@ -96,6 +96,104 @@ fn a_missing_dependency_still_refuses() {
 }
 
 #[test]
+fn quoted_datoms_and_legacy_lists_share_selector_resolution() {
+    use curriculum::registry::SkillRegistry;
+
+    let temp = tempfile::tempdir().unwrap();
+    let r = roots(temp.path());
+    source(&r[0], "intent/context-kinds/1.2.0.md", "Version 1.2.0.\n");
+    source(&r[0], "intent/context-kinds/1.3.0.md", "Version 1.3.0.\n");
+    source(
+        &r[1],
+        "vision/loom/2.3.4.md",
+        "---\ndependencies: [intent:context-kinds:1.2]\n---\nLegacy.\n",
+    );
+    source(
+        &r[2],
+        "knowledge/consumer/0.md",
+        "---\ndependencies: [ \"{ Intent context-kinds 1 }\", \"{ Vision loom 2.3.4 }\" ]\nplacement: user\n---\nConsumer.\n",
+    );
+    fs::write(
+        r[0].join("modules.datom"),
+        "[ { { Intent context-kinds Number.{ 1 2 0 } } «intent/context-kinds/1.2.0.md» }
+           { { Intent context-kinds Number.{ 1 3 0 } } «intent/context-kinds/1.3.0.md» } ]",
+    )
+    .unwrap();
+    fs::write(
+        r[1].join("modules.datom"),
+        "[ { { Vision loom Number.{ 2 3 4 } } «vision/loom/2.3.4.md» } ]",
+    )
+    .unwrap();
+    support::declare(&r[2]);
+    let registry =
+        SkillRegistry::from_context_repositories(&r, &revisions(), &support::kind_configuration())
+            .unwrap()
+            .with_front_matter(support::front_matter());
+    let selected = registry
+        .resolved_sources(&["knowledge:consumer:0".into()])
+        .unwrap();
+    let ids: Vec<_> = selected
+        .iter()
+        .map(|module| module.module_identity.identity_text().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "intent:context-kinds:1.3.0",
+            "intent:context-kinds:1.2.0",
+            "vision:loom:2.3.4",
+            "knowledge:consumer:0.0.0",
+        ]
+    );
+    assert_eq!(selected[2].string_vector, ["intent:context-kinds:1.2"]);
+    assert_eq!(
+        selected[3].string_vector,
+        ["intent:context-kinds:1", "vision:loom:2.3.4"]
+    );
+    assert_eq!(selected[3].declared_placement.0, "user");
+    assert_eq!(selected[3].string, "Consumer.\n");
+}
+
+#[test]
+fn malformed_quoted_dependencies_are_typed_source_faults() {
+    use signal_curriculum_nexus::{FrontmatterFault, ModuleFault, SourceFailure, SourceFault};
+
+    let temp = tempfile::tempdir().unwrap();
+    let r = roots(temp.path());
+    source(&r[0], "vision/loom/0.md", "Loom.\n");
+    for value in [
+        r#""{ Vision loom }""#,
+        r#""{ Vision loom 0 extra }""#,
+        r#""{ Unconfigured loom 0 }""#,
+        r#""{ Vision loom 00 }""#,
+        r#""Vision loom 0""#,
+        r#""{ Vision loom 0 }"#,
+        r#""{ Vision loom 0 }" "{ Vision loom 0 }""#,
+        r#""{ Vision loom 0 }", '{ Vision loom 0 }'"#,
+        r#""{ Vision loom 0 }", vision:loom:0"#,
+        r#"vision:loom:0, "{ Vision loom 0 }""#,
+        r#"{ type: vision, name: loom, version: 0 }"#,
+    ] {
+        source(
+            &r[1],
+            "knowledge/consumer/0.md",
+            &format!("---\ndependencies: [{value}]\n---\nConsumer.\n"),
+        );
+        let fault = support::registry(&r, &revisions()).err().unwrap();
+        let SourceFailure::InvalidSource(fault) = fault else {
+            panic!("expected an authored source fault for {value}");
+        };
+        assert_eq!(
+            fault.source_fault,
+            SourceFault::Authored(ModuleFault::Frontmatter(
+                FrontmatterFault::InvalidDependency
+            )),
+            "{value}"
+        );
+    }
+}
+
+#[test]
 fn same_subject_different_types_are_distinct() {
     let temp = tempfile::tempdir().unwrap();
     let r = roots(temp.path());

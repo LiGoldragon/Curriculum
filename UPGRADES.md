@@ -29,6 +29,14 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.4.12: quoted dependency Datoms
+
+This release also reads dependencies written as quoted Datoms in an inline
+YAML list, e.g. `dependencies: [ "{ Intent context-kinds 1 }" ]`.
+Existing inline selector lists still read. No wire or configuration
+change is needed for the new spelling. Update authored modules only after
+this reader is live.
+
 ## 0.4.11: module kinds as configuration
 
 Deploy the pair and binary clients together with Signal 0.16.0 and Meta

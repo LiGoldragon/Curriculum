@@ -31,6 +31,19 @@ canonical filename or the historical `N.md` and `N.0.0.md` basenames.
 Requests and dependencies with fewer than three
 numbers select the highest numeric point under that prefix. An exact
 request never moves to a different point.
+
+Write dependencies as quoted Datoms in a single-line YAML list, separated by
+commas. Each Datom gives the configured kind in its authored spelling,
+the module name, and the version or version prefix:
+
+```yaml
+dependencies: [ "{ Intent context-kinds 1 }", "{ Vision loom 0.1.0 }" ]
+```
+
+Omit the key or write `dependencies: []` when there are none. The old
+inline list of selectors (e.g. `[intent:context-kinds:1]`) still reads
+while existing modules are migrated.
+
 Every refusal is typed: `Rejected` carries the contract's `Refusal`, built
 from the vocabulary of signal-curriculum-nexus and carrying no message
 string. The `curriculum` CLI prints a refusal as its Datom text, an answer
