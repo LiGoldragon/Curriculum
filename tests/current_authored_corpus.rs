@@ -17,8 +17,12 @@ fn verbose_lists_every_current_authored_module_with_exact_source_and_description
         "7eba46a2d1e70e10dead070d6aa6ab33beaa5d5c",
     ]
     .map(String::from);
-    let registry =
-        SkillRegistry::from_context_repositories(&roots, &revisions, &support::kinds()).unwrap();
+    let registry = SkillRegistry::from_context_repositories(
+        &roots,
+        &revisions,
+        &support::kind_configuration(),
+    )
+    .unwrap();
     let ordinary = registry.listed_modules().unwrap();
     let verbose = registry.listed_modules_verbose().unwrap();
     let oracle = include_str!("fixtures/current-main-25858e/module-oracle.tsv");
@@ -64,7 +68,7 @@ fn literal_flat_current_manifests_remain_an_explicit_compatibility_boundary() {
         SkillRegistry::from_context_repositories(
             &roots,
             &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-            &support::kinds(),
+            &support::kind_configuration(),
         )
         .is_err()
     );

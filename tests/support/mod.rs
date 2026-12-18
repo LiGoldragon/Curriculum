@@ -89,7 +89,7 @@ pub fn kinds() -> Vec<KindDeclaration> {
                     _ => return None,
                 };
                 let projection = match fields.next()? {
-                    "Skill" => Projection::Skill,
+                    "LegacyHarness" => Projection::LegacyHarness,
                     "Never" => Projection::Never,
                     _ => return None,
                 };
@@ -100,6 +100,41 @@ pub fn kinds() -> Vec<KindDeclaration> {
                 })
             })
             .collect()
+    }
+}
+
+/// The kind configuration fixtures are read with: the reference kind table
+/// and the reference legacy harness visibility.
+pub fn kind_configuration() -> curriculum::registry::KindConfiguration {
+    curriculum::registry::KindConfiguration {
+        kinds: kinds(),
+        legacy_harness_visibility: legacy_harness_visibility(),
+    }
+}
+
+/// The reference legacy harness visibility.
+pub fn legacy_harness_visibility() -> meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {
+    let setting = include_str!("../../reference/legacy-harness-visibility.datom");
+    #[cfg(feature = "datom")]
+    {
+        curriculum::registry::offline::read_legacy_harness_visibility(setting).unwrap()
+    }
+    #[cfg(not(feature = "datom"))]
+    {
+        let fields = setting
+            .trim()
+            .strip_prefix("LegacyHarnessVisibility.{")
+            .and_then(|rest| rest.strip_suffix('}'))
+            .expect("the reference legacy harness visibility");
+        let mut fields = fields.split_whitespace();
+        meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {
+            front_matter_key: meta_signal_curriculum_nexus::FrontMatterKey(
+                fields.next().expect("a key").into(),
+            ),
+            front_matter_word: meta_signal_curriculum_nexus::FrontMatterWord(
+                fields.next().expect("a word").into(),
+            ),
+        }
     }
 }
 
@@ -152,7 +187,7 @@ pub fn registry(
     for root in roots {
         declare(root);
     }
-    SkillRegistry::from_context_repositories(roots, revisions, &kinds())
+    SkillRegistry::from_context_repositories(roots, revisions, &kind_configuration())
         .map(|registry| registry.with_front_matter(front_matter()))
 }
 

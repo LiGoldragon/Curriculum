@@ -1,9 +1,7 @@
 //! Conservative flattening: execution metadata is never silently discarded.
 use meta_signal_curriculum_nexus::{FrontMatterLines, FrontMatterRule, FrontMatterValue};
 use sha2::{Digest, Sha256};
-use signal_curriculum_nexus::{
-    DescriptionFault, FrontmatterFault, FrontmatterKey, ModuleFault, VisibilityValue,
-};
+use signal_curriculum_nexus::{DescriptionFault, FrontmatterFault, FrontmatterKey, ModuleFault};
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -21,31 +19,6 @@ pub(crate) fn framed_source(source: &str) -> Result<(&str, &str), FrontmatterFau
         return Err(FrontmatterFault::EmptyBody);
     }
     Ok((header, body))
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Visibility {
-    Start,
-    Skill,
-}
-
-impl Visibility {
-    pub(crate) fn from_header(header: &str) -> Result<Self, FrontmatterFault> {
-        let mut fields = header
-            .lines()
-            .filter_map(|line| line.strip_prefix("visibility:"));
-        let value = fields.next().map(str::trim);
-        if fields.next().is_some() {
-            return Err(FrontmatterFault::DuplicateVisibility);
-        }
-        match value {
-            None | Some("start") => Ok(Self::Start),
-            Some("skill") => Ok(Self::Skill),
-            Some(other) => Err(FrontmatterFault::InvalidVisibility(VisibilityValue(
-                other.to_owned(),
-            ))),
-        }
-    }
 }
 
 pub(crate) fn instructions<'source>(

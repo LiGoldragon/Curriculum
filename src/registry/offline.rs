@@ -1,7 +1,7 @@
 //! Inspect or bind the registry from one caller-pinned source cohort.
 use super::{
-    DeclarationFinding, DeclarationReport, FaultsHeldModule, NamesSourcePath, SkillEntry,
-    SkillRegistry,
+    DeclarationFinding, DeclarationReport, FaultsHeldModule, KindConfiguration, NamesSourcePath,
+    SkillEntry, SkillRegistry,
 };
 use crate::{
     client::{BudgetedActualizing, DatomFaulting, PresentsOutput},
@@ -12,7 +12,7 @@ use crate::{
     startup_metadata::sha256,
 };
 use datom_codec::{Datomizable, Potential};
-use meta_signal_curriculum_nexus::{KindDeclaration, Set};
+use meta_signal_curriculum_nexus::{KindDeclaration, LegacyHarnessVisibility_Data, Set};
 use signal_curriculum_nexus::{
     ModuleFault, ModuleFile, ModuleSelector, Refusal, SourceFailure, SourcePath,
     SourceRelativePath, SourceSha256,
@@ -71,17 +71,39 @@ impl From<&DeclarationReport> for UnadmittedDeclaration {
     }
 }
 
-pub fn read_kinds(text: &str) -> Result<Vec<KindDeclaration>, String> {
-    let setting = Potential::<Set>::from(text)
+fn read_setting(text: &str) -> Result<Set, String> {
+    Potential::<Set>::from(text)
         .actualize_with_limit(i64::try_from(text.len()).map_err(|error| error.to_string())?)
-        .map_err(|error| error.datom_fault().to_string())?;
-    match setting {
+        .map_err(|error| error.datom_fault().to_string())
+}
+
+pub fn read_kinds(text: &str) -> Result<Vec<KindDeclaration>, String> {
+    match read_setting(text)? {
         Set::Kinds(rows) => Ok(rows),
         _ => Err("expected the Kinds setting".into()),
     }
 }
 
-pub fn run(request: &str, kinds: &[KindDeclaration]) -> Result<String, String> {
+pub fn read_legacy_harness_visibility(text: &str) -> Result<LegacyHarnessVisibility_Data, String> {
+    match read_setting(text)? {
+        Set::LegacyHarnessVisibility(selection) => Ok(selection),
+        _ => Err("expected the LegacyHarnessVisibility setting".into()),
+    }
+}
+
+/// The kind configuration from the texts of the Kinds and
+/// LegacyHarnessVisibility settings.
+pub fn kind_configuration(
+    kinds: &str,
+    legacy_harness_visibility: &str,
+) -> Result<KindConfiguration, String> {
+    Ok(KindConfiguration {
+        kinds: read_kinds(kinds)?,
+        legacy_harness_visibility: read_legacy_harness_visibility(legacy_harness_visibility)?,
+    })
+}
+
+pub fn run(request: &str, kinds: &KindConfiguration) -> Result<String, String> {
     Potential::<OfflineContextRequest>::from(request)
         .actualize_with_limit(i64::try_from(request.len()).map_err(|error| error.to_string())?)
         .map_err(|error| error.datom_fault().to_string())
@@ -94,7 +116,7 @@ pub fn run(request: &str, kinds: &[KindDeclaration]) -> Result<String, String> {
 }
 
 impl OfflineContextRequest {
-    pub fn answer(self, kinds: &[KindDeclaration]) -> Result<OfflineContextReply, OfflineFailure> {
+    pub fn answer(self, kinds: &KindConfiguration) -> Result<OfflineContextReply, OfflineFailure> {
         match self {
             Self::Inspect(snapshots) => {
                 let context = PinnedContext::open(snapshots, kinds)?;
@@ -138,7 +160,7 @@ struct PinnedContext {
 }
 
 impl PinnedContext {
-    fn open(source: ContextSnapshots, kinds: &[KindDeclaration]) -> Result<Self, OfflineFailure> {
+    fn open(source: ContextSnapshots, kinds: &KindConfiguration) -> Result<Self, OfflineFailure> {
         let snapshots = [
             source.first_repository_snapshot,
             source.second_repository_snapshot,

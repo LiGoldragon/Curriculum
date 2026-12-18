@@ -208,7 +208,7 @@ mod tests {
         let registry = SkillRegistry::from_context_repositories(
             &roots,
             &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-            &crate::registry::test_kinds(),
+            &crate::registry::test_kind_configuration(),
         )
         .unwrap()
         .with_front_matter(

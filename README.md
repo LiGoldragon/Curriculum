@@ -14,11 +14,14 @@ published once the configuration is Ready. UPGRADES.md has the launcher's
 arguments and the files of a place.
 
 Configure the module kinds with the `Kinds` setting. Each row names the
-kind, its startup placement (`System` or `Prompt`) and its eligibility
-for skill projection (`Skill` or `Never`). Replace the table through
-`curriculum-meta` while running. The supplied table is
-`reference/kinds.datom`; pass its path first to `curriculum-context-export`
-for both directory export and offline requests.
+kind, its startup placement (`System` or `Prompt`) and whether its modules
+may appear as skills to the legacy harnesses (`LegacyHarness` or `Never`).
+The `LegacyHarnessVisibility` setting names the front matter key and word
+that make such a module appear: `{ visibility legacy-harness }`. Replace
+either through `curriculum-meta` while running. The supplied settings are
+`reference/kinds.datom` and `reference/legacy-harness-visibility.datom`;
+pass both paths first, in that order, to `curriculum-context-export` for
+both directory export and offline requests.
 
 A concrete module is identified by `kind:topic:V.S.R`. Its canonical source
 file is `kind:topic:V.S.R.md` at the repository root; historical

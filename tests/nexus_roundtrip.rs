@@ -224,7 +224,7 @@ impl Scratch {
         ]
     }
 
-    /// The six settings that make the configuration Ready, in the order
+    /// The eight settings that make the configuration Ready, in the order
     /// they are set.
     fn required(&self) -> Vec<meta::Set> {
         let [psyche, mind, field] = self.roots().map(|root| meta::Path(text(&root)));
@@ -236,6 +236,7 @@ impl Scratch {
             meta::Set::RecordsDirectory(meta::Path(self.text("flows"))),
             meta::Set::FrontMatter(support::front_matter()),
             meta::Set::Kinds(support::kinds()),
+            meta::Set::LegacyHarnessVisibility(support::legacy_harness_visibility()),
         ]
     }
 
@@ -246,7 +247,7 @@ impl Scratch {
     /// Every setting the place is deployed with, in `SettingName` order.
     fn settings(&self) -> Vec<meta::Set> {
         let mut settings = self.required();
-        settings.insert(settings.len() - 2, self.roles_file());
+        settings.insert(settings.len() - 3, self.roles_file());
         settings
     }
 
@@ -469,7 +470,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     assert_eq!(
         scratch.observed(),
         meta::CurrentConfiguration {
-            configuration_revision: meta::ConfigurationRevision(8),
+            configuration_revision: meta::ConfigurationRevision(9),
             set_vector: scratch.settings(),
             readiness: meta::Readiness::Ready,
         },
@@ -747,6 +748,7 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
         meta::SettingName::RecordsDirectory,
         meta::SettingName::FrontMatter,
         meta::SettingName::Kinds,
+        meta::SettingName::LegacyHarnessVisibility,
     ];
     assert_eq!(
         scratch.observed(),
@@ -829,14 +831,14 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
     let current = scratch.observed();
     assert_eq!(
         current.configuration_revision,
-        meta::ConfigurationRevision(11)
+        meta::ConfigurationRevision(12)
     );
     assert_eq!(
         scratch.configured(Some(4), scratch.roles_file()),
         meta::Output::ConfigureRefused(meta::ConfigurationRefusal::StaleRevision(
             meta::StaleRevision {
                 configuration_revision_option: Some(meta::ConfigurationRevision(4)),
-                configuration_revision: meta::ConfigurationRevision(11),
+                configuration_revision: meta::ConfigurationRevision(12),
             }
         ))
     );
@@ -1034,7 +1036,7 @@ fn an_undecodable_deployment_is_reported_and_nothing_is_kept() {
         ],
     );
     let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(8));
+    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(9));
     assert_eq!(taken.readiness, meta::Readiness::Ready);
 }
 
@@ -1076,7 +1078,7 @@ fn a_deployment_linked_to_nothing_is_reported_and_taken_once_its_target_is_there
         ],
     );
     let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(8));
+    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(9));
     assert_eq!(taken.readiness, meta::Readiness::Ready);
 }
 

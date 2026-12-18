@@ -5,7 +5,7 @@ FrontMatter.[
   { role SingleLine AnyValue }
   { loadedBy SingleLine AnyValue }
   { readFrom SingleLine AnyValue }
-  { visibility SingleLine OneOf.[ start skill ] }
+  { visibility SingleLine OneOf.[ start legacy-harness ] }
   { placement SingleLine OneOf.[ system user on-demand ] }
   { user-only SingleLine OneOf.[ true false ] }
   { disable-model-invocation SingleLine OneOf.[ true false ] }

@@ -1,6 +1,6 @@
 //! Offline export of exactly the files admitted by three typed context sources.
+use curriculum::registry::KindConfiguration;
 use curriculum::{SkillRegistry, client::PresentsOutput, registry::offline};
-use meta_signal_curriculum_nexus::KindDeclaration;
 use std::{
     collections::BTreeSet,
     env, fs,
@@ -87,7 +87,7 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(PathBuf, [Sourc
     ] = arguments.as_slice()
     else {
         return Err(
-            "usage: curriculum-context-export KINDS OUTPUT NAME ROOT REVISION NAME ROOT REVISION NAME ROOT REVISION"
+            "usage: curriculum-context-export KINDS LEGACY-HARNESS-VISIBILITY OUTPUT NAME ROOT REVISION NAME ROOT REVISION NAME ROOT REVISION"
                 .into(),
         );
     };
@@ -116,7 +116,7 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(PathBuf, [Sourc
     Ok((output, sources))
 }
 
-fn plan(sources: &[Source; 3], kinds: &[KindDeclaration]) -> Result<Vec<CopyPlan>, String> {
+fn plan(sources: &[Source; 3], kinds: &KindConfiguration) -> Result<Vec<CopyPlan>, String> {
     let roots = sources.each_ref().map(|source| source.root.clone());
     let revisions = sources.each_ref().map(|source| source.revision.clone());
     let registry = SkillRegistry::from_context_repositories(&roots, &revisions, kinds)
@@ -272,7 +272,7 @@ fn export(output: &Path, plans: &[CopyPlan]) -> Result<(), String> {
 
 fn run(
     arguments: impl IntoIterator<Item = String>,
-    kinds: &[KindDeclaration],
+    kinds: &KindConfiguration,
 ) -> Result<(), String> {
     let (output, sources) = parse(arguments)?;
     let plan = plan(&sources, kinds)?;
@@ -290,11 +290,15 @@ fn run(
 
 fn execute() -> Result<(), String> {
     let mut arguments = env::args().skip(1);
-    let path = arguments
-        .next()
-        .ok_or("expected a path to the Kinds setting")?;
-    let text = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    let kinds = offline::read_kinds(&text)?;
+    let mut setting = |expected: &str| -> Result<String, String> {
+        let path = arguments
+            .next()
+            .ok_or_else(|| format!("expected a path to the {expected} setting"))?;
+        fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))
+    };
+    let kinds = setting("Kinds")?;
+    let legacy_harness_visibility = setting("LegacyHarnessVisibility")?;
+    let kinds = offline::kind_configuration(&kinds, &legacy_harness_visibility)?;
     let arguments: Vec<_> = arguments.collect();
     if let [request] = arguments.as_slice() {
         println!("{}", offline::run(request, &kinds)?);

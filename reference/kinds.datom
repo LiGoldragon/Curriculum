@@ -1,25 +1,25 @@
 Kinds.[
   { Notion Prompt Never }
   { Concept Prompt Never }
-  { Vision Prompt Skill }
+  { Vision Prompt LegacyHarness }
   { Intent System Never }
-  { Belief Prompt Skill }
-  { Skill Prompt Skill }
+  { Belief Prompt LegacyHarness }
+  { Skill Prompt LegacyHarness }
   { Correction Prompt Never }
   { Index Prompt Never }
   { Agenda Prompt Never }
   { Circumstance Prompt Never }
   { Discourse Prompt Never }
   { Rationale Prompt Never }
-  { Mechanics Prompt Skill }
+  { Mechanics Prompt LegacyHarness }
   { Report Prompt Never }
-  { Condition Prompt Skill }
+  { Condition Prompt LegacyHarness }
   { Energy Prompt Never }
   { Spirit System Never }
-  { Knowledge Prompt Skill }
+  { Knowledge Prompt LegacyHarness }
   { Inquiry Prompt Never }
   { Compensation Prompt Never }
-  { Role Prompt Skill }
+  { Role Prompt LegacyHarness }
   { Raw Prompt Never }
-  { State Prompt Skill }
+  { State Prompt LegacyHarness }
 ]

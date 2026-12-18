@@ -119,7 +119,7 @@ fn registry_workspace_projection_updates_plain_target_directories() {
     source(
         &r[1],
         "knowledge/topic/0.md",
-        "---\ndescription: topic\nvisibility: skill\nuser-only: true\n---\nBase.\n{% if claude %}\nClaude-only.\n{% else %}\nOther.\n{% endif %}\n{% if pi %}\nPi-only.\n{% endif %}\n{% raw %}\n{% if claude %}\n{% endraw %}\n",
+        "---\ndescription: topic\nvisibility: legacy-harness\nuser-only: true\n---\nBase.\n{% if claude %}\nClaude-only.\n{% else %}\nOther.\n{% endif %}\n{% if pi %}\nPi-only.\n{% endif %}\n{% raw %}\n{% if claude %}\n{% endraw %}\n",
     );
     let workspace = temp.path().join("workspace");
     let projector = WorkspaceProjector::new(&workspace);
@@ -206,7 +206,7 @@ fn registry_workspace_projection_updates_plain_target_directories() {
     let agents = workspace.join(".codex/agents/local.toml");
     fs::create_dir_all(agents.parent().unwrap()).unwrap();
     fs::write(&agents, "local").unwrap();
-    let latest_source = "---\nvisibility: skill\n---\nLatest module text.\n";
+    let latest_source = "---\nvisibility: legacy-harness\n---\nLatest module text.\n";
     fs::write(&source_path, latest_source).unwrap();
     let latest = support::registry(&r, &revisions()).unwrap();
     let refreshed = projector.project(&latest).unwrap();
@@ -279,7 +279,7 @@ fn registry_projection_covers_all_module_kinds_and_harness_surfaces() {
                 "{}/item-{index}/0.md",
                 kind.module_kind.0.to_ascii_lowercase()
             ),
-            "---\ndescription: fixture\nvisibility: skill\nuser-only: true\n---\n{% if claude %}\nclaude\n{% endif %}\n{% if codex %}\ncodex\n{% endif %}\n{% if pi %}\npi\n{% endif %}\n{% if opencode %}\nopencode\n{% endif %}\n",
+            "---\ndescription: fixture\nvisibility: legacy-harness\nuser-only: true\n---\n{% if claude %}\nclaude\n{% endif %}\n{% if codex %}\ncodex\n{% endif %}\n{% if pi %}\npi\n{% endif %}\n{% if opencode %}\nopencode\n{% endif %}\n",
         );
     }
     let registry = support::registry(&r, &revisions()).unwrap();
@@ -300,7 +300,7 @@ fn registry_projection_covers_all_module_kinds_and_harness_surfaces() {
     let projected = kinds
         .iter()
         .enumerate()
-        .filter(|(_, row)| row.projection == Projection::Skill)
+        .filter(|(_, row)| row.projection == Projection::LegacyHarness)
         .map(|(index, row)| format!("{}:item-{index}:0", row.module_kind.0.to_ascii_lowercase()))
         .collect::<std::collections::BTreeSet<_>>();
     let workspace = temp.path().join("workspace");

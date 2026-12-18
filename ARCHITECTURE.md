@@ -63,8 +63,10 @@ name, placement and projection. The registry checks the name before
 checking the declaration's file or reserving its identity. A declaration of a kind
 in no row is reported `UnknownKind` and skipped; the registry stands. Selectors spell the configured name in
 lowercase; wire references and Markdown titles use its authored case.
-System and Prompt place modules in SYSTEM and USER respectively. Only
-a Skill row combined with `visibility: skill` permits skill projection.
+System and Prompt place modules in SYSTEM and USER respectively. A module appears as a skill to the legacy
+harnesses only when its row is `LegacyHarness` and its front matter holds
+the word of the required setting `LegacyHarnessVisibility` under its key,
+`{ visibility legacy-harness }` in `reference/legacy-harness-visibility.datom`.
 The baseline is `reference/kinds.datom`. The daemon reads the table in
 the same configuration snapshot as the sources and front matter.
 

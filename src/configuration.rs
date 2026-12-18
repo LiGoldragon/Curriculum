@@ -1,8 +1,8 @@
 //! Curriculum's configuration: the revision it is at and each setting that
 //! is set, one `Set` each in `SettingName` order, as its Matrix keeps it.
 //! A Configure sets one value under the revision. The three context
-//! repositories, the refresh program, records directory and both tables make it
-//! Ready; the roles file is optional, and `RolesFile.None` clears it. A
+//! repositories, the refresh program, records directory, both tables and the
+//! legacy harness visibility make it Ready; the roles file is optional, and `RolesFile.None` clears it. A
 //! path is kept as it was given: a value that cannot be used is reported
 //! where it is used.
 
@@ -15,10 +15,10 @@ use meta_signal_curriculum_nexus::{
 
 use crate::emission::RefreshProgram;
 pub use crate::matrix::StoredConfiguration;
-use crate::registry::SourceConfiguration;
+use crate::registry::{KindConfiguration, SourceConfiguration};
 
 /// The settings a Ready configuration holds, in `SettingName` order.
-const REQUIRED: [SettingName; 7] = [
+const REQUIRED: [SettingName; 8] = [
     SettingName::PsycheRepository,
     SettingName::MindContext,
     SettingName::FieldContext,
@@ -26,6 +26,7 @@ const REQUIRED: [SettingName; 7] = [
     SettingName::RecordsDirectory,
     SettingName::FrontMatter,
     SettingName::Kinds,
+    SettingName::LegacyHarnessVisibility,
 ];
 
 /// The name of the setting a value sets.
@@ -44,6 +45,7 @@ impl SettingNaming for Set {
             Set::RolesFile(_) => SettingName::RolesFile,
             Set::FrontMatter(_) => SettingName::FrontMatter,
             Set::Kinds(_) => SettingName::Kinds,
+            Set::LegacyHarnessVisibility(_) => SettingName::LegacyHarnessVisibility,
         }
     }
 }
@@ -64,6 +66,7 @@ impl Ordinal for SettingName {
             SettingName::RolesFile => 5,
             SettingName::FrontMatter => 6,
             SettingName::Kinds => 7,
+            SettingName::LegacyHarnessVisibility => 8,
         }
     }
 }
@@ -92,7 +95,8 @@ pub trait Configuring: Sized {
     /// readiness.
     fn current(&self) -> CurrentConfiguration;
 
-    /// The three context repositories and their refresh program and kind table.
+    /// The three context repositories, their refresh program, and the kind
+    /// table with the legacy harness visibility.
     fn sources(&self) -> Option<SourceConfiguration>;
 
     /// The directory the remembered flows' records are read from.
@@ -178,6 +182,7 @@ impl Configuring for StoredConfiguration {
         let mut field = None;
         let mut refresh = None;
         let mut kinds = None;
+        let mut legacy_harness_visibility = None;
         for set in &self.set_vector {
             match set {
                 Set::PsycheRepository(path) => psyche = Some(path.buf()),
@@ -187,13 +192,19 @@ impl Configuring for StoredConfiguration {
                     refresh = Some(RefreshProgram(program.clone()))
                 }
                 Set::Kinds(rows) => kinds = Some(rows.clone()),
+                Set::LegacyHarnessVisibility(selection) => {
+                    legacy_harness_visibility = Some(selection.clone())
+                }
                 Set::RecordsDirectory(_) | Set::RolesFile(_) | Set::FrontMatter(_) => {}
             }
         }
         Some(SourceConfiguration {
             roots: [psyche?, mind?, field?],
             refresh_program: refresh?,
-            kinds: kinds?,
+            kind_configuration: KindConfiguration {
+                kinds: kinds?,
+                legacy_harness_visibility: legacy_harness_visibility?,
+            },
         })
     }
 
@@ -237,6 +248,13 @@ mod tests {
         Path(text.into())
     }
 
+    fn visibility() -> meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {
+        meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {
+            front_matter_key: meta_signal_curriculum_nexus::FrontMatterKey("key".into()),
+            front_matter_word: meta_signal_curriculum_nexus::FrontMatterWord("word".into()),
+        }
+    }
+
     fn configured(sets: Vec<Set>) -> StoredConfiguration {
         sets.into_iter()
             .fold(StoredConfiguration::unset(), |configuration, set| {
@@ -272,12 +290,13 @@ mod tests {
                 SettingName::RefreshProgram,
                 SettingName::FrontMatter,
                 SettingName::Kinds,
+                SettingName::LegacyHarnessVisibility,
             ])
         );
     }
 
     #[test]
-    fn seven_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
+    fn eight_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
         let configuration = configured(vec![
             Set::PsycheRepository(path("/psyche")),
             Set::MindContext(path("/mind")),
@@ -287,6 +306,7 @@ mod tests {
             Set::RolesFile(Some(path("/roles"))),
             Set::FrontMatter(vec![]),
             Set::Kinds(vec![]),
+            Set::LegacyHarnessVisibility(visibility()),
         ]);
         assert_eq!(configuration.readiness(), Readiness::Ready);
         assert_eq!(configuration.roles_file(), Some(PathBuf::from("/roles")));
@@ -295,7 +315,10 @@ mod tests {
             Some(SourceConfiguration {
                 roots: ["/psyche", "/mind", "/field"].map(PathBuf::from),
                 refresh_program: RefreshProgram("/refresh".into()),
-                kinds: vec![],
+                kind_configuration: KindConfiguration {
+                    kinds: vec![],
+                    legacy_harness_visibility: visibility(),
+                },
             })
         );
         assert_eq!(
@@ -306,9 +329,9 @@ mod tests {
             .configured(None, Set::RolesFile(None))
             .unwrap();
         assert_eq!(cleared.roles_file(), None);
-        assert_eq!(cleared.set_vector.len(), 7);
+        assert_eq!(cleared.set_vector.len(), 8);
         assert_eq!(cleared.readiness(), Readiness::Ready);
-        assert_eq!(cleared.configuration_revision, ConfigurationRevision(9));
+        assert_eq!(cleared.configuration_revision, ConfigurationRevision(10));
     }
 
     #[test]

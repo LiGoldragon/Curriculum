@@ -8,6 +8,7 @@ use std::{fs, process::Command};
 fn offline_requests_use_the_supplied_kind_name_and_projection() {
     let temp = tempfile::tempdir().unwrap();
     let kinds = temp.path().join("kinds.datom");
+    let visibility = temp.path().join("legacy-harness-visibility.datom");
     let snapshots = ["first", "second", "third"].map(|name| {
         let root = temp.path().join(name);
         fs::create_dir(&root).unwrap();
@@ -23,17 +24,23 @@ fn offline_requests_use_the_supplied_kind_name_and_projection() {
     .unwrap();
     fs::write(
         first.join("fieldnote:focus:1.2.3.md"),
-        "---\nvisibility: skill\n---\nExample.\n",
+        "---\nvisibility: legacy-harness\n---\nExample.\n",
     )
     .unwrap();
-    let answer = |projection: &str, request: String| {
+    let answer = |projection: &str, selection: &str, request: String| {
         fs::write(
             &kinds,
             format!("Kinds.[ {{ FieldNote Prompt {projection} }} ]"),
         )
         .unwrap();
+        fs::write(
+            &visibility,
+            format!("LegacyHarnessVisibility.{{ {selection} }}"),
+        )
+        .unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_curriculum-context-export"))
             .arg(&kinds)
+            .arg(&visibility)
             .arg(request)
             .output()
             .unwrap();
@@ -51,29 +58,45 @@ fn offline_requests_use_the_supplied_kind_name_and_projection() {
             })
             .unwrap()
     };
-    let OfflineContextReply::Inspected(modules) = answer("Never", format!("Inspect.{snapshots}"))
-    else {
+    let OfflineContextReply::Inspected(modules) = answer(
+        "Never",
+        "visibility legacy-harness",
+        format!("Inspect.{snapshots}"),
+    ) else {
         panic!("expected an inventory");
     };
     assert_eq!(modules.len(), 1);
     assert_eq!(modules[0].module_identity.module_kind.0, "FieldNote");
     assert_eq!(modules[0].skill_projection, SkillProjection::NotProjected);
-    let OfflineContextReply::Resolved(bindings) = answer(
-        "Skill",
-        format!("Resolve.{{ {snapshots} [ «fieldnote:focus:1.2» ] }}"),
-    ) else {
-        panic!("expected a resolution");
+    let resolved = |selection: &str| {
+        let OfflineContextReply::Resolved(bindings) = answer(
+            "LegacyHarness",
+            selection,
+            format!("Resolve.{{ {snapshots} [ «fieldnote:focus:1.2» ] }}"),
+        ) else {
+            panic!("expected a resolution");
+        };
+        assert_eq!(bindings.len(), 1);
+        bindings[0].admitted_module.skill_projection.clone()
     };
-    assert_eq!(bindings.len(), 1);
     assert_eq!(
-        bindings[0].admitted_module.skill_projection,
+        resolved("visibility legacy-harness"),
         SkillProjection::Projected
+    );
+    // The key and the word are the configured ones, not words of the code.
+    assert_eq!(
+        resolved("visibility harness"),
+        SkillProjection::NotProjected
+    );
+    assert_eq!(
+        resolved("exposure legacy-harness"),
+        SkillProjection::NotProjected
     );
 }
 
 #[test]
 fn an_unconfigured_kind_does_not_reserve_a_file_or_refuse_the_registry() {
-    use curriculum::registry::{DeclarationFinding, SkillRegistry, offline::read_kinds};
+    use curriculum::registry::{DeclarationFinding, SkillRegistry, offline::kind_configuration};
     let temp = tempfile::tempdir().unwrap();
     let roots = ["one", "two", "three"].map(|name| temp.path().join(name));
     for root in &roots {
@@ -87,7 +110,11 @@ fn an_unconfigured_kind_does_not_reserve_a_file_or_refuse_the_registry() {
     .unwrap();
     fs::write(roots[0].join("0.md"), "Still here.\n").unwrap();
     let revisions = ["a", "b", "c"].map(|letter| letter.repeat(40));
-    let kinds = read_kinds("Kinds.[ { FieldNote System Never } ]").unwrap();
+    let kinds = kind_configuration(
+        "Kinds.[ { FieldNote System Never } ]",
+        "LegacyHarnessVisibility.{ visibility legacy-harness }",
+    )
+    .unwrap();
     let registry = SkillRegistry::from_context_repositories(&roots, &revisions, &kinds).unwrap();
     let reports = registry.reports();
     assert_eq!(reports.len(), 1);

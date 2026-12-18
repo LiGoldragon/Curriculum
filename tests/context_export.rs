@@ -55,6 +55,9 @@ fn invoke(
     let mut command = Command::new(env!("CARGO_BIN_EXE_curriculum-context-export"));
     command
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("reference/kinds.datom"))
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reference/legacy-harness-visibility.datom"),
+        )
         .arg(output);
     for index in 0..3 {
         command

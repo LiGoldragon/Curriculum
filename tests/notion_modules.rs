@@ -77,7 +77,7 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
     let registry = SkillRegistry::from_context_repositories(
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-        &support::kinds(),
+        &support::kind_configuration(),
     )
     .unwrap()
     .with_front_matter(support::front_matter());
@@ -224,7 +224,7 @@ fn frozen_span_catalogue_refuses_without_changing_the_original_sources() {
             "2fed6dfee98b88f0e00b463917f6c15f5e669560".into(),
             "c".repeat(40),
         ],
-        &support::kinds(),
+        &support::kind_configuration(),
     )
     .unwrap_err();
     let signal_curriculum_nexus::SourceFailure::InvalidSource(failure) = error else {

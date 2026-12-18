@@ -22,16 +22,17 @@ The deployer writes the place's settings as a datom vector of
 meta-signal-curriculum-nexus `Set`s, compiles it with
 `curriculum-compile-deployment < settings.datom > <state>/curriculum.deployment`,
 and starts the pair. The settings are `PsycheRepository`, `MindContext`,
-`FieldContext`, `RefreshProgram`, `RecordsDirectory`, `FrontMatter` and `Kinds`,
+`FieldContext`, `RefreshProgram`, `RecordsDirectory`, `FrontMatter`, `Kinds`
+and `LegacyHarnessVisibility`,
 which make the configuration Ready, and the optional `RolesFile`.
 
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
-## 0.4.10: module kinds as configuration
+## 0.4.11: module kinds as configuration
 
 Deploy the pair and binary clients together with Signal 0.16.0 and Meta
-0.2.4. A kind now travels as its name rather than an archived enum, and
+0.2.5. A kind now travels as its name rather than an archived enum, and
 the kind table's rows name it with the same `ModuleKind` the ordinary
 contract carries. Authored declarations and role packets keep their
 existing Datom spelling. A declaration whose kind is in no row is
@@ -39,18 +40,35 @@ reported, `UnknownKind` (offline, `Unadmitted` with `UnknownKind`), and
 skipped; the registry stands. A startup with no module placed System is
 refused `NoSystemModule`, which replaces `NoSpiritOrIntent`.
 
-Include `reference/kinds.datom` and the updated `reference/front-matter.datom`
-in the deployment. A place with an existing Matrix keeps its settings and
-awaits Kinds. Apply the new FrontMatter table (including topic) and then
-Kinds via Configure, using the current revision for each. The last required
-setting publishes the public socket. Later replacements apply on the next
-request without restarting. No kind table is compiled into the server.
+The front matter visibility `skill` is renamed `legacy-harness`, so the
+word skill is left to the Skill kind. A module appears as a skill to the
+legacy harnesses when its kind's row is `LegacyHarness` and its front
+matter holds the word of the `LegacyHarnessVisibility` setting under that
+setting's key; neither is written in the code. The reference is
+`reference/legacy-harness-visibility.datom`,
+`LegacyHarnessVisibility.{ visibility legacy-harness }`, and the
+reference front matter table allows `visibility` only `start` or
+`legacy-harness`. A module still written `visibility: skill` is refused
+by that table when rendered, so the module sources move to
+`legacy-harness` with this deployment and not before. A visibility word
+outside the table is no longer refused when the registry is read; the
+FrontMatter table refuses it when the module is rendered.
 
-Both modes of `curriculum-context-export` now require a leading path to
-the Kinds setting, before the output directory or the Inspect/Resolve
-request.
+Include `reference/kinds.datom`, `reference/legacy-harness-visibility.datom`
+and the updated `reference/front-matter.datom` in the deployment. A
+place with an existing Matrix keeps its settings and awaits Kinds and
+LegacyHarnessVisibility. Apply three Configures over the meta surface,
+each at the revision then observed: the new FrontMatter table (with
+topic and legacy-harness), then Kinds, then LegacyHarnessVisibility. The
+last required setting publishes the public socket. Later replacements
+apply on the next request without restarting. No kind table or
+visibility word is compiled into the server.
 
-The 0.4.9 build of branch 3cah-0c7a93 was never released.
+Both modes of `curriculum-context-export` now require two leading paths,
+the Kinds setting and the LegacyHarnessVisibility setting, before the
+output directory or the Inspect/Resolve request.
+
+The 0.4.9 and 0.4.10 builds of branch 3cah-0c7a93 were never released.
 
 ## 0.4.8: front matter as configuration
 

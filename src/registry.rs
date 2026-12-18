@@ -7,7 +7,9 @@ use crate::generated::{DeclaredNumber, ModuleDeclaration};
 use crate::startup_metadata::{
     declared_placement, description, framed_source, instructions, sha256,
 };
-use meta_signal_curriculum_nexus::{FrontMatterRule, KindDeclaration, Placement, Projection};
+use meta_signal_curriculum_nexus::{
+    FrontMatterRule, KindDeclaration, LegacyHarnessVisibility_Data, Placement, Projection,
+};
 use signal_curriculum_nexus::{
     BodySha256, DeclaredPlacement, Diagnostic, FrontmatterFault, IntegrityFailure, Module,
     ModuleFault, ModuleFile, ModuleIdentity, ModuleKind, ModuleReference, ModuleSelector,
@@ -464,11 +466,47 @@ pub fn valid_id(value: &str, kinds: &[KindDeclaration]) -> bool {
 pub fn valid_reference(value: &str, kinds: &[KindDeclaration]) -> bool {
     ParsedReference::read(value, kinds).is_some()
 }
+/// What Curriculum is configured to know of module kinds: the rows of the
+/// kind table, and the front matter key and word that let a module of a
+/// LegacyHarness kind appear as a skill to the legacy harnesses.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KindConfiguration {
+    pub kinds: Vec<KindDeclaration>,
+    pub legacy_harness_visibility: LegacyHarnessVisibility_Data,
+}
+
+impl KindConfiguration {
+    /// Whether a module of this row, with this front matter header, appears
+    /// as a skill to the legacy harnesses: its row says LegacyHarness and its
+    /// header holds the configured word under the configured key.
+    fn legacy_harness_visible(
+        &self,
+        row: &KindDeclaration,
+        header: &str,
+    ) -> Result<bool, FrontmatterFault> {
+        let LegacyHarnessVisibility_Data {
+            front_matter_key,
+            front_matter_word,
+        } = &self.legacy_harness_visibility;
+        let mut values = header.lines().filter_map(|line| {
+            line.split_once(':')
+                .filter(|(key, _)| *key == front_matter_key.0)
+                .map(|(_, value)| value.trim())
+        });
+        let value = values.next();
+        if values.next().is_some() {
+            return Err(FrontmatterFault::DuplicateVisibility);
+        }
+        Ok(row.projection == Projection::LegacyHarness
+            && value == Some(front_matter_word.0.as_str()))
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceConfiguration {
     pub roots: [PathBuf; 3],
     pub refresh_program: RefreshProgram,
-    pub kinds: Vec<KindDeclaration>,
+    pub kind_configuration: KindConfiguration,
 }
 /// The sources a registry is read from: the three context repositories,
 /// brought to their origin mains by the refresh program before each read.
@@ -508,7 +546,7 @@ impl SourceConfiguration {
             .map(|root| repository_revision(root))
             .collect::<Result<Vec<_>, _>>()?;
         let revisions: [String; 3] = revisions.try_into().expect("three source roots");
-        SkillRegistry::from_context_repositories(&self.roots, &revisions, &self.kinds)
+        SkillRegistry::from_context_repositories(&self.roots, &revisions, &self.kind_configuration)
     }
 }
 
@@ -559,8 +597,9 @@ impl SkillRegistry {
     pub fn from_context_repositories(
         input: &[PathBuf; 3],
         revisions: &[String; 3],
-        kinds: &[KindDeclaration],
+        kind_configuration: &KindConfiguration,
     ) -> Result<Self, SourceFailure> {
+        let kinds = kind_configuration.kinds.as_slice();
         let roots = [
             canonical(&input[0])?,
             canonical(&input[1])?,
@@ -627,7 +666,7 @@ impl SkillRegistry {
                 &roots[root_index],
                 declaration,
                 row,
-                kinds,
+                kind_configuration,
                 &mut entries,
                 &mut reports,
             )?;
@@ -1401,7 +1440,7 @@ fn admit(
     root: &Path,
     declaration: ModuleDeclaration,
     row: &KindDeclaration,
-    kinds: &[KindDeclaration],
+    kind_configuration: &KindConfiguration,
     entries: &mut BTreeMap<String, SkillEntry>,
     reports: &mut Vec<DeclarationReport>,
 ) -> Result<(), SourceFailure> {
@@ -1492,10 +1531,10 @@ fn admit(
     };
     let text = fs::read_to_string(&path).map_err(unreadable(&path))?;
     let (header, _) = framed_source(&text).map_err(authored)?;
-    let visibility = crate::startup_metadata::Visibility::from_header(header).map_err(authored)?;
-    let projectable = visibility == crate::startup_metadata::Visibility::Skill
-        && row.projection == Projection::Skill;
-    let dependencies = dependencies(&text, kinds).map_err(authored)?;
+    let projectable = kind_configuration
+        .legacy_harness_visible(row, header)
+        .map_err(authored)?;
+    let dependencies = dependencies(&text, &kind_configuration.kinds).map_err(authored)?;
     entries.insert(
         name.clone(),
         SkillEntry {
@@ -1545,5 +1584,14 @@ fn dependencies(body: &str, kinds: &[KindDeclaration]) -> Result<Vec<String>, Fr
 
 #[cfg(all(test, feature = "datom"))]
 pub(crate) fn test_kinds() -> Vec<KindDeclaration> {
-    offline::read_kinds(include_str!("../reference/kinds.datom")).unwrap()
+    test_kind_configuration().kinds
+}
+
+#[cfg(all(test, feature = "datom"))]
+pub(crate) fn test_kind_configuration() -> KindConfiguration {
+    offline::kind_configuration(
+        include_str!("../reference/kinds.datom"),
+        include_str!("../reference/legacy-harness-visibility.datom"),
+    )
+    .unwrap()
 }
