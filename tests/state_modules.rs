@@ -47,12 +47,13 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
     let registry = SkillRegistry::from_context_repositories(
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
+        &support::kinds(),
     )
     .unwrap()
     .with_front_matter(support::front_matter());
     let name = "state:hosts:0";
-    let identity = name.module_identity().unwrap();
-    assert_eq!(identity.module_kind, ModuleKind::State);
+    let identity = name.module_identity(&support::kinds()).unwrap();
+    assert_eq!(identity.module_kind, ModuleKind("State".into()));
     let listed = registry.listed_modules_verbose().unwrap();
     let listed_state = listed
         .iter()
@@ -74,8 +75,10 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
             faculty_domain: FacultyDomain("Heartbeat".into()),
         },
         system_modules: SystemModules(vec![
-            "spirit:core:0".module_reference().unwrap(),
-            "intent:main-flow:0".module_reference().unwrap(),
+            "spirit:core:0".module_reference(&support::kinds()).unwrap(),
+            "intent:main-flow:0"
+                .module_reference(&support::kinds())
+                .unwrap(),
         ]),
         user_modules: UserModules(vec![]),
         flow_id_vector: vec![],
@@ -94,7 +97,7 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
     selection
         .system_modules
         .0
-        .push("state:hosts:0".module_reference().unwrap());
+        .push("state:hosts:0".module_reference(&support::kinds()).unwrap());
     assert_eq!(
         startup::compose(&registry, temporary.path(), &selection).unwrap_err(),
         Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(

@@ -1,5 +1,6 @@
 //! Offline export of exactly the files admitted by three typed context sources.
-use curriculum::{SkillRegistry, client::PresentsOutput};
+use curriculum::{SkillRegistry, client::PresentsOutput, registry::offline};
+use meta_signal_curriculum_nexus::KindDeclaration;
 use std::{
     collections::BTreeSet,
     env, fs,
@@ -86,7 +87,7 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(PathBuf, [Sourc
     ] = arguments.as_slice()
     else {
         return Err(
-            "usage: curriculum-context-export OUTPUT NAME ROOT REVISION NAME ROOT REVISION NAME ROOT REVISION"
+            "usage: curriculum-context-export KINDS OUTPUT NAME ROOT REVISION NAME ROOT REVISION NAME ROOT REVISION"
                 .into(),
         );
     };
@@ -115,10 +116,10 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(PathBuf, [Sourc
     Ok((output, sources))
 }
 
-fn plan(sources: &[Source; 3]) -> Result<Vec<CopyPlan>, String> {
+fn plan(sources: &[Source; 3], kinds: &[KindDeclaration]) -> Result<Vec<CopyPlan>, String> {
     let roots = sources.each_ref().map(|source| source.root.clone());
     let revisions = sources.each_ref().map(|source| source.revision.clone());
-    let registry = SkillRegistry::from_context_repositories(&roots, &revisions)
+    let registry = SkillRegistry::from_context_repositories(&roots, &revisions, kinds)
         .map_err(|failure| failure.datom_text())?;
     if let Some(report) = registry.reports().first() {
         return Err(format!("declaration was not admitted: {report}"));
@@ -269,9 +270,12 @@ fn export(output: &Path, plans: &[CopyPlan]) -> Result<(), String> {
     }
 }
 
-fn run(arguments: impl IntoIterator<Item = String>) -> Result<(), String> {
+fn run(
+    arguments: impl IntoIterator<Item = String>,
+    kinds: &[KindDeclaration],
+) -> Result<(), String> {
     let (output, sources) = parse(arguments)?;
-    let plan = plan(&sources)?;
+    let plan = plan(&sources, kinds)?;
     for source in &sources {
         let root = fs::canonicalize(&source.root).map_err(|error| error.to_string())?;
         if output.starts_with(&root) || root.starts_with(&output) {
@@ -284,21 +288,24 @@ fn run(arguments: impl IntoIterator<Item = String>) -> Result<(), String> {
     export(&output, &plan)
 }
 
-fn main() -> ExitCode {
-    let arguments: Vec<_> = env::args().skip(1).collect();
+fn execute() -> Result<(), String> {
+    let mut arguments = env::args().skip(1);
+    let path = arguments
+        .next()
+        .ok_or("expected a path to the Kinds setting")?;
+    let text = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let kinds = offline::read_kinds(&text)?;
+    let arguments: Vec<_> = arguments.collect();
     if let [request] = arguments.as_slice() {
-        return match curriculum::registry::offline::run(request) {
-            Ok(reply) => {
-                println!("{reply}");
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("{error}");
-                ExitCode::FAILURE
-            }
-        };
+        println!("{}", offline::run(request, &kinds)?);
+        Ok(())
+    } else {
+        run(arguments, &kinds)
     }
-    match run(arguments) {
+}
+
+fn main() -> ExitCode {
+    match execute() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");

@@ -235,6 +235,7 @@ impl Scratch {
             meta::Set::RefreshProgram(meta::Path(self.text("refresh-contexts"))),
             meta::Set::RecordsDirectory(meta::Path(self.text("flows"))),
             meta::Set::FrontMatter(support::front_matter()),
+            meta::Set::Kinds(support::kinds()),
         ]
     }
 
@@ -245,7 +246,7 @@ impl Scratch {
     /// Every setting the place is deployed with, in `SettingName` order.
     fn settings(&self) -> Vec<meta::Set> {
         let mut settings = self.required();
-        settings.insert(settings.len() - 1, self.roles_file());
+        settings.insert(settings.len() - 2, self.roles_file());
         settings
     }
 
@@ -468,7 +469,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     assert_eq!(
         scratch.observed(),
         meta::CurrentConfiguration {
-            configuration_revision: meta::ConfigurationRevision(7),
+            configuration_revision: meta::ConfigurationRevision(8),
             set_vector: scratch.settings(),
             readiness: meta::Readiness::Ready,
         },
@@ -522,8 +523,8 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
             .contains("RATIONALE_SOURCE_BODY")
     );
     for request in [
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } ] [ { Rationale representation Single.0 } ] [] }",
-        "ComposeMatchedStartup.{ { Operation Book } Claude [ { spirit:core:0 System } { rationale:representation:0 User } ] [] }",
+        "ComposeStartup.{ { Operation Book } Claude [] [ { Rationale representation Single.0 } ] [] }",
+        "ComposeMatchedStartup.{ { Operation Book } Claude [ { rationale:representation:0 User } ] [] }",
     ] {
         assert_eq!(
             scratch.rejected(request),
@@ -745,6 +746,7 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
         meta::SettingName::RefreshProgram,
         meta::SettingName::RecordsDirectory,
         meta::SettingName::FrontMatter,
+        meta::SettingName::Kinds,
     ];
     assert_eq!(
         scratch.observed(),
@@ -827,14 +829,14 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
     let current = scratch.observed();
     assert_eq!(
         current.configuration_revision,
-        meta::ConfigurationRevision(10)
+        meta::ConfigurationRevision(11)
     );
     assert_eq!(
         scratch.configured(Some(4), scratch.roles_file()),
         meta::Output::ConfigureRefused(meta::ConfigurationRefusal::StaleRevision(
             meta::StaleRevision {
                 configuration_revision_option: Some(meta::ConfigurationRevision(4)),
-                configuration_revision: meta::ConfigurationRevision(10),
+                configuration_revision: meta::ConfigurationRevision(11),
             }
         ))
     );
@@ -927,6 +929,38 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
         assert!(answer.contains("INTENT_BODY"), "{answer}");
         assert!(!answer.contains("reviewed-with"), "{answer}");
     }
+    let mut configured_kinds = support::kinds();
+    configured_kinds
+        .iter_mut()
+        .find(|row| row.module_kind.0 == "Intent")
+        .unwrap()
+        .placement = meta::Placement::Prompt;
+    configured_kinds
+        .iter_mut()
+        .find(|row| row.module_kind.0 == "Rationale")
+        .unwrap()
+        .placement = meta::Placement::System;
+    assert!(matches!(
+        scratch.configured(None, meta::Set::Kinds(configured_kinds)),
+        meta::Output::Configured(_)
+    ));
+    assert_eq!(
+        scratch.rejected(ordinary),
+        Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
+            "intent:seat:0".into()
+        )))
+    );
+    assert!(scratch
+        .answered("ComposeStartup.{ { Operation Book } Claude [ { Rationale representation Single.0 } ] [] [] }")
+        .starts_with("StartupComposed."));
+    assert!(scratch
+        .answered("ComposeMatchedStartup.{ { Operation Book } Claude [ { rationale:representation:0 System } ] [] }")
+        .starts_with("MatchedStartupComposed."));
+    assert!(matches!(
+        scratch.configured(None, meta::Set::Kinds(support::kinds())),
+        meta::Output::Configured(_)
+    ));
+    assert!(scratch.answered(ordinary).starts_with("StartupComposed."));
     assert!(matches!(
         scratch.configured(None, meta::Set::FrontMatter(support::front_matter())),
         meta::Output::Configured(_)
@@ -1000,7 +1034,7 @@ fn an_undecodable_deployment_is_reported_and_nothing_is_kept() {
         ],
     );
     let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(7));
+    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(8));
     assert_eq!(taken.readiness, meta::Readiness::Ready);
 }
 
@@ -1042,7 +1076,7 @@ fn a_deployment_linked_to_nothing_is_reported_and_taken_once_its_target_is_there
         ],
     );
     let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(7));
+    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(8));
     assert_eq!(taken.readiness, meta::Readiness::Ready);
 }
 

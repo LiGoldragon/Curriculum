@@ -22,11 +22,28 @@ The deployer writes the place's settings as a datom vector of
 meta-signal-curriculum-nexus `Set`s, compiles it with
 `curriculum-compile-deployment < settings.datom > <state>/curriculum.deployment`,
 and starts the pair. The settings are `PsycheRepository`, `MindContext`,
-`FieldContext`, `RefreshProgram`, `RecordsDirectory` and `FrontMatter`,
+`FieldContext`, `RefreshProgram`, `RecordsDirectory`, `FrontMatter` and `Kinds`,
 which make the configuration Ready, and the optional `RolesFile`.
 
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
+
+## 0.4.9: module kinds as configuration
+
+Deploy the pair and binary clients together with Signal 0.15.3 and Meta
+0.2.3. A kind now travels as its name rather than an archived enum.
+Authored declarations and role packets keep their existing Datom spelling.
+
+Include `reference/kinds.datom` and the updated `reference/front-matter.datom`
+in the deployment. A place with an existing Matrix keeps its settings and
+awaits Kinds. Apply the new FrontMatter table (including topic) and then
+Kinds via Configure, using the current revision for each. The last required
+setting publishes the public socket. Later replacements apply on the next
+request without restarting. No kind table is compiled into the server.
+
+Both modes of `curriculum-context-export` now require a leading path to
+the Kinds setting, before the output directory or the Inspect/Resolve
+request.
 
 ## 0.4.8: front matter as configuration
 

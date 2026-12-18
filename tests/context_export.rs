@@ -53,7 +53,9 @@ fn invoke(
     revisions: &[String; 3],
 ) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_curriculum-context-export"));
-    command.arg(output);
+    command
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("reference/kinds.datom"))
+        .arg(output);
     for index in 0..3 {
         command
             .arg(names[index])

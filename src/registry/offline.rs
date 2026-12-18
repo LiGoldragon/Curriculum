@@ -12,6 +12,7 @@ use crate::{
     startup_metadata::sha256,
 };
 use datom_codec::{Datomizable, Potential};
+use meta_signal_curriculum_nexus::{KindDeclaration, Set};
 use signal_curriculum_nexus::{
     ModuleFault, ModuleFile, ModuleSelector, Refusal, SourceFailure, SourcePath,
     SourceRelativePath, SourceSha256,
@@ -67,19 +68,33 @@ impl From<&DeclarationReport> for UnadmittedDeclaration {
     }
 }
 
-pub fn run(request: &str) -> Result<String, String> {
+pub fn read_kinds(text: &str) -> Result<Vec<KindDeclaration>, String> {
+    let setting = Potential::<Set>::from(text)
+        .actualize_with_limit(i64::try_from(text.len()).map_err(|error| error.to_string())?)
+        .map_err(|error| error.datom_fault().to_string())?;
+    match setting {
+        Set::Kinds(rows) => Ok(rows),
+        _ => Err("expected the Kinds setting".into()),
+    }
+}
+
+pub fn run(request: &str, kinds: &[KindDeclaration]) -> Result<String, String> {
     Potential::<OfflineContextRequest>::from(request)
         .actualize_with_limit(i64::try_from(request.len()).map_err(|error| error.to_string())?)
         .map_err(|error| error.datom_fault().to_string())
-        .and_then(|request| request.answer().map_err(|failure| failure.datom_text()))
+        .and_then(|request| {
+            request
+                .answer(kinds)
+                .map_err(|failure| failure.datom_text())
+        })
         .map(|reply| reply.datom_text())
 }
 
 impl OfflineContextRequest {
-    pub fn answer(self) -> Result<OfflineContextReply, OfflineFailure> {
+    pub fn answer(self, kinds: &[KindDeclaration]) -> Result<OfflineContextReply, OfflineFailure> {
         match self {
             Self::Inspect(snapshots) => {
-                let context = PinnedContext::open(snapshots)?;
+                let context = PinnedContext::open(snapshots, kinds)?;
                 let modules = context
                     .registry
                     .admitted_sources()
@@ -90,7 +105,7 @@ impl OfflineContextRequest {
                 Ok(OfflineContextReply::Inspected(modules))
             }
             Self::Resolve(selection) => {
-                let context = PinnedContext::open(selection.context_snapshots)?;
+                let context = PinnedContext::open(selection.context_snapshots, kinds)?;
                 let selections = selection
                     .module_selector_vector
                     .into_iter()
@@ -120,7 +135,7 @@ struct PinnedContext {
 }
 
 impl PinnedContext {
-    fn open(source: ContextSnapshots) -> Result<Self, OfflineFailure> {
+    fn open(source: ContextSnapshots, kinds: &[KindDeclaration]) -> Result<Self, OfflineFailure> {
         let snapshots = [
             source.first_repository_snapshot,
             source.second_repository_snapshot,
@@ -142,7 +157,7 @@ impl PinnedContext {
         let revisions = snapshots
             .each_ref()
             .map(|snapshot| snapshot.source_revision.0.clone());
-        let registry = SkillRegistry::from_context_repositories(&roots, &revisions)
+        let registry = SkillRegistry::from_context_repositories(&roots, &revisions, kinds)
             .map_err(OfflineFailure::Source)?;
         if let Some(report) = registry.reports().first() {
             return Err(OfflineFailure::Unadmitted(report.into()));

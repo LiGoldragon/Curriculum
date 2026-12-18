@@ -351,7 +351,11 @@ mod tests {
             packet_model,
             effort: Effort::High,
             permission: Permission::Restricted,
-            description_module: DescriptionModule("role:description:0".module_reference().unwrap()),
+            description_module: DescriptionModule(
+                "role:description:0"
+                    .module_reference(&crate::registry::test_kinds())
+                    .unwrap(),
+            ),
             context_modules: ContextModules(vec![]),
             role_tools: RoleTools::Inherit,
             role_callers: RoleCallers::Any,
@@ -376,7 +380,9 @@ mod tests {
         };
         Roles {
             model_roles_module: ModelRolesModule(
-                "vision:model-roles:0".module_reference().unwrap(),
+                "vision:model-roles:0"
+                    .module_reference(&crate::registry::test_kinds())
+                    .unwrap(),
             ),
             models_source: ModelsSource {
                 models_file: ModelsFile("models.datom".into()),
@@ -398,7 +404,9 @@ mod tests {
             [fence] => decoding::decoded::<ModelRolesTable>(fence).map_err(|diagnostic| {
                 ModelFinding::TableUndecodable(crate::generated::TableUndecodable_Data {
                     model_roles_module: ModelRolesModule(
-                        "vision:model-roles:0".module_reference().unwrap(),
+                        "vision:model-roles:0"
+                            .module_reference(&crate::registry::test_kinds())
+                            .unwrap(),
                     ),
                     diagnostic,
                 })

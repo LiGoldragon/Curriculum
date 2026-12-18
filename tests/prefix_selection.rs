@@ -1,5 +1,7 @@
 #![cfg(feature = "datom")]
 
+mod support;
+
 use curriculum::registry::{
     ExpandsSkills, IdentityText, ModuleIdentityConversion, ModuleReferenceConversion,
     ReferenceText, SkillRegistry,
@@ -42,6 +44,7 @@ impl Corpus {
         SkillRegistry::from_context_repositories(
             &self.roots,
             &[revision.repeat(40), "b".repeat(40), "c".repeat(40)],
+            &support::kinds(),
         )
     }
 }
@@ -67,7 +70,7 @@ fn unspellable(registry: &SkillRegistry, binding: &str) {
 fn missing(registry: &SkillRegistry, binding: &str) {
     assert_eq!(
         registry.expand_skills(&[binding.into()]).unwrap_err(),
-        Refusal::UnknownModule(binding.module_reference().unwrap())
+        Refusal::UnknownModule(binding.module_reference(&support::kinds()).unwrap())
     );
 }
 
@@ -172,13 +175,15 @@ fn every_actual_entry_is_checked_even_when_the_prefix_selects_a_newer_sibling() 
         (
             "vision:absent:0.3",
             SourceFailure::UnheldDependency(UnheldDependency_Data {
-                module_identity: "vision:topic:0".module_identity().unwrap(),
+                module_identity: "vision:topic:0".module_identity(&support::kinds()).unwrap(),
                 module_selector: ModuleSelector("vision:absent:0.3".into()),
             }),
         ),
         (
             "vision:topic:0.0.0",
-            SourceFailure::DependencyCycle("vision:topic:0".module_identity().unwrap()),
+            SourceFailure::DependencyCycle(
+                "vision:topic:0".module_identity(&support::kinds()).unwrap(),
+            ),
         ),
     ] {
         let body = format!("---\ndependencies: [{binding}]\n---\nOlder\n");
@@ -191,10 +196,13 @@ fn every_actual_entry_is_checked_even_when_the_prefix_selects_a_newer_sibling() 
 fn only_a_reference_can_have_two_components() {
     let pair = "vision:topic:0.3";
     assert_eq!(
-        pair.module_reference().unwrap().reference_text().unwrap(),
+        pair.module_reference(&support::kinds())
+            .unwrap()
+            .reference_text()
+            .unwrap(),
         pair
     );
-    assert!(pair.module_identity().is_none());
+    assert!(pair.module_identity(&support::kinds()).is_none());
     for malformed in [
         "00.3",
         "0.03",
@@ -205,7 +213,7 @@ fn only_a_reference_can_have_two_components() {
     ] {
         assert!(
             format!("vision:topic:{malformed}")
-                .module_reference()
+                .module_reference(&support::kinds())
                 .is_err()
         );
     }
@@ -221,7 +229,7 @@ fn legacy_and_explicit_zero_suffix_cannot_both_be_admitted_in_either_order() {
     ] {
         assert_eq!(
             Corpus::with(&rows).read("a").unwrap_err(),
-            SourceFailure::DuplicateModule(duplicate.module_identity().unwrap())
+            SourceFailure::DuplicateModule(duplicate.module_identity(&support::kinds()).unwrap())
         );
     }
 }

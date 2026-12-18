@@ -1,0 +1,25 @@
+Kinds.[
+  { Notion Prompt Never }
+  { Concept Prompt Never }
+  { Vision Prompt Skill }
+  { Intent System Never }
+  { Belief Prompt Skill }
+  { Skill Prompt Skill }
+  { Correction Prompt Never }
+  { Index Prompt Never }
+  { Agenda Prompt Never }
+  { Circumstance Prompt Never }
+  { Discourse Prompt Never }
+  { Rationale Prompt Never }
+  { Mechanics Prompt Skill }
+  { Report Prompt Never }
+  { Condition Prompt Skill }
+  { Energy Prompt Never }
+  { Spirit System Never }
+  { Knowledge Prompt Skill }
+  { Inquiry Prompt Never }
+  { Compensation Prompt Never }
+  { Role Prompt Skill }
+  { Raw Prompt Never }
+  { State Prompt Skill }
+]

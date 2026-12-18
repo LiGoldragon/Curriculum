@@ -1,6 +1,7 @@
 //! A registry refused at its sources, each by the fault of the source: the
 //! refresh program, the Git revision, the roots, their declarations and the
 //! modules they declare.
+mod support;
 use curriculum::{
     emission::{RefreshOutcome, RefreshProgram},
     emitting::Carried,
@@ -46,10 +47,14 @@ impl Sources {
         Self { directory, roots }
     }
 
-    fn read(&self, refresh: Result<RefreshOutcome, Unobserved>) -> Result<SkillRegistry, SourceFailure> {
+    fn read(
+        &self,
+        refresh: Result<RefreshOutcome, Unobserved>,
+    ) -> Result<SkillRegistry, SourceFailure> {
         SourceConfiguration {
             roots: self.roots.clone(),
             refresh_program: RefreshProgram(PROGRAM.into()),
+            kinds: support::kinds(),
         }
         .read(&Answering(refresh))
     }
@@ -91,7 +96,10 @@ fn a_refresh_that_failed_did_not_start_or_went_unobserved_refuses_at_the_program
     let sources = Sources::empty();
     let program = Path::new(PROGRAM);
     assert_eq!(
-        fault_at(sources.read(Ok(RefreshOutcome::Failed)).err().unwrap(), program),
+        fault_at(
+            sources.read(Ok(RefreshOutcome::Failed)).err().unwrap(),
+            program
+        ),
         SourceFault::RefreshFailed
     );
     assert_eq!(
@@ -111,7 +119,10 @@ fn a_refresh_that_failed_did_not_start_or_went_unobserved_refuses_at_the_program
         Unobserved::Unanswered,
     ] {
         assert_eq!(
-            fault_at(sources.read(Err(unobserved.clone())).err().unwrap(), program),
+            fault_at(
+                sources.read(Err(unobserved.clone())).err().unwrap(),
+                program
+            ),
             SourceFault::RefreshUnobserved(unobserved)
         );
     }
@@ -177,7 +188,7 @@ fn roots_that_overlap_or_cannot_be_resolved_are_refused_by_the_root() {
     let roots = [sources.roots[0].clone(), nested, sources.roots[2].clone()];
     assert_eq!(
         fault_at(
-            SkillRegistry::from_context_repositories(&roots, &revisions)
+            SkillRegistry::from_context_repositories(&roots, &revisions, &support::kinds())
                 .err()
                 .unwrap(),
             Path::new("psyche")
@@ -192,7 +203,7 @@ fn roots_that_overlap_or_cannot_be_resolved_are_refused_by_the_root() {
     ];
     assert!(matches!(
         fault_at(
-            SkillRegistry::from_context_repositories(&roots, &revisions)
+            SkillRegistry::from_context_repositories(&roots, &revisions, &support::kinds())
                 .err()
                 .unwrap(),
             Path::new("absent")
@@ -203,7 +214,7 @@ fn roots_that_overlap_or_cannot_be_resolved_are_refused_by_the_root() {
     let revisions = ["abc".to_owned(), REVISION.to_owned(), REVISION.to_owned()];
     assert_eq!(
         fault_at(
-            SkillRegistry::from_context_repositories(&sources.roots, &revisions)
+            SkillRegistry::from_context_repositories(&sources.roots, &revisions, &support::kinds())
                 .err()
                 .unwrap(),
             Path::new("psyche")

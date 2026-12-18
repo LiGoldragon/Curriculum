@@ -650,6 +650,7 @@ fn startup_deduplicates_prefixes_that_select_the_same_concrete_point() {
     let registry = SkillRegistry::from_context_repositories(
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
+        &support::kinds(),
     )
     .unwrap()
     .with_front_matter(support::front_matter());
@@ -662,7 +663,7 @@ fn startup_deduplicates_prefixes_that_select_the_same_concrete_point() {
         selection
             .user_modules
             .0
-            .push(id.module_reference().unwrap());
+            .push(id.module_reference(&support::kinds()).unwrap());
     }
     let result = startup::compose(&registry, &tmp.path().join("flows"), &selection).unwrap();
     let actual = result

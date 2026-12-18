@@ -1,7 +1,7 @@
 //! Curriculum's configuration: the revision it is at and each setting that
 //! is set, one `Set` each in `SettingName` order, as its Matrix keeps it.
 //! A Configure sets one value under the revision. The three context
-//! repositories, the refresh program, records directory and front matter table make it
+//! repositories, the refresh program, records directory and both tables make it
 //! Ready; the roles file is optional, and `RolesFile.None` clears it. A
 //! path is kept as it was given: a value that cannot be used is reported
 //! where it is used.
@@ -18,13 +18,14 @@ pub use crate::matrix::StoredConfiguration;
 use crate::registry::SourceConfiguration;
 
 /// The settings a Ready configuration holds, in `SettingName` order.
-const REQUIRED: [SettingName; 6] = [
+const REQUIRED: [SettingName; 7] = [
     SettingName::PsycheRepository,
     SettingName::MindContext,
     SettingName::FieldContext,
     SettingName::RefreshProgram,
     SettingName::RecordsDirectory,
     SettingName::FrontMatter,
+    SettingName::Kinds,
 ];
 
 /// The name of the setting a value sets.
@@ -42,6 +43,7 @@ impl SettingNaming for Set {
             Set::RecordsDirectory(_) => SettingName::RecordsDirectory,
             Set::RolesFile(_) => SettingName::RolesFile,
             Set::FrontMatter(_) => SettingName::FrontMatter,
+            Set::Kinds(_) => SettingName::Kinds,
         }
     }
 }
@@ -61,6 +63,7 @@ impl Ordinal for SettingName {
             SettingName::RecordsDirectory => 4,
             SettingName::RolesFile => 5,
             SettingName::FrontMatter => 6,
+            SettingName::Kinds => 7,
         }
     }
 }
@@ -89,8 +92,7 @@ pub trait Configuring: Sized {
     /// readiness.
     fn current(&self) -> CurrentConfiguration;
 
-    /// The three context repositories and the refresh program, once all
-    /// four are set.
+    /// The three context repositories and their refresh program and kind table.
     fn sources(&self) -> Option<SourceConfiguration>;
 
     /// The directory the remembered flows' records are read from.
@@ -175,6 +177,7 @@ impl Configuring for StoredConfiguration {
         let mut mind = None;
         let mut field = None;
         let mut refresh = None;
+        let mut kinds = None;
         for set in &self.set_vector {
             match set {
                 Set::PsycheRepository(path) => psyche = Some(path.buf()),
@@ -183,12 +186,14 @@ impl Configuring for StoredConfiguration {
                 Set::RefreshProgram(Path(program)) => {
                     refresh = Some(RefreshProgram(program.clone()))
                 }
+                Set::Kinds(rows) => kinds = Some(rows.clone()),
                 Set::RecordsDirectory(_) | Set::RolesFile(_) | Set::FrontMatter(_) => {}
             }
         }
         Some(SourceConfiguration {
             roots: [psyche?, mind?, field?],
             refresh_program: refresh?,
+            kinds: kinds?,
         })
     }
 
@@ -266,12 +271,13 @@ mod tests {
                 SettingName::FieldContext,
                 SettingName::RefreshProgram,
                 SettingName::FrontMatter,
+                SettingName::Kinds,
             ])
         );
     }
 
     #[test]
-    fn six_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
+    fn seven_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
         let configuration = configured(vec![
             Set::PsycheRepository(path("/psyche")),
             Set::MindContext(path("/mind")),
@@ -280,6 +286,7 @@ mod tests {
             Set::RecordsDirectory(path("/records")),
             Set::RolesFile(Some(path("/roles"))),
             Set::FrontMatter(vec![]),
+            Set::Kinds(vec![]),
         ]);
         assert_eq!(configuration.readiness(), Readiness::Ready);
         assert_eq!(configuration.roles_file(), Some(PathBuf::from("/roles")));
@@ -288,6 +295,7 @@ mod tests {
             Some(SourceConfiguration {
                 roots: ["/psyche", "/mind", "/field"].map(PathBuf::from),
                 refresh_program: RefreshProgram("/refresh".into()),
+                kinds: vec![],
             })
         );
         assert_eq!(
@@ -298,9 +306,9 @@ mod tests {
             .configured(None, Set::RolesFile(None))
             .unwrap();
         assert_eq!(cleared.roles_file(), None);
-        assert_eq!(cleared.set_vector.len(), 6);
+        assert_eq!(cleared.set_vector.len(), 7);
         assert_eq!(cleared.readiness(), Readiness::Ready);
-        assert_eq!(cleared.configuration_revision, ConfigurationRevision(8));
+        assert_eq!(cleared.configuration_revision, ConfigurationRevision(9));
     }
 
     #[test]

@@ -13,6 +13,12 @@ that the configuration is the one its Matrix keeps, changed by
 published once the configuration is Ready. UPGRADES.md has the launcher's
 arguments and the files of a place.
 
+Configure the module kinds with the `Kinds` setting. Each row names the
+kind, its startup placement (`System` or `Prompt`) and its eligibility
+for skill projection (`Skill` or `Never`). Replace the table through
+`curriculum-meta` while running. The supplied table is
+`reference/kinds.datom`; pass its path first to `curriculum-context-export`
+for both directory export and offline requests.
 
 A concrete module is identified by `kind:topic:V.S.R`. Its canonical source
 file is `kind:topic:V.S.R.md` at the repository root; historical

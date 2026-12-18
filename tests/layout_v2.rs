@@ -267,22 +267,27 @@ fn registry_workspace_projection_updates_plain_target_directories() {
 
 #[test]
 fn registry_projection_covers_all_module_kinds_and_harness_surfaces() {
-    use curriculum::registry::{MODULE_KINDS, Worded, workspace::WorkspaceProjector};
+    use curriculum::registry::workspace::WorkspaceProjector;
+    use meta_signal_curriculum_nexus::Projection;
+    let kinds = support::kinds();
     let temp = tempfile::tempdir().unwrap();
     let r = roots(temp.path());
-    for (index, kind) in MODULE_KINDS.iter().enumerate() {
+    for (index, kind) in kinds.iter().enumerate() {
         source(
             &r[index % 3],
-            &format!("{}/item-{index}/0.md", kind.word()),
+            &format!(
+                "{}/item-{index}/0.md",
+                kind.module_kind.0.to_ascii_lowercase()
+            ),
             "---\ndescription: fixture\nvisibility: skill\nuser-only: true\n---\n{% if claude %}\nclaude\n{% endif %}\n{% if codex %}\ncodex\n{% endif %}\n{% if pi %}\npi\n{% endif %}\n{% if opencode %}\nopencode\n{% endif %}\n",
         );
     }
     let registry = support::registry(&r, &revisions()).unwrap();
     let admitted_ids = registry.skill_names().unwrap();
-    let expected_ids = MODULE_KINDS
+    let expected_ids = kinds
         .iter()
         .enumerate()
-        .map(|(index, kind)| format!("{}:item-{index}:0", kind.word()))
+        .map(|(index, kind)| format!("{}:item-{index}:0", kind.module_kind.0.to_ascii_lowercase()))
         .collect::<std::collections::BTreeSet<_>>();
     assert!(admitted_ids.windows(2).all(|pair| pair[0] < pair[1]));
     assert_eq!(
@@ -292,24 +297,24 @@ fn registry_projection_covers_all_module_kinds_and_harness_surfaces() {
             .collect::<std::collections::BTreeSet<_>>(),
         expected_ids
     );
-    assert!(admitted_ids.iter().any(|id| id == "state:item-9:0"));
-    assert!(admitted_ids.iter().any(|id| id == "rationale:item-10:0"));
+    let projected = kinds
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.projection == Projection::Skill)
+        .map(|(index, row)| format!("{}:item-{index}:0", row.module_kind.0.to_ascii_lowercase()))
+        .collect::<std::collections::BTreeSet<_>>();
     let workspace = temp.path().join("workspace");
     WorkspaceProjector::new(&workspace)
         .write(&registry)
         .unwrap();
     let inventory = fs::read_to_string(workspace.join("modules")).unwrap();
     let lines = inventory.lines().collect::<Vec<_>>();
-    assert_eq!(lines.len(), 4);
-    assert!(lines.iter().any(|line| line.starts_with("state:item-9:0 ")));
+    assert_eq!(lines.len(), projected.len());
     let mut sorted = lines.clone();
     sorted.sort();
     assert_eq!(lines, sorted);
     for id in admitted_ids {
-        if !["vision:", "knowledge:", "role:", "state:"]
-            .iter()
-            .any(|prefix| id.starts_with(prefix))
-        {
+        if !projected.contains(&id) {
             assert!(!workspace.join(".agents/skills").join(&id).exists());
             continue;
         }
@@ -392,7 +397,7 @@ fn versioned_identity_validation_has_no_implicit_or_alias_form() {
         "spirit:core:1",
         "vision:topic:0.1.2",
     ] {
-        assert!(valid_id(id), "{id}");
+        assert!(valid_id(id, &support::kinds()), "{id}");
     }
     for id in [
         "vision:topic",
@@ -419,7 +424,7 @@ fn versioned_identity_validation_has_no_implicit_or_alias_form() {
         "vision:../topic:0",
         "vision:topic:١",
     ] {
-        assert!(!valid_id(id), "{id}");
+        assert!(!valid_id(id, &support::kinds()), "{id}");
     }
 }
 

@@ -126,7 +126,8 @@ mod refusals {
     use std::fs;
 
     fn reference(text: &str) -> ModuleReference {
-        text.module_reference().unwrap()
+        text.module_reference(&crate::registry::test_kinds())
+            .unwrap()
     }
 
     /// A registry holding one vision module that names a dependency, and the directory it is read from.
@@ -153,6 +154,7 @@ mod refusals {
         let registry = SkillRegistry::from_context_repositories(
             &roots,
             &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
+            &crate::registry::test_kinds(),
         )
         .unwrap();
         let records_root = tmp.path().to_owned();
@@ -208,7 +210,9 @@ mod refusals {
     #[test]
     fn a_dependency_no_longer_held_refuses_the_closure_and_a_cycle_does_too() {
         let (_tmp, mut curriculum) = curriculum(HeldRoles::Undeclared);
-        let top = "vision:top:0".module_identity().unwrap();
+        let top = "vision:top:0"
+            .module_identity(&crate::registry::test_kinds())
+            .unwrap();
         curriculum.registry.drop_entry("vision:base:0");
         assert_eq!(
             refused(curriculum.resolve_skills(&vec![reference("vision:top:0")])),
@@ -234,7 +238,9 @@ mod refusals {
         let (tmp, curriculum) = curriculum(HeldRoles::Undeclared);
         fs::write(tmp.path().join("psyche/vision/base/0.md"), "Changed.\n").unwrap();
         let held = Refusal::SourceIntegrity(IntegrityFailure::HeldModule(HeldModule_Data {
-            module_identity: "vision:base:0".module_identity().unwrap(),
+            module_identity: "vision:base:0"
+                .module_identity(&crate::registry::test_kinds())
+                .unwrap(),
             module_fault: ModuleFault::SourceChanged,
         }));
         assert_eq!(

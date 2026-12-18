@@ -2,7 +2,10 @@
 //! fixture root is then given a modules.datom declaring every such file, so
 //! the registry reads them by their declarations.
 #![allow(dead_code)]
-use curriculum::registry::{MODULE_KINDS, SkillRegistry, Worded};
+use curriculum::registry::SkillRegistry;
+use meta_signal_curriculum_nexus::KindDeclaration;
+#[cfg(not(feature = "datom"))]
+use meta_signal_curriculum_nexus::{ModuleKind as ConfiguredKind, Placement, Projection};
 use signal_curriculum_nexus::SourceFailure;
 use std::{fs, path::Path, path::PathBuf};
 
@@ -11,19 +14,13 @@ pub fn identity(text: &str) -> signal_curriculum_nexus::ModuleIdentity {
     let Some(kind) = fields.next() else {
         return invalid_identity(text);
     };
-    let module_kind = match kind {
-        "spirit" => signal_curriculum_nexus::ModuleKind::Spirit,
-        "intent" => signal_curriculum_nexus::ModuleKind::Intent,
-        "vision" => signal_curriculum_nexus::ModuleKind::Vision,
-        "knowledge" => signal_curriculum_nexus::ModuleKind::Knowledge,
-        "inquiry" => signal_curriculum_nexus::ModuleKind::Inquiry,
-        "compensation" => signal_curriculum_nexus::ModuleKind::Compensation,
-        "role" => signal_curriculum_nexus::ModuleKind::Role,
-        "raw" => signal_curriculum_nexus::ModuleKind::Raw,
-        "notion" => signal_curriculum_nexus::ModuleKind::Notion,
-        "state" => signal_curriculum_nexus::ModuleKind::State,
-        _ => return invalid_identity(text),
-    };
+    let module_kind = signal_curriculum_nexus::ModuleKind(
+        kinds()
+            .into_iter()
+            .find(|row| row.module_kind.0.eq_ignore_ascii_case(kind))
+            .map(|row| row.module_kind.0)
+            .unwrap_or_else(|| kind.into()),
+    );
     let Some(subject) = fields.next() else {
         return invalid_identity(text);
     };
@@ -56,7 +53,7 @@ pub fn reference(text: &str) -> signal_curriculum_nexus::ModuleReference {
 
 fn invalid_identity(text: &str) -> signal_curriculum_nexus::ModuleIdentity {
     signal_curriculum_nexus::ModuleIdentity {
-        module_kind: signal_curriculum_nexus::ModuleKind::Vision,
+        module_kind: signal_curriculum_nexus::ModuleKind("Vision".into()),
         module_subject: signal_curriculum_nexus::ModuleSubject(text.into()),
         number: number(0),
     }
@@ -71,11 +68,47 @@ fn number(version: i64) -> signal_curriculum_nexus::Number {
     }
 }
 
+/// The kind table used to name modules in fixtures.
+pub fn kinds() -> Vec<KindDeclaration> {
+    let table = include_str!("../../reference/kinds.datom");
+    #[cfg(feature = "datom")]
+    {
+        curriculum::registry::offline::read_kinds(table).unwrap()
+    }
+    #[cfg(not(feature = "datom"))]
+    {
+        table
+            .lines()
+            .filter_map(|line| {
+                let row = line.trim().strip_prefix("{ ")?.strip_suffix(" }")?;
+                let mut fields = row.split_whitespace();
+                let kind = fields.next()?;
+                let placement = match fields.next()? {
+                    "System" => Placement::System,
+                    "Prompt" => Placement::Prompt,
+                    _ => return None,
+                };
+                let projection = match fields.next()? {
+                    "Skill" => Projection::Skill,
+                    "Never" => Projection::Never,
+                    _ => return None,
+                };
+                Some(KindDeclaration {
+                    module_kind: ConfiguredKind(kind.into()),
+                    placement,
+                    projection,
+                })
+            })
+            .collect()
+    }
+}
+
 /// Writes the root's modules.datom: one declaration per kind/topic/version.md file.
 pub fn declare(root: &Path) {
     let mut declarations = Vec::new();
-    for kind in MODULE_KINDS.iter() {
-        let Ok(topics) = fs::read_dir(root.join(kind.word())) else {
+    for kind in kinds().iter() {
+        let kind_name = kind.module_kind.0.to_lowercase();
+        let Ok(topics) = fs::read_dir(root.join(&kind_name)) else {
             continue;
         };
         let mut topics: Vec<_> = topics.map(|entry| entry.unwrap().path()).collect();
@@ -96,8 +129,8 @@ pub fn declare(root: &Path) {
                     continue;
                 };
                 declarations.push(format!(
-                    "{{ {{ {:?} {} Single.{version} }} «{}» }}",
-                    kind,
+                    "{{ {{ {} {} Single.{version} }} «{}» }}",
+                    kind.module_kind.0,
                     topic.file_name().unwrap().to_str().unwrap(),
                     file.strip_prefix(root).unwrap().display()
                 ));
@@ -119,7 +152,7 @@ pub fn registry(
     for root in roots {
         declare(root);
     }
-    SkillRegistry::from_context_repositories(roots, revisions)
+    SkillRegistry::from_context_repositories(roots, revisions, &kinds())
         .map(|registry| registry.with_front_matter(front_matter()))
 }
 

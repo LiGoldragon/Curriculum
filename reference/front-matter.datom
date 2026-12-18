@@ -10,6 +10,7 @@ FrontMatter.[
   { user-only SingleLine OneOf.[ true false ] }
   { disable-model-invocation SingleLine OneOf.[ true false ] }
   { user-invocable SingleLine OneOf.[ true ] }
+  { topic SingleLine AnyValue }
   { type SingleLine AnyValue }
   { name SingleLine AnyValue }
   { version SingleLine AnyValue }

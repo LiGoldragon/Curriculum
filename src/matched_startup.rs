@@ -11,10 +11,9 @@ use crate::{
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::{
     CompositionOrdinal, ContextProvenance, IntegrityFailure, MatchedStartupComposition,
-    MatchedStartupSelection, NativePart,
-    NativePartSha256, NativePartText, PlacementOrdinal, RecordsPayloadSha256, RecordsText,
-    Refusal, RequestFault, SelectorMapping, SelectorOrdinal, StartupPlacement, SystemParts,
-    SystemPayloadSha256, UserParts, UserPayloadSha256,
+    MatchedStartupSelection, NativePart, NativePartSha256, NativePartText, PlacementOrdinal,
+    RecordsPayloadSha256, RecordsText, Refusal, RequestFault, SelectorMapping, SelectorOrdinal,
+    StartupPlacement, SystemParts, SystemPayloadSha256, UserParts, UserPayloadSha256,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -22,8 +21,7 @@ use std::{
 };
 
 fn ordinal(index: usize) -> Result<i64, Refusal> {
-    i64::try_from(index)
-        .map_err(|_| Refusal::SourceIntegrity(IntegrityFailure::TooManyModules))
+    i64::try_from(index).map_err(|_| Refusal::SourceIntegrity(IntegrityFailure::TooManyModules))
 }
 
 #[derive(Default)]
@@ -60,14 +58,10 @@ pub fn compose(
     selection: MatchedStartupSelection,
 ) -> Result<MatchedStartupComposition, Refusal> {
     if !selection.caller_faculty.is_valid_name() {
-        return Err(Refusal::InvalidRequest(
-            RequestFault::InvalidCallerFaculty,
-        ));
+        return Err(Refusal::InvalidRequest(RequestFault::InvalidCallerFaculty));
     }
     if selection.declared_selector_vector.is_empty() {
-        return Err(Refusal::InvalidRequest(
-            RequestFault::NothingSelected,
-        ));
+        return Err(Refusal::InvalidRequest(RequestFault::NothingSelected));
     }
 
     let mut seen = HashSet::new();
@@ -79,21 +73,20 @@ pub fn compose(
             let parsed = selector
                 .0
                 .as_str()
-                .module_reference()
+                .module_reference(&registry.kinds)
                 .map_err(Refusal::InvalidRequest)?;
             if !seen.insert(&selector.0) {
                 return Err(Refusal::InvalidRequest(RequestFault::Duplicate(
                     selector.clone(),
                 )));
             }
-            if startup::module_placement(&parsed.module_kind) != declared.startup_placement {
-                return Err(Refusal::InvalidRequest(
-                    RequestFault::WrongPlacement(selector.clone()),
-                ));
+            let source = registry.resolve_held(&parsed)?;
+            if source.placement != declared.startup_placement {
+                return Err(Refusal::InvalidRequest(RequestFault::WrongPlacement(
+                    selector.clone(),
+                )));
             }
-            registry
-                .resolve_reference(&parsed)
-                .ok_or_else(|| Refusal::UnknownModule(parsed.clone()))
+            Ok(source)
         })
         .collect::<Result<Vec<_>, _>>()?;
 
@@ -104,7 +97,7 @@ pub fn compose(
     let mut user = Placement::default();
     let mut actual = HashMap::new();
     for (index, source) in sources.into_iter().enumerate() {
-        let place = startup::module_placement(&source.identity.module_kind);
+        let place = source.placement.clone();
         let name = source.name.clone();
         let module = registry
             .describe(&source)
@@ -126,7 +119,7 @@ pub fn compose(
         ));
         actual.insert(name, (place, PlacementOrdinal(part_ordinal)));
     }
-    startup::require_system_intent(system.evidence.iter().map(|(_, module)| module))?;
+    startup::require_system_module(system.evidence.iter().map(|(_, module)| module))?;
     let selector_mapping_vector = explicit
         .iter()
         .zip(&selection.declared_selector_vector)
@@ -215,6 +208,7 @@ mod tests {
         let registry = SkillRegistry::from_context_repositories(
             &roots,
             &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
+            &crate::registry::test_kinds(),
         )
         .unwrap()
         .with_front_matter(
@@ -261,13 +255,19 @@ mod tests {
                 system_modules: SystemModules(
                     SELECTORS[..2]
                         .iter()
-                        .map(|(text, _)| text.module_reference().unwrap())
+                        .map(|(text, _)| {
+                            text.module_reference(&crate::registry::test_kinds())
+                                .unwrap()
+                        })
                         .collect(),
                 ),
                 user_modules: UserModules(
                     SELECTORS[2..]
                         .iter()
-                        .map(|(text, _)| text.module_reference().unwrap())
+                        .map(|(text, _)| {
+                            text.module_reference(&crate::registry::test_kinds())
+                                .unwrap()
+                        })
                         .collect(),
                 ),
                 flow_id_vector: selection.flow_id_vector.clone(),
@@ -351,9 +351,9 @@ mod tests {
         selection.declared_selector_vector[2].startup_placement = StartupPlacement::System;
         assert_eq!(
             compose(&registry, tmp.path(), selection),
-            Err(Refusal::InvalidRequest(
-                RequestFault::WrongPlacement(ModuleSelector("vision:notes:2.3".into()))
-            ))
+            Err(Refusal::InvalidRequest(RequestFault::WrongPlacement(
+                ModuleSelector("vision:notes:2.3".into())
+            )))
         );
         let mut selection = request();
         selection.declared_selector_vector[3] = selection.declared_selector_vector[2].clone();
@@ -376,12 +376,10 @@ mod tests {
         selection.flow_id_vector.push(FlowId("absent".into()));
         assert_eq!(
             compose(&registry, tmp.path(), selection),
-            Err(Refusal::RecordMissing(RecordFailure::Flow(
-                Flow_Data {
-                    flow_id: FlowId("absent".into()),
-                    record_fault: RecordFault::NoFlowDirectory,
-                }
-            )))
+            Err(Refusal::RecordMissing(RecordFailure::Flow(Flow_Data {
+                flow_id: FlowId("absent".into()),
+                record_fault: RecordFault::NoFlowDirectory,
+            })))
         );
     }
 
@@ -393,26 +391,22 @@ mod tests {
         selection.caller_faculty.faculty_role = FacultyRole("design".into());
         assert_eq!(
             refused(selection),
-            Err(Refusal::InvalidRequest(
-                RequestFault::InvalidCallerFaculty
-            ))
+            Err(Refusal::InvalidRequest(RequestFault::InvalidCallerFaculty))
         );
         let mut selection = request();
         selection.declared_selector_vector.clear();
         assert_eq!(
             refused(selection),
-            Err(Refusal::InvalidRequest(
-                RequestFault::NothingSelected
-            ))
+            Err(Refusal::InvalidRequest(RequestFault::NothingSelected))
         );
         let mut selection = request();
         selection.declared_selector_vector[2].module_selector =
             ModuleSelector("vision:notes:2-3".into());
         assert_eq!(
             refused(selection),
-            Err(Refusal::InvalidRequest(
-                RequestFault::InvalidSelector(ModuleSelector("vision:notes:2-3".into()))
-            ))
+            Err(Refusal::InvalidRequest(RequestFault::InvalidSelector(
+                ModuleSelector("vision:notes:2-3".into())
+            )))
         );
         let mut selection = request();
         selection.declared_selector_vector[2].module_selector =
@@ -420,16 +414,16 @@ mod tests {
         assert_eq!(
             refused(selection),
             Err(Refusal::UnknownModule(
-                "vision:absent:2".module_reference().unwrap()
+                "vision:absent:2"
+                    .module_reference(&crate::registry::test_kinds())
+                    .unwrap()
             ))
         );
         let mut selection = request();
         selection.declared_selector_vector = selection.declared_selector_vector.split_off(2);
         assert_eq!(
             refused(selection),
-            Err(Refusal::InvalidRequest(
-                RequestFault::NoSpiritOrIntent
-            ))
+            Err(Refusal::InvalidRequest(RequestFault::NoSpiritOrIntent))
         );
     }
 }

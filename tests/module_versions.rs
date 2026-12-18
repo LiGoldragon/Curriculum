@@ -1,4 +1,3 @@
-#[cfg(feature = "datom")]
 mod support;
 #[cfg(feature = "datom")]
 use curriculum::registry::ModuleReferenceConversion;
@@ -7,7 +6,9 @@ use signal_curriculum_nexus::{Number, Revision, Subversion, Version};
 
 #[test]
 fn legacy_and_explicit_zero_suffix_are_one_concrete_number() {
-    let explicit = "vision:flow-nexus:2.3.5".module_identity().unwrap();
+    let explicit = "vision:flow-nexus:2.3.5"
+        .module_identity(&support::kinds())
+        .unwrap();
     assert_eq!(
         explicit.number,
         Number {
@@ -16,7 +17,9 @@ fn legacy_and_explicit_zero_suffix_are_one_concrete_number() {
             revision: Revision(5),
         }
     );
-    let legacy = "vision:flow-nexus:2".module_identity().unwrap();
+    let legacy = "vision:flow-nexus:2"
+        .module_identity(&support::kinds())
+        .unwrap();
     assert_eq!(
         legacy.number,
         Number {
@@ -31,9 +34,20 @@ fn legacy_and_explicit_zero_suffix_are_one_concrete_number() {
         "vision:flow-nexus:2.3.5",
         "vision:flow-nexus:9223372036854775807.9223372036854775807.9223372036854775807",
     ] {
-        assert_eq!(id.module_identity().unwrap().identity_text().unwrap(), id);
+        assert_eq!(
+            id.module_identity(&support::kinds())
+                .unwrap()
+                .identity_text()
+                .unwrap(),
+            id
+        );
     }
-    assert_eq!(legacy, "vision:flow-nexus:2.0.0".module_identity().unwrap());
+    assert_eq!(
+        legacy,
+        "vision:flow-nexus:2.0.0"
+            .module_identity(&support::kinds())
+            .unwrap()
+    );
     assert_eq!(legacy.identity_text().unwrap(), "vision:flow-nexus:2.0.0");
 }
 
@@ -65,8 +79,8 @@ fn text_reader_rejects_malformed_triples_and_does_not_invent_ranges_or_all() {
         "2.3.5:7",
     ] {
         let id = format!("vision:flow-nexus:{number}");
-        assert!(!valid_id(&id), "{id}");
-        assert!(id.module_identity().is_none(), "{id}");
+        assert!(!valid_id(&id, &support::kinds()), "{id}");
+        assert!(id.module_identity(&support::kinds()).is_none(), "{id}");
     }
 }
 
@@ -111,6 +125,7 @@ mod declarations_and_startup {
             SkillRegistry::from_context_repositories(
                 &self.roots,
                 &["a", "b", "c"].map(|hex| hex.repeat(40)),
+                &support::kinds(),
             )
             .map(|registry| registry.with_front_matter(crate::support::front_matter()))
         }
@@ -137,7 +152,9 @@ mod declarations_and_startup {
             }
             assert_eq!(
                 sources.read().unwrap_err(),
-                SourceFailure::DuplicateModule(duplicate.module_identity().unwrap())
+                SourceFailure::DuplicateModule(
+                    duplicate.module_identity(&support::kinds()).unwrap()
+                )
             );
         }
     }
@@ -229,7 +246,7 @@ mod declarations_and_startup {
                 "TRIPLE_STATE_BODY",
             ),
         ] {
-            let identity = id.module_identity().unwrap();
+            let identity = id.module_identity(&support::kinds()).unwrap();
             assert!(
                 registry
                     .listed_modules_verbose()
@@ -250,7 +267,7 @@ mod declarations_and_startup {
             selection
                 .system_modules
                 .0
-                .push(id.module_reference().unwrap());
+                .push(id.module_reference(&support::kinds()).unwrap());
             assert_eq!(
                 curriculum::startup::compose(&registry, &records, &selection).unwrap_err(),
                 Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(id.into())))
@@ -329,7 +346,8 @@ mod declarations_and_startup {
                 .unwrap()
                 .into_iter()
                 .find(|module| {
-                    module.module_identity == "vision:notes:2".module_identity().unwrap()
+                    module.module_identity
+                        == "vision:notes:2".module_identity(&support::kinds()).unwrap()
                 })
                 .unwrap()
         };
@@ -374,7 +392,9 @@ mod declarations_and_startup {
         let provenance = &renamed.user_parts.0[0].context_provenance;
         assert_eq!(
             provenance.module_identity,
-            "vision:notes:2.0.0".module_identity().unwrap()
+            "vision:notes:2.0.0"
+                .module_identity(&support::kinds())
+                .unwrap()
         );
         assert_eq!(provenance.source_relative_path.0, "vision/notes/2.0.0.md");
         assert_eq!(
@@ -451,7 +471,9 @@ mod declarations_and_startup {
             }
             assert_eq!(
                 sources.read().unwrap_err(),
-                SourceFailure::DuplicateModule(duplicate.module_identity().unwrap())
+                SourceFailure::DuplicateModule(
+                    duplicate.module_identity(&support::kinds()).unwrap()
+                )
             );
         }
     }
@@ -522,7 +544,11 @@ mod declarations_and_startup {
             registry
                 .expand_skills(&["vision:unlisted:2.3.5".into()])
                 .unwrap_err(),
-            Refusal::UnknownModule("vision:unlisted:2.3.5".module_reference().unwrap())
+            Refusal::UnknownModule(
+                "vision:unlisted:2.3.5"
+                    .module_reference(&support::kinds())
+                    .unwrap()
+            )
         );
         for id in ["vision:flow-nexus:1-3", "vision:flow-nexus:all"] {
             assert_eq!(
@@ -554,7 +580,10 @@ mod declarations_and_startup {
         ];
         assert_eq!(result.context_provenance_vector.len(), intended.len());
         for (module, (id, path)) in result.context_provenance_vector.iter().zip(intended) {
-            assert_eq!(module.module_identity, id.module_identity().unwrap());
+            assert_eq!(
+                module.module_identity,
+                id.module_identity(&support::kinds()).unwrap()
+            );
             assert_eq!(module.source_relative_path.0, path);
             assert_eq!(
                 module.source_sha256.0,

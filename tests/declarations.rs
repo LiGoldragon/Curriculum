@@ -1,5 +1,6 @@
 //! A source's modules are what its modules.datom declares; a file's own name
 //! and folder mean nothing.
+mod support;
 use curriculum::registry::{DeclarationFinding, ExpandsSkills, SkillRegistry};
 use curriculum::registry::{IdentityText, ModuleIdentityConversion};
 use signal_curriculum_nexus::{
@@ -30,7 +31,7 @@ fn declare(root: &Path, declarations: &str) {
 /// The failure that names the module at `identity` and the fault found in it.
 fn held(identity: &str, fault: ModuleFault) -> IntegrityFailure {
     IntegrityFailure::HeldModule(HeldModule_Data {
-        module_identity: identity.module_identity().unwrap(),
+        module_identity: identity.module_identity(&support::kinds()).unwrap(),
         module_fault: fault,
     })
 }
@@ -47,7 +48,7 @@ fn invalid_source(failure: SourceFailure, path: &str) -> SourceFault {
     failure.source_fault
 }
 fn read(roots: &[PathBuf; 3]) -> SkillRegistry {
-    SkillRegistry::from_context_repositories(roots, &revisions()).unwrap()
+    SkillRegistry::from_context_repositories(roots, &revisions(), &support::kinds()).unwrap()
 }
 
 #[test]
@@ -364,7 +365,7 @@ fn listing_refuses_source_drift_and_read_failure() {
     };
     assert_eq!(
         failure.module_identity,
-        "vision:topic:0".module_identity().unwrap()
+        "vision:topic:0".module_identity(&support::kinds()).unwrap()
     );
     assert!(matches!(failure.module_fault, ModuleFault::Unreadable(_)));
 }
@@ -372,7 +373,7 @@ fn listing_refuses_source_drift_and_read_failure() {
 #[test]
 fn malformed_typed_identity_is_refused_in_shared_codecs() {
     let malformed = signal_curriculum_nexus::ModuleIdentity {
-        module_kind: signal_curriculum_nexus::ModuleKind::Vision,
+        module_kind: signal_curriculum_nexus::ModuleKind("Vision".into()),
         module_subject: signal_curriculum_nexus::ModuleSubject("Bad Topic".into()),
         number: signal_curriculum_nexus::Number {
             version: signal_curriculum_nexus::Version(-1),
@@ -381,8 +382,16 @@ fn malformed_typed_identity_is_refused_in_shared_codecs() {
         },
     };
     assert!(malformed.identity_text().is_none());
-    assert!("vision:topic:1-1".module_identity().is_none());
-    assert!("unknown:topic:0".module_identity().is_none());
+    assert!(
+        "vision:topic:1-1"
+            .module_identity(&support::kinds())
+            .is_none()
+    );
+    assert!(
+        "unknown:topic:0"
+            .module_identity(&support::kinds())
+            .is_none()
+    );
 }
 
 #[test]
@@ -448,8 +457,12 @@ fn duplicate_identity_refuses_instead_of_keeping_one() {
         "[ { { Knowledge topic Number.{ 0 1 0 } } «second/0.1.0.md» } ]\n",
     );
     assert_eq!(
-        SkillRegistry::from_context_repositories(&r, &revisions()).unwrap_err(),
-        SourceFailure::DuplicateModule("knowledge:topic:0.1.0".module_identity().unwrap())
+        SkillRegistry::from_context_repositories(&r, &revisions(), &support::kinds()).unwrap_err(),
+        SourceFailure::DuplicateModule(
+            "knowledge:topic:0.1.0"
+                .module_identity(&support::kinds())
+                .unwrap()
+        )
     );
 }
 
@@ -515,7 +528,7 @@ fn removed_and_reference_only_declaration_forms_refuse_even_with_present_files()
             &format!("[ {{ {{ Vision legacy {version} }} «{file_name}» }} ]"),
         );
         assert!(
-            SkillRegistry::from_context_repositories(&r, &revisions()).is_err(),
+            SkillRegistry::from_context_repositories(&r, &revisions(), &support::kinds()).is_err(),
             "{version}"
         );
     }
@@ -535,7 +548,7 @@ fn a_source_without_readable_declarations_refuses() {
             Some(text) => declare(&r[2], text),
         }
         assert!(
-            SkillRegistry::from_context_repositories(&r, &revisions()).is_err(),
+            SkillRegistry::from_context_repositories(&r, &revisions(), &support::kinds()).is_err(),
             "{declarations:?}"
         );
     }
@@ -550,7 +563,8 @@ fn declaration_version_must_equal_its_file_name() {
         &r[0],
         "[ { { Vision range Number.{ 0 1 0 } } «range/0.2.0.md» } ]\n",
     );
-    let error = SkillRegistry::from_context_repositories(&r, &revisions()).unwrap_err();
+    let error =
+        SkillRegistry::from_context_repositories(&r, &revisions(), &support::kinds()).unwrap_err();
     assert_eq!(
         invalid_source(error, "psyche/modules.datom"),
         SourceFault::MisnamedFile(MisnamedFile_Data {
@@ -570,7 +584,8 @@ fn declarations_cannot_share_one_source_file() {
         "[ { { Vision first Single.0 } «shared/0.md» }
   { { Vision second Single.0 } «shared/0.md» } ]\n",
     );
-    let error = SkillRegistry::from_context_repositories(&r, &revisions()).unwrap_err();
+    let error =
+        SkillRegistry::from_context_repositories(&r, &revisions(), &support::kinds()).unwrap_err();
     assert_eq!(
         invalid_source(error, "psyche/modules.datom"),
         SourceFault::SharedSourceFile(SharedSourceFile_Data {
@@ -598,8 +613,9 @@ fn dependencies_naming_the_actual_point_are_cycles() {
             &format!("[ {{ {{ Vision topic {versions} }} «{path}» }} ]\n"),
         );
         assert_eq!(
-            SkillRegistry::from_context_repositories(&r, &revisions()).unwrap_err(),
-            SourceFailure::DependencyCycle(identity.module_identity().unwrap())
+            SkillRegistry::from_context_repositories(&r, &revisions(), &support::kinds())
+                .unwrap_err(),
+            SourceFailure::DependencyCycle(identity.module_identity(&support::kinds()).unwrap())
         );
     }
 }

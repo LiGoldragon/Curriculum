@@ -7,7 +7,7 @@ use crate::generated::{DeclaredNumber, ModuleDeclaration};
 use crate::startup_metadata::{
     declared_placement, description, framed_source, instructions, sha256,
 };
-use meta_signal_curriculum_nexus::FrontMatterRule;
+use meta_signal_curriculum_nexus::{FrontMatterRule, KindDeclaration, Placement, Projection};
 use signal_curriculum_nexus::{
     BodySha256, DeclaredPlacement, Diagnostic, FrontmatterFault, IntegrityFailure, Module,
     ModuleFault, ModuleFile, ModuleIdentity, ModuleKind, ModuleReference, ModuleSelector,
@@ -24,27 +24,12 @@ use std::{
 #[cfg(feature = "datom")]
 pub mod offline;
 
-/// Every module kind, in the order the kinds are declared.
-pub const MODULE_KINDS: [ModuleKind; 11] = [
-    ModuleKind::Spirit,
-    ModuleKind::Intent,
-    ModuleKind::Vision,
-    ModuleKind::Knowledge,
-    ModuleKind::Inquiry,
-    ModuleKind::Compensation,
-    ModuleKind::Role,
-    ModuleKind::Raw,
-    ModuleKind::Notion,
-    ModuleKind::State,
-    ModuleKind::Rationale,
-];
-
 /// The file at a source's root that declares the modules the source holds.
 pub const DECLARATIONS_FILE: &str = "modules.datom";
 
 /// A module kind as it is written in a module's name.
 pub trait Worded {
-    fn word(&self) -> &'static str;
+    fn word(&self) -> String;
 }
 
 /// The written form of an admitted module's identity; none when it cannot be spelled.
@@ -87,12 +72,12 @@ impl ReferenceText for ModuleReference {
 
 /// A written selector read as a reference; a selector that is no reference is an invalid selector.
 pub trait ModuleReferenceConversion {
-    fn module_reference(&self) -> Result<ModuleReference, RequestFault>;
+    fn module_reference(&self, kinds: &[KindDeclaration]) -> Result<ModuleReference, RequestFault>;
 }
 
 impl ModuleReferenceConversion for str {
-    fn module_reference(&self) -> Result<ModuleReference, RequestFault> {
-        let parsed = ParsedReference::read(self)
+    fn module_reference(&self, kinds: &[KindDeclaration]) -> Result<ModuleReference, RequestFault> {
+        let parsed = ParsedReference::read(self, kinds)
             .ok_or_else(|| RequestFault::InvalidSelector(ModuleSelector(self.into())))?;
         Ok(ModuleReference {
             module_kind: parsed.kind,
@@ -104,11 +89,11 @@ impl ModuleReferenceConversion for str {
 
 /// Converts the written identity of an admitted module to its concrete wire identity.
 pub trait ModuleIdentityConversion {
-    fn module_identity(&self) -> Option<ModuleIdentity>;
+    fn module_identity(&self, kinds: &[KindDeclaration]) -> Option<ModuleIdentity>;
 }
 impl ModuleIdentityConversion for str {
-    fn module_identity(&self) -> Option<ModuleIdentity> {
-        let parsed = self.parsed_identity()?;
+    fn module_identity(&self, kinds: &[KindDeclaration]) -> Option<ModuleIdentity> {
+        let parsed = self.parsed_identity(kinds)?;
         Some(ModuleIdentity {
             module_kind: parsed.kind,
             module_subject: ModuleSubject(parsed.topic.into()),
@@ -117,20 +102,8 @@ impl ModuleIdentityConversion for str {
     }
 }
 impl Worded for ModuleKind {
-    fn word(&self) -> &'static str {
-        match self {
-            ModuleKind::Spirit => "spirit",
-            ModuleKind::Intent => "intent",
-            ModuleKind::Vision => "vision",
-            ModuleKind::Knowledge => "knowledge",
-            ModuleKind::Inquiry => "inquiry",
-            ModuleKind::Compensation => "compensation",
-            ModuleKind::Role => "role",
-            ModuleKind::Raw => "raw",
-            ModuleKind::Notion => "notion",
-            ModuleKind::State => "state",
-            ModuleKind::Rationale => "rationale",
-        }
+    fn word(&self) -> String {
+        self.0.to_ascii_lowercase()
     }
 }
 
@@ -184,6 +157,7 @@ pub struct SkillEntry {
     pub(crate) identity: ModuleIdentity,
     pub body: String,
     pub dependencies: Vec<String>,
+    pub(crate) placement: signal_curriculum_nexus::StartupPlacement,
     projectable: bool,
 }
 impl SkillEntry {
@@ -220,6 +194,7 @@ pub struct SkillRegistry {
     revisions: [String; 3],
     reports: Vec<DeclarationReport>,
     front_matter: Vec<FrontMatterRule>,
+    pub(crate) kinds: Vec<KindDeclaration>,
 }
 
 /// A fault of a held module, as the integrity failure that names the module.
@@ -298,12 +273,12 @@ struct ParsedIdentity<'a> {
 }
 
 trait ParsesModuleIdentity {
-    fn parsed_identity(&self) -> Option<ParsedIdentity<'_>>;
+    fn parsed_identity(&self, kinds: &[KindDeclaration]) -> Option<ParsedIdentity<'_>>;
 }
 
 impl ParsesModuleIdentity for str {
-    fn parsed_identity(&self) -> Option<ParsedIdentity<'_>> {
-        let (kind, topic, version) = module_name_parts(self)?;
+    fn parsed_identity(&self, kinds: &[KindDeclaration]) -> Option<ParsedIdentity<'_>> {
+        let (kind, topic, version) = module_name_parts(self, kinds)?;
         let number = match read_reference_version(version)? {
             ReferenceVersion::Single(version) => legacy_number(version),
             ReferenceVersion::Exact(number) => number,
@@ -317,13 +292,16 @@ impl ParsesModuleIdentity for str {
     }
 }
 
-fn module_name_parts(text: &str) -> Option<(ModuleKind, &str, &str)> {
+fn module_name_parts<'a>(
+    text: &'a str,
+    kinds: &[KindDeclaration],
+) -> Option<(ModuleKind, &'a str, &'a str)> {
     let (kind, rest) = text.split_once(':')?;
     let (topic, version) = rest.split_once(':')?;
-    let kind = MODULE_KINDS
+    let row = kinds
         .iter()
-        .find(|known| known.word() == kind)?
-        .clone();
+        .find(|row| row.module_kind.0.to_ascii_lowercase() == kind)?;
+    let kind = ModuleKind(row.module_kind.0.clone());
     valid_segment(topic).then_some((kind, topic, version))
 }
 
@@ -334,8 +312,8 @@ struct ParsedReference<'a> {
 }
 
 impl<'a> ParsedReference<'a> {
-    fn read(text: &'a str) -> Option<Self> {
-        let (kind, topic, version) = module_name_parts(text)?;
+    fn read(text: &'a str, kinds: &[KindDeclaration]) -> Option<Self> {
+        let (kind, topic, version) = module_name_parts(text, kinds)?;
         Some(Self {
             kind,
             topic,
@@ -473,17 +451,18 @@ fn legacy_number(version: Version) -> Number {
     }
 }
 
-pub fn valid_id(value: &str) -> bool {
-    value.parsed_identity().is_some()
+pub fn valid_id(value: &str, kinds: &[KindDeclaration]) -> bool {
+    value.parsed_identity(kinds).is_some()
 }
 
-pub fn valid_reference(value: &str) -> bool {
-    ParsedReference::read(value).is_some()
+pub fn valid_reference(value: &str, kinds: &[KindDeclaration]) -> bool {
+    ParsedReference::read(value, kinds).is_some()
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceConfiguration {
     pub roots: [PathBuf; 3],
     pub refresh_program: RefreshProgram,
+    pub kinds: Vec<KindDeclaration>,
 }
 /// The sources a registry is read from: the three context repositories,
 /// brought to their origin mains by the refresh program before each read.
@@ -523,7 +502,7 @@ impl SourceConfiguration {
             .map(|root| repository_revision(root))
             .collect::<Result<Vec<_>, _>>()?;
         let revisions: [String; 3] = revisions.try_into().expect("three source roots");
-        SkillRegistry::from_context_repositories(&self.roots, &revisions)
+        SkillRegistry::from_context_repositories(&self.roots, &revisions, &self.kinds)
     }
 }
 
@@ -574,6 +553,7 @@ impl SkillRegistry {
     pub fn from_context_repositories(
         input: &[PathBuf; 3],
         revisions: &[String; 3],
+        kinds: &[KindDeclaration],
     ) -> Result<Self, SourceFailure> {
         let roots = [
             canonical(&input[0])?,
@@ -581,6 +561,7 @@ impl SkillRegistry {
             canonical(&input[2])?,
         ];
         let mut declarations = Vec::new();
+        let mut reports = Vec::new();
         for (i, root) in roots.iter().enumerate() {
             if revisions[i].len() != 40
                 || !revisions[i]
@@ -596,15 +577,25 @@ impl SkillRegistry {
             {
                 return Err(invalid(root, SourceFault::OverlappingRoots));
             }
-            declarations.extend(
-                read_declarations(root)?
-                    .into_iter()
-                    .map(|declaration| (i, declaration)),
-            );
+            for declaration in read_declarations(root)? {
+                let kind = &declaration.declared_module_identity.module_kind;
+                if let Some(row) = kinds.iter().find(|row| row.module_kind.0 == kind.0) {
+                    declarations.push((i, declaration, row));
+                } else {
+                    let declarations = root.join(DECLARATIONS_FILE);
+                    reports.push(DeclarationReport {
+                        name: declaration
+                            .declared_identity()
+                            .map_err(|fault| invalid(&declarations, fault))?,
+                        declarations,
+                        finding: DeclarationFinding::InvalidName,
+                    });
+                }
+            }
         }
         let mut identities = HashSet::new();
         let mut declared_files = BTreeMap::new();
-        for (root_index, declaration) in &declarations {
+        for (root_index, declaration, _) in &declarations {
             let identity = declaration
                 .declared_identity()
                 .map_err(|fault| invalid(&roots[*root_index].join(DECLARATIONS_FILE), fault))?;
@@ -625,9 +616,15 @@ impl SkillRegistry {
             }
         }
         let mut entries = BTreeMap::new();
-        let mut reports = Vec::new();
-        for (root_index, declaration) in declarations {
-            admit(&roots[root_index], declaration, &mut entries, &mut reports)?;
+        for (root_index, declaration, row) in declarations {
+            admit(
+                &roots[root_index],
+                declaration,
+                row,
+                kinds,
+                &mut entries,
+                &mut reports,
+            )?;
         }
         let registry = Self {
             entries,
@@ -635,6 +632,7 @@ impl SkillRegistry {
             revisions: revisions.clone(),
             reports,
             front_matter: Vec::new(),
+            kinds: kinds.to_vec(),
         };
         registry.validate_dependencies()?;
         Ok(registry)
@@ -810,14 +808,14 @@ fn version_order(number: &Number) -> (Version, Subversion, Revision) {
 impl SkillRegistry {
     /// The held module a written dependency names, if it is a reference and one is held.
     fn resolve_dependency(&self, dependency: &str) -> Option<&SkillEntry> {
-        let requested = dependency.module_reference().ok()?;
+        let requested = dependency.module_reference(&self.kinds).ok()?;
         self.resolve_reference(&requested)
     }
 
     /// The held module a written ID names: an invalid selector, or a module not held, refuses.
     pub(crate) fn resolve_binding(&self, binding: &str) -> Result<&SkillEntry, Refusal> {
         let requested = binding
-            .module_reference()
+            .module_reference(&self.kinds)
             .map_err(Refusal::InvalidRequest)?;
         self.resolve_held(&requested)
     }
@@ -1396,6 +1394,8 @@ fn read_declarations(root: &Path) -> Result<Vec<ModuleDeclaration>, SourceFailur
 fn admit(
     root: &Path,
     declaration: ModuleDeclaration,
+    row: &KindDeclaration,
+    kinds: &[KindDeclaration],
     entries: &mut BTreeMap<String, SkillEntry>,
     reports: &mut Vec<DeclarationReport>,
 ) -> Result<(), SourceFailure> {
@@ -1488,11 +1488,8 @@ fn admit(
     let (header, _) = framed_source(&text).map_err(authored)?;
     let visibility = crate::startup_metadata::Visibility::from_header(header).map_err(authored)?;
     let projectable = visibility == crate::startup_metadata::Visibility::Skill
-        && matches!(
-            declaration.declared_module_identity.module_kind,
-            ModuleKind::Vision | ModuleKind::Knowledge | ModuleKind::Role | ModuleKind::State
-        );
-    let dependencies = dependencies(&text).map_err(authored)?;
+        && row.projection == Projection::Skill;
+    let dependencies = dependencies(&text, kinds).map_err(authored)?;
     entries.insert(
         name.clone(),
         SkillEntry {
@@ -1501,13 +1498,17 @@ fn admit(
             identity,
             body: text,
             dependencies,
+            placement: match row.placement {
+                Placement::System => signal_curriculum_nexus::StartupPlacement::System,
+                Placement::Prompt => signal_curriculum_nexus::StartupPlacement::User,
+            },
             projectable,
         },
     );
     Ok(())
 }
 
-fn dependencies(body: &str) -> Result<Vec<String>, FrontmatterFault> {
+fn dependencies(body: &str, kinds: &[KindDeclaration]) -> Result<Vec<String>, FrontmatterFault> {
     let Some((header, _)) = body
         .strip_prefix("---\n")
         .and_then(|b| b.split_once("\n---\n"))
@@ -1529,9 +1530,14 @@ fn dependencies(body: &str) -> Result<Vec<String>, FrontmatterFault> {
     let mut seen = BTreeSet::new();
     if ids
         .iter()
-        .any(|id| !valid_reference(id) || !seen.insert(id))
+        .any(|id| !valid_reference(id, kinds) || !seen.insert(id))
     {
         return Err(FrontmatterFault::InvalidDependency);
     }
     Ok(ids)
+}
+
+#[cfg(all(test, feature = "datom"))]
+pub(crate) fn test_kinds() -> Vec<KindDeclaration> {
+    offline::read_kinds(include_str!("../reference/kinds.datom")).unwrap()
 }

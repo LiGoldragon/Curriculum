@@ -9,7 +9,7 @@ use signal_curriculum_nexus::*;
 use std::{fs, path::Path};
 
 fn reference(text: &str) -> ModuleReference {
-    text.module_reference().unwrap()
+    text.module_reference(&support::kinds()).unwrap()
 }
 fn write(root: &Path, file: &str, body: &str) {
     let path = root.join(file);
@@ -77,6 +77,7 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
     let registry = SkillRegistry::from_context_repositories(
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
+        &support::kinds(),
     )
     .unwrap()
     .with_front_matter(support::front_matter());
@@ -105,7 +106,10 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
         .resolved_sources(&["notion:harness-nexus:0".into()])
         .unwrap();
     assert_eq!(notion.len(), 2);
-    assert_eq!(notion[0].module_identity.module_kind, ModuleKind::Notion);
+    assert_eq!(
+        notion[0].module_identity.module_kind,
+        ModuleKind("Notion".into())
+    );
     assert_eq!(notion[0].source_relative_path.0, "notion/source-nexus/0.md");
     assert_eq!(
         notion[1].source_relative_path.0,
@@ -137,7 +141,7 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
     for row in composed
         .context_provenance_vector
         .iter()
-        .filter(|row| row.module_identity.module_kind == ModuleKind::Notion)
+        .filter(|row| row.module_identity.module_kind == ModuleKind("Notion".into()))
     {
         assert_eq!(row.startup_placement, StartupPlacement::User);
         assert_eq!(row.repository_name.0, "mind-belief");
@@ -220,6 +224,7 @@ fn frozen_span_catalogue_refuses_without_changing_the_original_sources() {
             "2fed6dfee98b88f0e00b463917f6c15f5e669560".into(),
             "c".repeat(40),
         ],
+        &support::kinds(),
     )
     .unwrap_err();
     let signal_curriculum_nexus::SourceFailure::InvalidSource(failure) = error else {

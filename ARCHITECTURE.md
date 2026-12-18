@@ -53,11 +53,20 @@ ComposeRole and ComposeMatchedStartup. The former edit/rebuild/check/file-projec
 SYSTEM/USER references. `ComposeMatchedStartup` uses the same registry and
 renderer and additionally echoes the selectors, maps them to placed parts,
 and returns those parts and provenance. A module title spells all three
-numbers; the prelude retains the declared name. Startup requires SYSTEM
-Intent. Spirit is optional and goes in SYSTEM when selected; Rationale
-goes in USER when selected. Both producers concatenate
+numbers; the prelude retains the declared name. Startup requires at least one
+SYSTEM module after dependency expansion. Both producers concatenate
 per-flow words and notion records in the supplied flow order and exclude
 vision-stage and archived records. Records have their own payload digest.
+
+The required Meta Signal setting `Kinds` gives each authored kind its
+name, placement and projection. The registry checks the name before
+checking the declaration's file or reserving its identity. An unknown
+kind is reported and skipped. Selectors spell the configured name in
+lowercase; wire references and Markdown titles use its authored case.
+System and Prompt place modules in SYSTEM and USER respectively. Only
+a Skill row combined with `visibility: skill` permits skill projection.
+The baseline is `reference/kinds.datom`. The daemon reads the table in
+the same configuration snapshot as the sources and front matter.
 
 The required Meta Signal setting `FrontMatter` is the table of keys, allowed
 values and continuation rules used when resolving bodies for source reads

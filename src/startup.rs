@@ -7,7 +7,7 @@ use crate::{
     startup_metadata::sha256,
 };
 use signal_curriculum_nexus::{
-    ContextProvenance, Flow_Data, FlowId, ModuleKind, ModuleSelector, RecordFailure, RecordFault,
+    ContextProvenance, Flow_Data, FlowId, ModuleSelector, RecordFailure, RecordFault,
     RecordsPayloadSha256, RecordsText, Refusal, RequestFault, StartupComposition, StartupPlacement,
     StartupSelection, SystemPayloadSha256, SystemText, UserPayloadSha256, UserText,
 };
@@ -35,29 +35,26 @@ pub fn compose(
                     spelling,
                 ))));
             }
-            if module_placement(&reference.module_kind) != placement {
+            let source = registry.resolve_held(reference)?;
+            if source.placement != placement {
                 return Err(invalid_request(RequestFault::WrongPlacement(
                     ModuleSelector(spelling),
                 )));
             }
-            roots.push(reference);
+            roots.push(source);
         }
     }
     if roots.is_empty() {
         return Err(invalid_request(RequestFault::NothingSelected));
     }
-    let held = roots
-        .iter()
-        .map(|reference| registry.resolve_held(reference))
-        .collect::<Result<Vec<_>, _>>()?;
     let snapshot = registry
-        .expand_bindings(held)
+        .expand_bindings(roots)
         .map_err(Refusal::SourceIntegrity)?;
     let mut system = ModuleContext::default();
     let mut user = ModuleContext::default();
     let mut provenance = Vec::new();
     for source in snapshot {
-        let placement = module_placement(&source.identity.module_kind);
+        let placement = source.placement.clone();
         let module = registry
             .describe(&source)
             .map_err(Refusal::SourceIntegrity)?;
@@ -73,7 +70,7 @@ pub fn compose(
             .map_err(Refusal::SourceIntegrity)?;
         provenance.push(rendered.provenance(module, placement, ordinal, rendering));
     }
-    require_system_intent(&provenance)?;
+    require_system_module(&provenance)?;
     let system_text = system.startup_text();
     let user_text = user.startup_text();
     let records_text =
@@ -89,16 +86,15 @@ pub fn compose(
     })
 }
 
-pub(crate) fn require_system_intent<'a>(
+pub(crate) fn require_system_module<'a>(
     provenance: impl IntoIterator<Item = &'a ContextProvenance>,
 ) -> Result<(), Refusal> {
-    if provenance.into_iter().any(|module| {
-        module.startup_placement == StartupPlacement::System
-            && module.module_identity.module_kind == ModuleKind::Intent
-    }) {
+    if provenance
+        .into_iter()
+        .any(|module| module.startup_placement == StartupPlacement::System)
+    {
         Ok(())
     } else {
-        // Keep the existing Signal 0.15.2 fault for a missing required module.
         Err(Refusal::InvalidRequest(RequestFault::NoSpiritOrIntent))
     }
 }
@@ -178,13 +174,6 @@ pub(crate) fn records(root: &Path, flows: &[FlowId]) -> Result<String, RecordFai
     Ok(output)
 }
 
-/// Where a module of this kind is placed in a startup.
-pub(crate) fn module_placement(kind: &ModuleKind) -> StartupPlacement {
-    match kind {
-        ModuleKind::Spirit | ModuleKind::Intent => StartupPlacement::System,
-        _ => StartupPlacement::User,
-    }
-}
 fn flow_id(value: &str) -> bool {
     !value.is_empty()
         && value
