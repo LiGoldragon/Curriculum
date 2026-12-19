@@ -1,131 +1,43 @@
 //! Build isolated workspace candidates when a configured local belief ref moves.
+mod events;
+mod git;
+
 use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    process::{Command, ExitCode, Stdio},
+    process::ExitCode,
     sync::mpsc,
 };
 
 use datom_codec::{Datomizable, Potential};
-use notify::{Event, EventKind, INotifyWatcher, RecursiveMode, Watcher};
 use protos::{Compactable, Protosizable};
+use signal_curriculum_nexus::{Diagnostic, Refusal, SourceRevision};
 use tempfile::TempDir;
 
+use self::{
+    events::{Wake, WatchPaths, notification},
+    git::{BeliefRef, Git, RefFiles},
+};
 use crate::{
     SkillRegistry,
     client::{BudgetedActualizing, DatomFaulting, PresentsOutput},
     model_table::ModelTable,
     projection::{self, project_roles},
     projection_types::{
-        BeliefCheckout, CandidateDirectory, CandidateWritten, RolePacketCount, WatchEvent,
-        WorkspaceWatchConfiguration,
+        CandidateDirectory, CandidateWritten, ContextCheckout, FieldRevision, MindRevision,
+        ProjectionCohort, PsycheRevision, RolePacketCount, SkillTemplate_Data, SourceLine,
+        WatchEvent, WatchRefusal, WorkspaceWatchConfiguration,
     },
-    registry::{KindConfiguration, offline, workspace::WorkspaceProjector},
+    registry::{
+        KindConfiguration, offline,
+        workspace::{WorkspaceFailure, WorkspaceProjector},
+    },
     roles::{self, HeldRoles},
 };
 
-/// One configured local ref and the Git directory whose events announce it.
-struct BeliefRef {
-    git_directory: PathBuf,
-    reference: String,
-}
-
-impl BeliefRef {
-    fn open(checkout: BeliefCheckout, tools: &SnapshotTools) -> Result<Self, String> {
-        let git_directory = fs::canonicalize(Path::new(&checkout.checkout_root.0).join(".git"))
-            .map_err(|error| format!("checkout {}: {error}", checkout.checkout_root.0))?;
-        let reference = checkout.local_branch_ref.0;
-        if !reference.starts_with("refs/heads/")
-            || !Command::new(&tools.git)
-                .args(["check-ref-format", &reference])
-                .status()
-                .map_err(|error| format!("check ref {reference}: {error}"))?
-                .success()
-        {
-            return Err(format!("not a local branch ref: {reference}"));
-        }
-        Ok(Self {
-            git_directory,
-            reference,
-        })
-    }
-
-    fn watch(&self, watcher: &mut impl Watcher) -> notify::Result<()> {
-        watcher.watch(&self.git_directory, RecursiveMode::NonRecursive)?;
-        watcher.watch(&self.git_directory.join("refs"), RecursiveMode::Recursive)
-    }
-
-    fn paths(&self) -> [PathBuf; 2] {
-        [
-            self.git_directory.join(&self.reference),
-            self.git_directory.join("packed-refs"),
-        ]
-    }
-}
-
-/// Resolve commits and export only those objects, not the checkout's working tree.
-struct SnapshotTools {
-    git: PathBuf,
-    tar: PathBuf,
-}
-
-impl SnapshotTools {
-    fn git(&self, source: &BeliefRef) -> Command {
-        let mut command = Command::new(&self.git);
-        command.arg("--git-dir").arg(&source.git_directory);
-        command
-    }
-
-    fn revision(&self, source: &BeliefRef) -> Result<String, String> {
-        let reference = format!("{}^{{commit}}", source.reference);
-        let output = self
-            .git(source)
-            .args(["rev-parse", "--verify", &reference])
-            .output()
-            .map_err(|error| format!("read {}: {error}", source.reference))?;
-        if !output.status.success() {
-            return Err(format!(
-                "read {} in {}: {}",
-                source.reference,
-                source.git_directory.display(),
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
-        }
-        String::from_utf8(output.stdout)
-            .map(|revision| revision.trim().to_owned())
-            .map_err(|error| format!("read {}: {error}", source.reference))
-    }
-
-    fn export(&self, source: &BeliefRef, revision: &str, root: &Path) -> Result<(), String> {
-        let archive = tempfile::tempfile().map_err(|error| error.to_string())?;
-        let writer = archive.try_clone().map_err(|error| error.to_string())?;
-        let status = self
-            .git(source)
-            .args(["archive", "--format=tar", revision])
-            .stdout(Stdio::from(writer))
-            .status()
-            .map_err(|error| format!("archive {revision}: {error}"))?;
-        if !status.success() {
-            return Err(format!("archive {revision}: {status}"));
-        }
-        let mut archive = archive;
-        std::io::Seek::rewind(&mut archive).map_err(|error| error.to_string())?;
-        let status = Command::new(&self.tar)
-            .args(["-xf", "-", "-C"])
-            .arg(root)
-            .stdin(Stdio::from(archive))
-            .status()
-            .map_err(|error| format!("extract {revision}: {error}"))?;
-        if !status.success() {
-            return Err(format!("extract {revision}: {status}"));
-        }
-        Ok(())
-    }
-}
-
 struct WorkspaceWatch {
-    tools: SnapshotTools,
+    git: Git,
     sources: [BeliefRef; 3],
     kinds: KindConfiguration,
     front_matter: Vec<meta_signal_curriculum_nexus::FrontMatterRule>,
@@ -136,18 +48,32 @@ struct WorkspaceWatch {
 
 impl WorkspaceWatch {
     fn open(configuration: WorkspaceWatchConfiguration) -> Result<Self, String> {
-        let tools = SnapshotTools {
-            git: configuration.git_executable.0.into(),
-            tar: configuration.tar_executable.0.into(),
+        let git = Git(configuration.git_executable);
+        let context = configuration.context_checkouts;
+        let (mut psyche, mut mind, mut field) = (None, None, None);
+        for checkout in [
+            context.first_context_checkout,
+            context.second_context_checkout,
+            context.third_context_checkout,
+        ] {
+            let (slot, checkout) = match checkout {
+                ContextCheckout::Psyche(checkout) => (&mut psyche, checkout),
+                ContextCheckout::Mind(checkout) => (&mut mind, checkout),
+                ContextCheckout::Field(checkout) => (&mut field, checkout),
+            };
+            if slot.replace(checkout).is_some() {
+                return Err("one context occurs more than once in the configured checkouts".into());
+            }
+        }
+        let (Some(psyche), Some(mind), Some(field)) = (psyche, mind, field) else {
+            return Err("expected one checkout each for Psyche, Mind and Field".into());
         };
-        let [psyche, mind, field] = configuration
-            .belief_checkout_vector
-            .try_into()
-            .map_err(|_| "expected the psyche, mind and field checkouts in that order")?;
+        // The watcher configuration names these sources. The registry's
+        // closed three-source entry point receives them in its existing order.
         let sources = [
-            BeliefRef::open(psyche, &tools)?,
-            BeliefRef::open(mind, &tools)?,
-            BeliefRef::open(field, &tools)?,
+            BeliefRef::open(psyche, &git)?,
+            BeliefRef::open(mind, &git)?,
+            BeliefRef::open(field, &git)?,
         ];
         let loaded =
             |file: &str| fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
@@ -158,7 +84,7 @@ impl WorkspaceWatch {
         let roles = HeldRoles::loaded(Some(Path::new(&configuration.roles_file.0)));
         roles.declared().map_err(|error| error.datom_text())?;
         Ok(Self {
-            tools,
+            git,
             sources,
             kinds,
             roles,
@@ -175,119 +101,224 @@ impl WorkspaceWatch {
         })
     }
 
-    fn cohort(&self) -> Result<[String; 3], String> {
-        let [psyche, mind, field] = &self.sources;
-        Ok([
-            self.tools.revision(psyche)?,
-            self.tools.revision(mind)?,
-            self.tools.revision(field)?,
-        ])
+    fn locate(&self, source: &BeliefRef) -> Result<RefFiles, WatchRefusal> {
+        self.git
+            .ref_files(source)
+            .map_err(|error| WatchRefusal::SourceUnavailable(source.failure(error)))
     }
 
-    fn project(&self, revisions: &[String; 3]) -> Result<CandidateWritten, String> {
-        let snapshots: [TempDir; 3] = [snapshot()?, snapshot()?, snapshot()?];
+    fn cohort(&self) -> Result<ProjectionCohort, WatchRefusal> {
+        let [psyche, mind, field] = &self.sources;
+        let read = |source: &BeliefRef| {
+            self.git
+                .revision(source)
+                .map_err(|error| WatchRefusal::SourceUnavailable(source.failure(error)))
+        };
+        Ok(ProjectionCohort {
+            psyche_revision: PsycheRevision(read(psyche)?),
+            mind_revision: MindRevision(read(mind)?),
+            field_revision: FieldRevision(read(field)?),
+        })
+    }
+
+    fn project(&self, cohort: &ProjectionCohort) -> Result<CandidateWritten, WatchRefusal> {
+        let snapshots: [TempDir; 3] = [
+            TempDir::new().map_err(candidate_problem)?,
+            TempDir::new().map_err(candidate_problem)?,
+            TempDir::new().map_err(candidate_problem)?,
+        ];
+        let revisions = cohort.revisions();
         for ((source, revision), tree) in self.sources.iter().zip(revisions).zip(&snapshots) {
-            self.tools.export(source, revision, tree.path())?;
+            self.git
+                .materialize(source, revision, tree.path())
+                .map_err(|error| WatchRefusal::SnapshotFailed(source.failure(error)))?;
         }
         let roots = snapshots
             .each_ref()
             .map(|directory| directory.path().to_owned());
-        let registry = SkillRegistry::from_context_repositories(&roots, revisions, &self.kinds)
-            .map_err(|error| error.datom_text())?
+        let revisions = revisions.map(|revision| revision.0.clone());
+        let registry = SkillRegistry::from_context_repositories(&roots, &revisions, &self.kinds)
+            .map_err(WatchRefusal::Registry)?
             .with_front_matter(self.front_matter.clone());
         for finding in registry.reports() {
             eprintln!("{finding}");
         }
         let models = ModelTable::read(&registry, &self.roles);
-        let roles = self.roles.declared().map_err(|error| error.datom_text())?;
-        let candidate = tempfile::tempdir_in(&self.candidate_parent).map_err(|error| {
-            format!(
-                "candidate parent {}: {error}",
-                self.candidate_parent.display()
-            )
-        })?;
-        let packet_count = project_roles(candidate.path(), &self.projections, |selection| {
+        let roles = self
+            .roles
+            .declared()
+            .map_err(|failure| WatchRefusal::Role(Refusal::RegistryUnavailable(failure)))?;
+        let staging = TempDir::new_in(&self.candidate_parent).map_err(candidate_problem)?;
+        let packet_count = project_roles(staging.path(), &self.projections, |selection| {
             roles::compose(&registry, roles, &models, selection)
                 .map_err(projection::Error::RoleRejected)
         })
-        .map_err(|error| error.to_string())?;
-        WorkspaceProjector::new(candidate.path())
+        .map_err(|error| match error {
+            projection::Error::RoleRejected(refusal) => WatchRefusal::Role(refusal),
+            error => WatchRefusal::RoleOutput(diagnostic(error)),
+        })?;
+        WorkspaceProjector::new(staging.path())
             .project(&registry)
-            .map_err(|error| format!("skill projection: {error:?}"))?;
+            .map_err(skill_problem)?;
+
+        // Staging lives on the candidate filesystem. Only the completed
+        // directory gets a cohort name; the temporary suffix distinguishes
+        // two visits to one cohort when a ref moves away and back.
+        let mut name = revisions.join("-");
+        name.push_str(
+            &staging
+                .path()
+                .file_name()
+                .expect("candidate staging directory has a name")
+                .to_string_lossy(),
+        );
+        let complete = self.candidate_parent.join(name);
+        fs::rename(staging.path(), &complete).map_err(candidate_problem)?;
+        let _moved = staging.keep();
         Ok(CandidateWritten {
-            candidate_directory: CandidateDirectory(
-                candidate.keep().to_string_lossy().into_owned(),
-            ),
+            candidate_directory: CandidateDirectory(complete.to_string_lossy().into_owned()),
+            projection_cohort: cohort.clone(),
             role_packet_count: RolePacketCount(packet_count),
         })
     }
 
     fn serve(&self, output: &mut impl Write) -> Result<(), String> {
-        let paths: Vec<_> = self.sources.iter().flat_map(BeliefRef::paths).collect();
-        let (sender, events) = mpsc::channel();
-        let mut watcher = INotifyWatcher::new(
-            move |event: notify::Result<Event>| {
-                if event
-                    .as_ref()
-                    .map_or(true, |event| revision_event(event, &paths))
-                {
-                    let _ = sender.send(event);
-                }
-            },
-            notify::Config::default(),
-        )
-        .map_err(|error| error.to_string())?;
-        for source in &self.sources {
-            source
-                .watch(&mut watcher)
-                .map_err(|error| error.to_string())?;
+        let [psyche, mind, field] = &self.sources;
+        let mut locations = [
+            self.locate(psyche)
+                .map_err(|problem| problem.datom_text())?,
+            self.locate(mind).map_err(|problem| problem.datom_text())?,
+            self.locate(field).map_err(|problem| problem.datom_text())?,
+        ];
+        let (sender, notifications) = mpsc::channel();
+        let mut paths = WatchPaths::for_checkouts(&self.sources, &locations);
+        let (mut watcher, failures) = paths
+            .attach(sender.clone())
+            .map_err(|error| error.to_string())?;
+        if let Some(error) = failures.into_iter().next() {
+            return Err(error.to_string());
         }
 
-        // Setting the initial baseline is not itself a source change.
-        let mut previous = self.cohort()?;
+        // The baseline is read after the watches are installed. Opening a
+        // watcher is not itself an event that produces a candidate.
+        let mut handled = Some(self.cohort().map_err(|problem| problem.datom_text())?);
+        let mut layout_ready = true;
+        let mut last_unavailable = None;
         report(output, WatchEvent::Watching)?;
-        for event in events {
-            if let Err(error) = event {
-                report(output, WatchEvent::ReprojectionRefused(error.to_string()))?;
+        while let Ok(first) = notifications.recv() {
+            let wake = paths.wake(
+                std::iter::once(first).chain(notifications.try_iter()),
+                |problem| report(output, WatchEvent::ReprojectionRefused(problem)),
+            )?;
+            if wake == Wake::None {
+                continue;
             }
-            match self.cohort() {
-                Ok(next) if next != previous => {
-                    // One attempt per observed cohort even if Git reports several
-                    // filesystem events for the same ref update.
-                    previous = next;
-                    let event = match self.project(&previous) {
-                        Ok(candidate) => WatchEvent::Projected(candidate),
-                        Err(error) => WatchEvent::ReprojectionRefused(error),
-                    };
-                    report(output, event)?;
+            if wake == Wake::Layout || !layout_ready {
+                layout_ready = true;
+                for (source, location) in self.sources.iter().zip(&mut locations) {
+                    match self.locate(source) {
+                        Ok(current) => *location = current,
+                        Err(problem) => {
+                            layout_ready = false;
+                            report(output, WatchEvent::ReprojectionRefused(problem))?;
+                        }
+                    }
                 }
-                Ok(_) => {}
-                Err(error) => report(output, WatchEvent::ReprojectionRefused(error))?,
+                let refreshed = WatchPaths::for_checkouts(&self.sources, &locations);
+                match refreshed.attach(sender.clone()) {
+                    Ok((new_watcher, failures)) => {
+                        drop(std::mem::replace(&mut watcher, new_watcher));
+                        paths = refreshed;
+                        for error in failures {
+                            report(output, WatchEvent::ReprojectionRefused(notification(error)))?;
+                        }
+                    }
+                    Err(error) => {
+                        report(output, WatchEvent::ReprojectionRefused(notification(error)))?;
+                    }
+                }
+            }
+            if !layout_ready {
+                continue;
+            }
+
+            let next = match self.cohort() {
+                Ok(next) => {
+                    last_unavailable = None;
+                    next
+                }
+                Err(problem) => {
+                    if last_unavailable.as_ref() != Some(&problem) {
+                        last_unavailable = Some(problem.clone());
+                        report(output, WatchEvent::ReprojectionRefused(problem))?;
+                    }
+                    continue;
+                }
+            };
+            if handled.as_ref() == Some(&next) {
+                continue;
+            }
+            match self.project(&next) {
+                Ok(candidate) => {
+                    handled = Some(next);
+                    report(output, WatchEvent::Projected(candidate))?;
+                }
+                Err(problem) => {
+                    // A source or role refusal belongs to those committed
+                    // inputs. A failed write/read has not settled the cohort:
+                    // a later native notice can retry it, but nothing polls.
+                    handled = belongs_to_inputs(&problem).then_some(next);
+                    report(output, WatchEvent::ReprojectionRefused(problem))?;
+                }
             }
         }
         Err("belief ref watcher stopped".into())
     }
 }
 
-fn snapshot() -> Result<TempDir, String> {
-    tempfile::tempdir().map_err(|error| error.to_string())
+impl ProjectionCohort {
+    fn revisions(&self) -> [&SourceRevision; 3] {
+        [
+            &self.psyche_revision.0,
+            &self.mind_revision.0,
+            &self.field_revision.0,
+        ]
+    }
 }
 
-fn revision_event(event: &Event, paths: &[PathBuf]) -> bool {
-    event.need_rescan()
-        || (matches!(
-            event.kind,
-            EventKind::Any | EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
-        ) && event.paths.iter().any(|changed| paths.contains(changed)))
+fn diagnostic(problem: impl std::fmt::Display) -> Diagnostic {
+    Diagnostic(problem.to_string().replace(['\n', '\r'], " "))
+}
+
+fn candidate_problem(error: std::io::Error) -> WatchRefusal {
+    WatchRefusal::CandidateOutput(diagnostic(error))
+}
+
+fn skill_problem(problem: WorkspaceFailure) -> WatchRefusal {
+    match problem {
+        WorkspaceFailure::Held(failure) => WatchRefusal::SkillIntegrity(failure),
+        WorkspaceFailure::Template { path, line, fault } => {
+            WatchRefusal::SkillTemplate(SkillTemplate_Data {
+                source_path: path,
+                source_line: SourceLine(i64::try_from(line).unwrap_or(i64::MAX)),
+                template_fault: fault,
+            })
+        }
+        other => WatchRefusal::SkillOutput(diagnostic(format!("{other:?}"))),
+    }
+}
+
+fn belongs_to_inputs(problem: &WatchRefusal) -> bool {
+    matches!(
+        problem,
+        WatchRefusal::Registry(_)
+            | WatchRefusal::Role(_)
+            | WatchRefusal::SkillIntegrity(_)
+            | WatchRefusal::SkillTemplate(_)
+    )
 }
 
 fn report(output: &mut impl Write, event: WatchEvent) -> Result<(), String> {
-    let event = match event {
-        WatchEvent::ReprojectionRefused(reason) => {
-            WatchEvent::ReprojectionRefused(reason.replace(['\n', '\r'], " "))
-        }
-        event => event,
-    };
     writeln!(output, "{}", event.datomize(vec![]).protosize().compact())
         .and_then(|()| output.flush())
         .map_err(|error| error.to_string())
@@ -304,9 +335,11 @@ pub fn run(arguments: impl IntoIterator<Item = String>, output: &mut impl Write)
             .and_then(|watch| watch.serve(output)),
         _ => Err("expected one WorkspaceWatchConfiguration datom".into()),
     };
-    if let Err(error) = result {
-        let _ = report(output, WatchEvent::ReprojectionRefused(error));
-        return ExitCode::FAILURE;
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
     }
-    ExitCode::SUCCESS
 }

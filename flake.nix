@@ -21,7 +21,6 @@
         ]).overrideAttrs (old: {
           nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [
             pkgs.gitMinimal
-            pkgs.gnutar
           ];
         });
       };

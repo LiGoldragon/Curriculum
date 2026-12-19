@@ -635,14 +635,17 @@ fn repository_revision(root: &Path) -> Result<String, SourceFailure> {
     } else {
         value.to_owned()
     };
-    if revision.len() != 40
-        || !revision
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
+    if !valid_revision(&revision) {
         return Err(invalid(root, SourceFault::InvalidRevision));
     }
     Ok(revision)
+}
+
+pub(crate) fn valid_revision(revision: &str) -> bool {
+    revision.len() == 40
+        && revision
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 impl SkillRegistry {
@@ -660,11 +663,7 @@ impl SkillRegistry {
         let mut declarations = Vec::new();
         let mut reports = Vec::new();
         for (i, root) in roots.iter().enumerate() {
-            if revisions[i].len() != 40
-                || !revisions[i]
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            {
+            if !valid_revision(&revisions[i]) {
                 return Err(invalid(root, SourceFault::InvalidRevision));
             }
             if roots

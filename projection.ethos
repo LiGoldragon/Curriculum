@@ -1,6 +1,7 @@
 Library
 [ :signal_curriculum_nexus:[ RoleSelection Surface RoleName RepositoryName SourceRevision SourceRelativePath
-                             SourceSha256 BodySha256 RenderedSha256 DescriptionPayloadSha256 ContextPayloadSha256 ] ]
+                             SourceSha256 BodySha256 RenderedSha256 DescriptionPayloadSha256 ContextPayloadSha256
+                             Diagnostic SourceFailure SourcePath Refusal IntegrityFailure TemplateFault ] ]
 [ ProjectionOutput.[ RolesProjected.Integer
                      ProjectionRejected.String ]
   CurriculumSocket.String
@@ -12,24 +13,41 @@ Library
   RoleProjection.{ RoleSelection RoleOutputPath }
   RoleProjectionConfiguration.{ CurriculumSocket ExchangeTimeoutMilliseconds WorkspaceRoot ⟦ RoleProjection ⟧ }
   GitExecutable.String
-  TarExecutable.String
   CheckoutRoot.String
   LocalBranchRef.String
   BeliefCheckout.{ CheckoutRoot LocalBranchRef }
+  ContextCheckout.[ Psyche.BeliefCheckout Mind.BeliefCheckout Field.BeliefCheckout ]
+  ContextCheckouts.{ ContextCheckout ContextCheckout ContextCheckout }
   KindsFile.String
   LegacyHarnessVisibilityFile.String
   FrontMatterFile.String
   RolesFile.String
   CandidateParent.String
-  WorkspaceWatchConfiguration.{ GitExecutable TarExecutable ⟦ BeliefCheckout ⟧
+  WorkspaceWatchConfiguration.{ GitExecutable ContextCheckouts
                                  KindsFile LegacyHarnessVisibilityFile FrontMatterFile RolesFile
                                  CandidateParent ⟦ RoleProjection ⟧ }
   CandidateDirectory.String
-  CandidateWritten.{ CandidateDirectory RolePacketCount }
+  PsycheRevision.SourceRevision
+  MindRevision.SourceRevision
+  FieldRevision.SourceRevision
+  ProjectionCohort.{ PsycheRevision MindRevision FieldRevision }
+  CandidateWritten.{ CandidateDirectory ProjectionCohort RolePacketCount }
   RolePacketCount.Integer
+  WatchSourceFailure.{ CheckoutRoot LocalBranchRef Diagnostic }
+  SourceLine.Integer
+  WatchRefusal.[ Notification.Diagnostic
+                 SourceUnavailable.WatchSourceFailure
+                 SnapshotFailed.WatchSourceFailure
+                 Registry.SourceFailure
+                 Role.Refusal
+                 RoleOutput.Diagnostic
+                 SkillIntegrity.IntegrityFailure
+                 SkillTemplate.{ SourcePath SourceLine TemplateFault }
+                 SkillOutput.Diagnostic
+                 CandidateOutput.Diagnostic ]
   WatchEvent.[ Watching
                Projected.CandidateWritten
-               ReprojectionRefused.String ]
+               ReprojectionRefused.WatchRefusal ]
   GeneratedRoleOutputs.{ ⟦ RoleOutputPath ⟧ }
   RoleSourceProvenance.{ ModuleIdentityText RepositoryName SourceRevision SourceRelativePath SourceSha256 BodySha256 RenderedSha256 }
   RoleOutputProvenance.{ RoleOutputPath RoleName Surface RoleOutputSha256 DescriptionPayloadSha256 ContextPayloadSha256 ⟦ RoleSourceProvenance ⟧ }

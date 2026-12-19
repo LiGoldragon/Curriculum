@@ -91,29 +91,39 @@ furnished.
 ## Workspace candidates from belief changes
 
 Build `curriculum-watch` with the `watch` feature on Linux. It takes one
-Datom: Git and tar executables, three checkout/ref pairs (psyche, mind, field),
+Datom: the Git executable, the three named checkout/ref pairs,
 the kinds, visibility, front-matter and roles files, an existing candidate
 parent, and the same role destinations as `curriculum-project`.
 
 ```datom
-{ /path/to/git /path/to/tar
-  [ { /path/to/psyche refs/heads/main }
-    { /path/to/mind refs/heads/main }
-    { /path/to/field refs/heads/main } ]
+{ /path/to/git
+  { Psyche.{ /path/to/psyche refs/heads/main }
+    Mind.{ /path/to/mind refs/heads/main }
+    Field.{ /path/to/field refs/heads/main } }
   /path/to/kinds.datom /path/to/legacy-harness-visibility.datom
   /path/to/front-matter.datom /path/to/roles.datom /path/to/candidates
   [ { { read-trivial CodexAgent } .codex/agents/read-trivial.toml } ] }
 ```
 
 `Watching` reports that the refs are watched and the baseline is known.
-Startup, working-tree edits, and changes to other branches cause no
-projection. A notification causes the watcher to read the current commit
-IDs. Repeated notices for the same observed cohort do not run it again.
-It archives each named commit, then uses one Curriculum registry to
-compose both role packets and skills. It emits `Projected.{ <directory>
-<role-count> }` only once the new candidate is complete. A failure reports
-`ReprojectionRefused`, leaves no new candidate, and the next cohort can
-still be projected. The process neither refreshes the checkouts nor polls.
+Git supplies the layout for normal and linked checkouts; only Git's files
+ref storage is watched. Unsupported layouts are reported, not treated as
+ready. Startup, working-tree edits, and changes to other branches cause no
+projection. One batch of native notices causes one cohort read; moving a ref
+backward is a change too. A missing ref or checkout is reported. The
+watcher can attach again when a replaced checkout returns.
+
+The watcher reads the committed blobs, without worktree or Git archive
+filters, and uses one registry for both the role packets and the skills.
+It writes both into a staging directory, then renames it to a name led by
+the three revisions once both outputs succeed. Only then does it emit
+`Projected.{ <directory> { <psyche-revision> <mind-revision> <field-revision> } <role-count> }`.
+A staging name is not a completed candidate, even if a stopped watcher
+leaves it behind. `ReprojectionRefused` carries a typed reason. A cohort
+already written or refused by its committed inputs is not attempted again
+on duplicate notices. Transient input/output failures leave the attempt
+unsettled; another native ref notification can retry that cohort.
+The process neither refreshes the checkouts nor polls.
 
 The watcher does not promote candidates or write a live workspace. The
 operator owns the candidate parent and the retention of completed

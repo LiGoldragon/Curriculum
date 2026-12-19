@@ -29,6 +29,17 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.5.1: complete, cohort-named watcher candidates
+
+`curriculum-watch` now takes a Git executable and the tagged `Psyche`, `Mind`
+and `Field` checkouts; remove the tar executable and positional checkout
+vector from its command. The watcher reads Git objects and completes a
+candidate in staging before publishing the cohort-named directory.
+`Projected` includes the three revisions, and `ReprojectionRefused` carries
+a typed cause. Update consumers of those two watcher events together.
+The Nexus Signal, Meta contract, Matrix and live workspace writer are
+unchanged.
+
 ## 0.5.0: typed edition metadata
 
 The optional edition front-matter field is a quoted Datom
