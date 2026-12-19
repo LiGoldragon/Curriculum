@@ -1,6 +1,6 @@
 //! Native notifications, classified before a new cohort is read.
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     path::{Path, PathBuf},
     sync::mpsc::Sender,
 };
@@ -24,7 +24,7 @@ pub(super) enum Wake {
 
 #[derive(Default)]
 pub(super) struct WatchPaths {
-    directories: BTreeMap<PathBuf, RecursiveMode>,
+    directories: BTreeSet<PathBuf>,
     refs: BTreeSet<PathBuf>,
     layout: BTreeSet<PathBuf>,
 }
@@ -40,8 +40,17 @@ impl WatchPaths {
             paths.layout.insert(checkout.join(".git"));
             paths.replaced(&files.git_directory);
             paths.replaced(&files.common_directory);
-            paths.layout.insert(files.refs_directory.clone());
-            paths.directory(&files.refs_directory, RecursiveMode::Recursive);
+            // A ref can arrive inside a new directory before a watch can
+            // attach to it. Each ancestor's arrival is a layout wake: attach
+            // to the present directories, then read the ref itself.
+            for directory in files
+                .loose
+                .ancestors()
+                .skip(1)
+                .take_while(|path| path.starts_with(&files.refs_directory))
+            {
+                paths.replaced(directory);
+            }
             paths
                 .refs
                 .extend([files.loose.clone(), files.packed.clone()]);
@@ -51,21 +60,10 @@ impl WatchPaths {
 
     fn replaced(&mut self, path: &Path) {
         self.layout.insert(path.to_owned());
-        self.directory(path, RecursiveMode::NonRecursive);
+        self.directories.insert(path.to_owned());
         if let Some(parent) = path.parent() {
-            self.directory(parent, RecursiveMode::NonRecursive);
+            self.directories.insert(parent.to_owned());
         }
-    }
-
-    fn directory(&mut self, path: &Path, mode: RecursiveMode) {
-        self.directories
-            .entry(path.to_owned())
-            .and_modify(|kept| {
-                if mode == RecursiveMode::Recursive {
-                    *kept = mode;
-                }
-            })
-            .or_insert(mode);
     }
 
     pub(super) fn attach(
@@ -79,11 +77,11 @@ impl WatchPaths {
             notify::Config::default(),
         )?;
         let mut failures = Vec::new();
-        for (path, mode) in &self.directories {
-            // A removed checkout can be watched again when its surviving
-            // parent reports that the checkout name has returned.
+        for path in &self.directories {
+            // Paths sort parent before child. A missing directory's nearest
+            // surviving parent reports its return.
             if path.is_dir()
-                && let Err(error) = watcher.watch(path, *mode)
+                && let Err(error) = watcher.watch(path, RecursiveMode::NonRecursive)
             {
                 failures.push(error);
             }

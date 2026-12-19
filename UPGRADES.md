@@ -29,6 +29,13 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.5.4: watcher ref-directory recovery
+
+The watcher follows the parent directories of each selected loose ref.
+When a removed directory returns, it rearms those watches and reads the
+cohort even if the ref had already been written inside it. No change to
+the watcher command, its events, either Signal, or the Matrix format.
+
 ## 0.5.3: durable watcher candidates
 
 Supply the checkout triple as three checkout/ref pairs in Psyche, Mind,

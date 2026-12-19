@@ -105,6 +105,7 @@ impl Watch {
         }
     }
 
+    #[track_caller]
     fn event(&self) -> WatchEvent {
         let text = self.events.recv_timeout(Duration::from_secs(15)).unwrap();
         Potential::<WatchEvent>::from(text.as_str())
@@ -117,6 +118,7 @@ impl Watch {
             .unwrap_or_else(|error| panic!("{text}: {error:?}"))
     }
 
+    #[track_caller]
     fn candidate(&self) -> CandidateWritten {
         match self.event() {
             WatchEvent::Projected(candidate) => candidate,
@@ -505,6 +507,29 @@ fn a_deleted_ref_and_a_replaced_checkout_are_reported_then_recover() {
     assert_eq!(
         watch.candidate().projection_cohort.field_revision.0.0,
         field
+    );
+}
+
+#[test]
+fn a_populated_ref_directory_can_return_without_a_child_notice() {
+    let fixture = Fixture::new();
+    let watch = fixture.watch();
+    git(&fixture.mind, &["checkout", "--detach"]);
+    git(&fixture.mind, &["update-ref", "-d", "refs/heads/main"]);
+    assert!(matches!(
+        watch.event(),
+        WatchEvent::ReprojectionRefused(WatchRefusal::SourceUnavailable(missing))
+            if Path::new(&missing.checkout_root.0) == fixture.mind
+    ));
+
+    let revision = commit(&fixture.mind);
+    let incoming = fixture.scratch.path().join("incoming-heads");
+    write(&incoming, "main", &format!("{revision}\n"));
+    // The kernel announces the directory's arrival, not the files in it.
+    fs::rename(incoming, fixture.mind.join(".git/refs/heads")).unwrap();
+    assert_eq!(
+        watch.candidate().projection_cohort.mind_revision.0.0,
+        revision
     );
 }
 
