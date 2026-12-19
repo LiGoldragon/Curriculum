@@ -68,29 +68,48 @@ fn number(version: i64) -> signal_curriculum_nexus::Number {
 
 /// The kind table used to name modules in fixtures: the reference table's
 /// rows, read as plain text so that no feature is needed to name a module.
+/// A row this reader cannot read fails the test that asked for the table,
+/// never leaves the table short; under `datom`, `reference_tables` holds it to
+/// the crate's own reader.
 pub fn kinds() -> Vec<KindDeclaration> {
     let table = include_str!("../../reference/kinds.datom");
-    table
-        .lines()
-        .filter_map(|line| {
-            let row = line.trim().strip_prefix("{ ")?.strip_suffix(" }")?;
-            let mut fields = row.split_whitespace();
-            let kind = fields.next()?;
-            let placement = match fields.next()? {
+    let rows = table
+        .trim()
+        .strip_prefix("Kinds.[")
+        .and_then(|rest| rest.strip_suffix(']'))
+        .expect("the reference kind table is one Kinds.[ … ]");
+    rows.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let fields: Vec<&str> = line
+                .strip_prefix("{ ")
+                .and_then(|row| row.strip_suffix(" }"))
+                .unwrap_or_else(|| panic!("a kind row on one line, in braces: {line}"))
+                .split_whitespace()
+                .collect();
+            let [kind, placement, projection] = fields[..] else {
+                panic!("a kind row of three words: {line}");
+            };
+            assert!(
+                kind.chars().all(|glyph| glyph.is_ascii_alphanumeric()),
+                "a kind name of one bare word: {line}"
+            );
+            let placement = match placement {
                 "System" => Placement::System,
                 "Prompt" => Placement::Prompt,
-                _ => return None,
+                other => panic!("a placement this reader knows, not {other}: {line}"),
             };
-            let projection = match fields.next()? {
+            let projection = match projection {
                 "LegacyHarness" => Projection::LegacyHarness,
                 "Never" => Projection::Never,
-                _ => return None,
+                other => panic!("a projection this reader knows, not {other}: {line}"),
             };
-            Some(KindDeclaration {
+            KindDeclaration {
                 module_kind: ConfiguredKind(kind.into()),
                 placement,
                 projection,
-            })
+            }
         })
         .collect()
 }
@@ -104,7 +123,8 @@ pub fn kind_configuration() -> curriculum::registry::KindConfiguration {
     }
 }
 
-/// The reference legacy harness visibility, read as plain text.
+/// The reference legacy harness visibility, read as plain text; under
+/// `datom`, `reference_tables` holds it to the crate's own reader.
 pub fn legacy_harness_visibility() -> meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {
     let setting = include_str!("../../reference/legacy-harness-visibility.datom");
     let fields = setting
@@ -112,14 +132,13 @@ pub fn legacy_harness_visibility() -> meta_signal_curriculum_nexus::LegacyHarnes
         .strip_prefix("LegacyHarnessVisibility.{")
         .and_then(|rest| rest.strip_suffix('}'))
         .expect("the reference legacy harness visibility");
-    let mut fields = fields.split_whitespace();
+    let fields: Vec<&str> = fields.split_whitespace().collect();
+    let [key, word] = fields[..] else {
+        panic!("the reference legacy harness visibility holds a key and a word: {setting}");
+    };
     meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {
-        front_matter_key: meta_signal_curriculum_nexus::FrontMatterKey(
-            fields.next().expect("a key").into(),
-        ),
-        front_matter_word: meta_signal_curriculum_nexus::FrontMatterWord(
-            fields.next().expect("a word").into(),
-        ),
+        front_matter_key: meta_signal_curriculum_nexus::FrontMatterKey(key.into()),
+        front_matter_word: meta_signal_curriculum_nexus::FrontMatterWord(word.into()),
     }
 }
 

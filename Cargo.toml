@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.4.19"
+version = "0.4.21"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -125,8 +125,9 @@ path = "tests/context_export.rs"
 required-features = ["datom"]
 
 # Each test file below needs the `datom` feature in every test it holds, and
-# says so here, once. A file whose tests do not all need it holds the others
-# apart, as its name says.
+# says so here, once. A file whose tests did not all need it was split: the
+# half listed here is the one that needs it, named `_read` or `_declared` after
+# the half that does not.
 
 [[test]]
 name = "current_authored_corpus"
@@ -166,6 +167,11 @@ required-features = ["datom"]
 [[test]]
 name = "prefix_selection"
 path = "tests/prefix_selection.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "reference_tables"
+path = "tests/reference_tables.rs"
 required-features = ["datom"]
 
 [[test]]

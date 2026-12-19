@@ -29,6 +29,30 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.4.21: the fixtures' reference reader refuses what it cannot read
+
+0.4.20 is taken on the unmerged branch `notion-emission-digest`, so main goes
+from 0.4.19 to 0.4.21.
+
+Since 0.4.19 the fixture helpers read `reference/kinds.datom` and
+`reference/legacy-harness-visibility.datom` as plain text under every feature
+set, and `support::kinds()` dropped any row it could not read: a placement or
+projection it did not know, a kind name in guillemets, or a row hung over
+lines. The fixtures would then name modules of that kind as unknown kinds and
+declare every registry fixture without it, and the tests would pass or fail
+far from the cause. Now each row inside `Kinds.[ … ]` is read or the test that
+asked for the table fails, naming the row; the visibility must hold exactly a
+key and a word.
+
+Under `datom`, the new test file `reference_tables` holds both plain readings
+to the crate's own readers, `registry::offline::read_kinds` and
+`read_legacy_harness_visibility`, over the same reference files, so the
+fixtures' copy of the tables cannot drift from what the crate reads. The
+`Cargo.toml` comment on the split test files now says what their names mean.
+
+No source under `src/` changes; the tests under default features are the
+same 18, and under `datom,text` there are two more, 132.
+
 ## 0.4.19: needs-datom is said once
 
 0.4.18 is taken on the unmerged branch `notion-emission-digest`, so main goes
