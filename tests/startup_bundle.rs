@@ -575,14 +575,11 @@ fn selected_words_and_notion_records_are_verified_in_flow_and_file_order() {
         digest(&result.records_text.0)
     );
 
+    // A flow that never wrote has no folder, and so no records.
     selection.flow_id_vector = vec![FlowId("missing".into())];
-    assert_eq!(
-        startup::compose(&registry, &tmp.path().join("flows"), &selection),
-        Err(Refusal::RecordMissing(RecordFailure::Flow(Flow_Data {
-            flow_id: FlowId("missing".into()),
-            record_fault: RecordFault::NoFlowDirectory,
-        })))
-    );
+    let missing = startup::compose(&registry, &tmp.path().join("flows"), &selection).unwrap();
+    assert!(missing.records_text.0.is_empty());
+    assert_eq!(missing.records_payload_sha256.0, digest(""));
 }
 
 #[test]

@@ -114,11 +114,12 @@ pub(crate) fn records(root: &Path, flows: &[FlowId]) -> Result<String, RecordFai
             return Err(fault(RecordFault::InvalidFlowId));
         }
         let flow_root = root.join(flow);
-        if std::fs::symlink_metadata(&flow_root)
-            .map(|metadata| !metadata.is_dir() || metadata.file_type().is_symlink())
-            .unwrap_or(true)
-        {
-            return Err(fault(RecordFault::NoFlowDirectory));
+        // A flow that never wrote has no folder: it has no records, as a
+        // missing words/ or notion/ folder has none.
+        match std::fs::symlink_metadata(&flow_root) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
+            _ => return Err(fault(RecordFault::NoFlowDirectory)),
         }
         let flow_root =
             std::fs::canonicalize(&flow_root).map_err(|_| fault(RecordFault::NoFlowDirectory))?;

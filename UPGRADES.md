@@ -29,6 +29,13 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.4.15: a flow with no folder has no records
+
+A remembered flow with no folder under the records directory contributes no
+records, as a missing `words/` or `notion/` folder already did, instead of
+refusing the startup `RecordMissing` `NoFlowDirectory`. A path there that is
+not a plain directory still refuses. No wire or configuration change.
+
 ## 0.4.14: one bad module no longer refuses the registry
 
 A module whose own declaration, source or front matter fails is reported

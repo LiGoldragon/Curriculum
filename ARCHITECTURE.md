@@ -59,7 +59,8 @@ and returns those parts and provenance. A module title spells all three
 numbers; the prelude retains the declared name. Startup requires at least one
 SYSTEM module after dependency expansion, else it is refused `NoSystemModule`. Both producers concatenate
 per-flow words and notion records in the supplied flow order and exclude
-vision-stage and archived records. Records have their own payload digest.
+vision-stage and archived records. A flow with no folder, or with no
+`words/` or `notion/` folder, has no records. Records have their own payload digest.
 
 The required Meta Signal setting `Kinds` gives each authored kind its
 name, placement and projection. The registry checks the name before

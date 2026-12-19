@@ -158,9 +158,8 @@ pub fn compose(
 mod tests {
     use super::*;
     use signal_curriculum_nexus::{
-        CallerFaculty, DeclaredSelector, FacultyDomain, FacultyRole, Flow_Data, FlowId,
-        ModuleSelector, RecordFailure, RecordFault, StartupSelection, SystemModules, Target,
-        UserModules,
+        CallerFaculty, DeclaredSelector, FacultyDomain, FacultyRole, FlowId, ModuleSelector,
+        StartupSelection, SystemModules, Target, UserModules,
     };
     use std::fs;
 
@@ -366,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn records_follow_the_exact_scope_and_missing_records_are_typed() {
+    fn records_follow_the_exact_scope_and_a_flow_with_no_folder_has_none() {
         let (tmp, registry) = fixture();
         let mut selection = request();
         selection.flow_id_vector.clear();
@@ -374,13 +373,9 @@ mod tests {
         assert!(no_records.records_text.0.is_empty());
         assert_eq!(no_records.records_payload_sha256.0, sha256(b""));
         selection.flow_id_vector.push(FlowId("absent".into()));
-        assert_eq!(
-            compose(&registry, tmp.path(), selection),
-            Err(Refusal::RecordMissing(RecordFailure::Flow(Flow_Data {
-                flow_id: FlowId("absent".into()),
-                record_fault: RecordFault::NoFlowDirectory,
-            })))
-        );
+        let absent = compose(&registry, tmp.path(), selection).unwrap();
+        assert!(absent.records_text.0.is_empty());
+        assert_eq!(absent.records_payload_sha256.0, sha256(b""));
     }
 
     #[test]
