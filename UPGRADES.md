@@ -29,6 +29,58 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.4.16: Signal 18, Ethos Zero 52.0.1 and the 3cah contracts
+
+Curriculum moves onto Signal 18.0.0 and Ethos Zero 52.0.1, and its five
+generated files are regenerated at it. Deploy the pair and both CLIs
+together.
+
+Pins:
+
+- signal 18.0.0 (1ba7c85); datom-codec 0.41.0 (f95ddde); Ethos Zero 52.0.1
+  (ffd49c2), the build script's generator;
+- nexus 0.18.0, nexus-exchange and nexus-querying 0.12.0 and nexus-serving
+  0.13.0 (b066d9d); translator 0.14.0 (6c878ba) as `shared-translator`;
+  translator-client 0.10.0, translator-contract 0.7.0 and translator-serving
+  0.15.2 (ff0629a);
+- signal-curriculum-nexus 0.17.0 (2ef81e6) and meta-signal-curriculum-nexus
+  0.4.0 (1010e81), the 3cah line: `Placement`, `Projection`,
+  `RequestFault::NoSystemModule`, the `ModuleKind` newtype, `Set::Kinds` and
+  `LegacyHarnessVisibility`.
+
+What changed in the source:
+
+- `curriculum.ethos` writes `DeclaredNumber.[ Single.Version Number ]`, the
+  bare spelling for a variant named as its type. It is spelling only: the
+  generated `DeclaredNumber` is the same.
+- The refresh emission follows Ethos Zero 52's shape. `RefreshContexts` is
+  now its own struct, `RefreshContexts(pub RefreshProgram)`, and
+  `Emission::RefreshContexts` carries it. The generated `Emittable` trait is
+  gone; Ethos Zero generates `Emitted`, the outcome association, and the
+  translator's end is `translator_contract::Emittable`, whose `emit` returns
+  `Result<Outcome, nexus::Unobserved>`. The refresh program still runs to its
+  end and its exit is the outcome; it never ends unobserved.
+- `curriculum-pair` follows translator-serving: `Pairing::launch` returns
+  `PairStopped`, and a pair told to end by SIGTERM or SIGINT stops both
+  children and exits 0, where it only ended in failure.
+- Every generated type bears `signal::Contracted`; the per-file `DIGEST`s are
+  gone. `build.rs` compares `generated.rust`.
+
+No Matrix record changes shape: `StoredConfiguration` is still its
+`ConfigurationRevision` and the `Set`s, with the contract's types unchanged in
+layout, so a state directory written by 0.4.15 reads. The configuration the
+deployer writes is unchanged.
+
+Greetings (`tests/greetings.rs` pins the new ones):
+
+| Socket | 0.4.15 | 0.4.16 |
+| --- | --- | --- |
+| public, `signal_curriculum_nexus::Input` | 2904650885236034063 | -1305716095855699233 |
+| meta, `meta_signal_curriculum_nexus::Input` | -503671026765914889 | 5648657340005355777 |
+
+Both sockets greet with new digests, so a peer on either old greeting is
+refused with `ContractMismatch`: repin every client with the contracts above.
+
 ## 0.4.15: a flow with no folder has no records
 
 A remembered flow with no folder under the records directory contributes no

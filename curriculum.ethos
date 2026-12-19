@@ -20,7 +20,7 @@ Library
 [ :signal_curriculum_nexus:[ ModuleReference ModuleSubject ModuleKind Version Number ModuleFile
                               RepositoryName SourceRevision RoleName Surface ModelId ModelName WorkRole Effort Permission RoleTools RoleCallers
                               ModuleIdentity ModuleSelector SourceRoot SourceRelativePath SourceSha256 Diagnostic Refusal ] ]
-[ DeclaredNumber.[ Single.Version Number.Number ]
+[ DeclaredNumber.[ Single.Version Number ]
   DeclaredModuleIdentity.{ ModuleKind ModuleSubject DeclaredNumber }
   ModuleDeclaration.{ DeclaredModuleIdentity ModuleFile }
   ModuleDeclarations.⟦ ModuleDeclaration ⟧

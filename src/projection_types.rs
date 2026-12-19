@@ -23,7 +23,18 @@ pub enum ProjectionOutput {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct CurriculumSocket(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for CurriculumSocket {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
@@ -37,28 +48,72 @@ pub struct ExchangeTimeoutMilliseconds(pub i64);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct WorkspaceRoot(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for WorkspaceRoot {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct RoleOutputPath(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for RoleOutputPath {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct RoleOutputSha256(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for RoleOutputSha256 {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct ModuleIdentityText(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for ModuleIdentityText {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -128,4 +183,119 @@ pub struct RoleOutputProvenance {
 )]
 pub struct GeneratedRoleProvenance {
     pub role_output_provenance_vector: alloc::vec::Vec<RoleOutputProvenance>,
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for ProjectionOutput {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(3528098288679976429i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for CurriculumSocket {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(8918381856971056171i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for ExchangeTimeoutMilliseconds {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-5162652848494471046i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for WorkspaceRoot {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-5778987896909513738i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for RoleOutputPath {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(2196957896986469379i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for RoleOutputSha256 {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-1743632436336423649i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for ModuleIdentityText {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(1531669658057287632i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for RoleProjection {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-2546323248489537349i64),
+        &[
+            <::signal_curriculum_nexus::RoleSelection as ::signal::Contracted>::CONTRACT_DIGEST,
+            <RoleOutputPath as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for RoleProjectionConfiguration {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(1698716411309453264i64),
+        &[
+            <CurriculumSocket as ::signal::Contracted>::CONTRACT_DIGEST,
+            <ExchangeTimeoutMilliseconds as ::signal::Contracted>::CONTRACT_DIGEST,
+            <WorkspaceRoot as ::signal::Contracted>::CONTRACT_DIGEST,
+            <RoleProjection as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for GeneratedRoleOutputs {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(2335797765368971058i64),
+        &[<RoleOutputPath as ::signal::Contracted>::CONTRACT_DIGEST],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for RoleSourceProvenance {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(2954541824131033893i64),
+        &[
+            <ModuleIdentityText as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::signal_curriculum_nexus::RepositoryName as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::signal_curriculum_nexus::SourceRevision as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::signal_curriculum_nexus::SourceRelativePath as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::signal_curriculum_nexus::SourceSha256 as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::signal_curriculum_nexus::BodySha256 as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::signal_curriculum_nexus::RenderedSha256 as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for RoleOutputProvenance {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(7649111581523938898i64),
+        &[
+            <RoleOutputPath as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::signal_curriculum_nexus::RoleName as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::signal_curriculum_nexus::Surface as ::signal::Contracted>::CONTRACT_DIGEST,
+            <RoleOutputSha256 as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::signal_curriculum_nexus::DescriptionPayloadSha256 as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::signal_curriculum_nexus::ContextPayloadSha256 as ::signal::Contracted>::CONTRACT_DIGEST,
+            <RoleSourceProvenance as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for GeneratedRoleProvenance {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-5642130999868968729i64),
+        &[<RoleOutputProvenance as ::signal::Contracted>::CONTRACT_DIGEST],
+    );
 }

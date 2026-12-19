@@ -17,3 +17,13 @@ pub struct StoredConfiguration {
     pub configuration_revision: meta_signal_curriculum_nexus::ConfigurationRevision,
     pub set_vector: alloc::vec::Vec<meta_signal_curriculum_nexus::Set>,
 }
+#[rustfmt::skip]
+impl ::signal::Contracted for StoredConfiguration {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-451793143686231015i64),
+        &[
+            <::meta_signal_curriculum_nexus::ConfigurationRevision as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::meta_signal_curriculum_nexus::Set as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}

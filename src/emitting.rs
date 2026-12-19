@@ -8,7 +8,7 @@
 use nexus_exchange::ValidAdmission;
 use nexus_serving::{EmissionLane, Emitting as _, Unobserved};
 
-use crate::emission::{Emission, Outcome, RefreshOutcome, RefreshProgram};
+use crate::emission::{Emission, Outcome, RefreshContexts, RefreshOutcome, RefreshProgram};
 
 /// An emission carried to a translator: answered with its outcome, or with
 /// how it went unobserved.
@@ -31,7 +31,7 @@ impl Carried<PairedTranslator> for RefreshProgram {
 
     fn carried(&self, translator: &PairedTranslator) -> Result<RefreshOutcome, Unobserved> {
         let outcome: Outcome = translator.lane.emit(
-            &Emission::RefreshContexts(self.clone()),
+            &Emission::RefreshContexts(RefreshContexts(self.clone())),
             translator.admission.deadline,
             translator.admission.frame_capacity,
         )?;
@@ -45,6 +45,8 @@ impl Carried<PairedTranslator> for RefreshProgram {
 #[cfg(feature = "text")]
 mod running {
     use std::process::Command;
+
+    use nexus::Unobserved;
 
     use crate::emission::{Emission, Outcome, RefreshOutcome, RefreshProgram};
 
@@ -66,9 +68,11 @@ mod running {
     impl translator_contract::Emittable for Emission {
         type Outcome = Outcome;
 
-        fn emit(&self) -> Outcome {
+        fn emit(&self) -> Result<Outcome, Unobserved> {
             match self {
-                Emission::RefreshContexts(program) => Outcome::ContextsRefreshed(program.run()),
+                Emission::RefreshContexts(refresh) => {
+                    Ok(Outcome::ContextsRefreshed(refresh.0.run()))
+                }
             }
         }
     }
@@ -76,7 +80,7 @@ mod running {
     #[cfg(test)]
     mod tests {
         use super::Running;
-        use crate::emission::{Emission, Outcome, RefreshOutcome, RefreshProgram};
+        use crate::emission::{Emission, Outcome, RefreshContexts, RefreshOutcome, RefreshProgram};
         use std::{fs, os::unix::fs::PermissionsExt, path::Path};
         use translator_contract::Emittable;
 
@@ -95,8 +99,9 @@ mod running {
                 RefreshOutcome::Refreshed
             );
             assert_eq!(
-                Emission::RefreshContexts(program(directory.path(), "fails", 1)).emit(),
-                Outcome::ContextsRefreshed(RefreshOutcome::Failed)
+                Emission::RefreshContexts(RefreshContexts(program(directory.path(), "fails", 1)))
+                    .emit(),
+                Ok(Outcome::ContextsRefreshed(RefreshOutcome::Failed))
             );
             let absent = RefreshProgram(
                 directory
