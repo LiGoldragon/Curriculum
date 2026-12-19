@@ -23,7 +23,8 @@ either through `curriculum-meta` while running. The supplied settings are
 pass both paths first, in that order, to `curriculum-context-export` for
 both directory export and offline requests.
 
-A concrete module is identified by `kind:topic:V.S.R`. In `modules.datom`,
+A concrete module is identified by kind, topic, number and optional edition.
+The written `kind:topic:V.S.R` selector has no edition. In `modules.datom`,
 declare its source at `kind/topic_V.S.R.md`, in one directory per kind.
 Existing root `kind:topic:V.S.R.md` and historical version-only basenames
 still read. A legacy `Single.N` declaration still names exact `N.0.0`;
@@ -45,9 +46,14 @@ inline list of selectors (e.g. `[intent:context-kinds:1]`) still reads
 while existing modules are migrated.
 
 A module in an edition writes `edition: "{ Nexus First Main }"`: a project
-name, an ordinal from First through Ninth, and a branch name. Omit the
-field for a module with no edition. Curriculum validates the field but
-does not use it to select modules.
+name, an ordinal from First through Ninth, and a branch name. A module
+without the field keeps its uneditioned identity. For edition-scoped
+startup, the request names one edition; Curriculum uses that project and
+ordinal for both the explicit selections and their dependencies. Among
+matching numeric references, the requested branch takes precedence over
+the configured Main branch. Deployment supplies the branch in
+`reference/edition-main-branch.datom`; on an existing place set it through
+Meta before making edition-scoped requests.
 
 Every refusal is typed: `Rejected` carries the contract's `Refusal`, built
 from the vocabulary of signal-curriculum-nexus and carrying no message

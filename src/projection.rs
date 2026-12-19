@@ -486,6 +486,7 @@ mod tests {
             role_callers: RoleCallers::Any,
             context_provenance_vector: vec![ContextProvenance {
                 module_identity: ModuleIdentity {
+                    edition_option: None,
                     module_kind: ModuleKind("Notion".into()),
                     module_subject: ModuleSubject("module".into()),
                     number: Number {

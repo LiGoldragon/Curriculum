@@ -479,7 +479,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     );
 
     let text = scratch.answered(
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] }",
+        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] None }",
     );
     assert!(text.starts_with("StartupComposed."));
     assert!(text.contains("EXACT_USER_BODY"));
@@ -494,21 +494,21 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     assert!(rationale.contains("RATIONALE_SOURCE_BODY"));
     assert_eq!(
         scratch.rejected(
-            "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { Rationale representation Single.0 } ] [] [] }"
+            "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { Rationale representation Single.0 } ] [] [] None }"
         ),
         Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
             "rationale:representation:0".into()
         )))
     );
     let Output::StartupComposed(explicit) = scratch.typed(
-        "ComposeStartup.{ { Operation Book } Claude [ { Intent seat Single.0 } ] [ { Rationale representation Single.0 } ] [] }",
+        "ComposeStartup.{ { Operation Book } Claude [ { Intent seat Single.0 } ] [ { Rationale representation Single.0 } ] [] None }",
     ) else {
         panic!("ordinary startup accepts Intent without Spirit");
     };
     assert!(!explicit.system_text.0.contains("RATIONALE_SOURCE_BODY"));
     assert!(explicit.user_text.0.contains("RATIONALE_SOURCE_BODY"));
     let Output::MatchedStartupComposed(matched) = scratch.typed(
-        "ComposeMatchedStartup.{ { Operation Book } Claude [ { intent:seat:0 System } { rationale:representation:0 User } ] [] }",
+        "ComposeMatchedStartup.{ { Operation Book } Claude [ { intent:seat:0 System } { rationale:representation:0 User } ] [] None }",
     ) else {
         panic!("matched startup accepts Intent without Spirit");
     };
@@ -525,8 +525,8 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
             .contains("RATIONALE_SOURCE_BODY")
     );
     for request in [
-        "ComposeStartup.{ { Operation Book } Claude [] [ { Rationale representation Single.0 } ] [] }",
-        "ComposeMatchedStartup.{ { Operation Book } Claude [ { rationale:representation:0 User } ] [] }",
+        "ComposeStartup.{ { Operation Book } Claude [] [ { Rationale representation Single.0 } ] [] None }",
+        "ComposeMatchedStartup.{ { Operation Book } Claude [ { rationale:representation:0 User } ] [] None }",
     ] {
         assert_eq!(
             scratch.rejected(request),
@@ -534,7 +534,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         );
     }
     let ordinary = scratch.answered(
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [] [] }",
+        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [] [] None }",
     );
     assert!(ordinary.starts_with("StartupComposed."));
     assert!(!ordinary.contains("Rationale"));
@@ -544,14 +544,14 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         assert!(!text.contains(body), "State entered startup composition");
     }
     let state_user = scratch.answered(
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { State hosts Single.0 } ] [] }",
+        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { State hosts Single.0 } ] [] None }",
     );
     assert!(state_user.contains("EXACT_HOSTS_STATE"));
     assert!(state_user.contains("field-belief"));
     assert!(state_user.contains("state/hosts/0.md"));
     assert_eq!(
         scratch.rejected(
-            "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] [] [] }",
+            "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] [] [] None }",
         ),
         Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
             "state:hosts:0".into()
@@ -661,8 +661,8 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         "RebuildSkills",
         "CheckSkills",
         "EditSkills.{ [] [] [] }",
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ «/tmp/arbitrary.md» ] [] }",
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ «inline prompt text» ] [] }",
+        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ «/tmp/arbitrary.md» ] [] None }",
+        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ «inline prompt text» ] [] None }",
     ] {
         assert!(
             !scratch.run(PUBLIC_CLI, old).status.success(),
@@ -678,7 +678,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         "CHANGED_SOURCE",
     );
     let changed = scratch.answered(
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] }",
+        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] None }",
     );
     assert!(changed.starts_with("StartupComposed."));
     assert!(changed.contains("CHANGED_SOURCE"));
@@ -713,7 +713,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         "{{ missing_variable }}",
     );
     for request in [
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] }",
+        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] None }",
         COMPOSE_BOOK,
     ] {
         assert_eq!(
@@ -891,9 +891,9 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
     );
     let source = "ResolveSources.[ { Intent seat Single.0 } ]";
     let ordinary =
-        "ComposeStartup.{ { Operation Book } Claude [ { Intent seat Single.0 } ] [] [] }";
+        "ComposeStartup.{ { Operation Book } Claude [ { Intent seat Single.0 } ] [] [] None }";
     let matched =
-        "ComposeMatchedStartup.{ { Operation Book } Claude [ { intent:seat:0 System } ] [] }";
+        "ComposeMatchedStartup.{ { Operation Book } Claude [ { intent:seat:0 System } ] [] None }";
     let refused = Refusal::SourceIntegrity(IntegrityFailure::HeldModule(
         signal_curriculum_nexus::HeldModule_Data {
             module_identity: support::identity("intent:seat:0"),
@@ -954,10 +954,10 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
         )))
     );
     assert!(scratch
-        .answered("ComposeStartup.{ { Operation Book } Claude [ { Rationale representation Single.0 } ] [] [] }")
+        .answered("ComposeStartup.{ { Operation Book } Claude [ { Rationale representation Single.0 } ] [] [] None }")
         .starts_with("StartupComposed."));
     assert!(scratch
-        .answered("ComposeMatchedStartup.{ { Operation Book } Claude [ { rationale:representation:0 System } ] [] }")
+        .answered("ComposeMatchedStartup.{ { Operation Book } Claude [ { rationale:representation:0 System } ] [] None }")
         .starts_with("MatchedStartupComposed."));
     assert!(matches!(
         scratch.configured(None, meta::Set::Kinds(support::kinds())),
@@ -972,6 +972,222 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
         assert_eq!(scratch.rejected(request), refused);
     }
     pair.stopped();
+}
+
+#[test]
+fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
+    use signal_curriculum_nexus::{BranchName, Edition, Ordinal, Project};
+
+    let scratch = Scratch::made();
+    scratch.deployed(&scratch.settings());
+    let [psyche, _, _] = scratch.roots();
+    let mut declarations = String::from("[\n");
+    for (kind, name, number, path, edition, dependencies) in [
+        (
+            "Intent",
+            "thread",
+            "1 0 0",
+            "branch/1.0.0.md",
+            Some("Ethos Second Topic"),
+            "vision:bridge:1",
+        ),
+        (
+            "Intent",
+            "thread",
+            "1 0 0",
+            "main/1.0.0.md",
+            Some("Ethos Second Trunk"),
+            "vision:bridge:1",
+        ),
+        ("Intent", "thread", "1 0 0", "legacy/1.0.0.md", None, ""),
+        (
+            "Vision",
+            "bridge",
+            "1 0 0",
+            "bridge/1.0.0.md",
+            Some("Ethos Second Trunk"),
+            "vision:leaf:1",
+        ),
+        (
+            "Vision",
+            "leaf",
+            "1 1 0",
+            "branch-leaf/1.1.0.md",
+            Some("Ethos Second Topic"),
+            "",
+        ),
+        (
+            "Vision",
+            "leaf",
+            "1 2 0",
+            "main-leaf/1.2.0.md",
+            Some("Ethos Second Trunk"),
+            "",
+        ),
+        (
+            "Vision",
+            "leaf",
+            "1 3 0",
+            "other-ordinal/1.3.0.md",
+            Some("Ethos First Topic"),
+            "",
+        ),
+        (
+            "Vision",
+            "leaf",
+            "1 4 0",
+            "other-project/1.4.0.md",
+            Some("Nexus Second Topic"),
+            "",
+        ),
+        (
+            "Vision",
+            "leaf",
+            "1 5 0",
+            "other-branch/1.5.0.md",
+            Some("Ethos Second Other"),
+            "",
+        ),
+    ] {
+        declarations.push_str(&format!(
+            "  {{ {{ {kind} {name} Number.{{ {number} }} }} {path} }}\n"
+        ));
+        let body = match edition {
+            Some(edition) => format!(
+                "---\nedition: \"{{ {edition} }}\"\ndependencies: [{dependencies}]\n---\n{path}\n"
+            ),
+            None => format!("{path}\n"),
+        };
+        written(psyche.join(path), body);
+    }
+    declarations.push_str("]\n");
+    written(psyche.join("modules.datom"), declarations);
+    let sockets = scratch.sockets();
+    let ready = [
+        &*sockets.meta,
+        &*sockets.public,
+        &*sockets.translator,
+        &*sockets.meta_translator,
+    ];
+    let pair = Pair::started(&scratch, &ready);
+    let matched = |branch| {
+        format!(
+            "ComposeMatchedStartup.{{ {{ Code Curriculum }} Codex [ {{ intent:thread:1 System }} ] [] Some.{{ Ethos Second {branch} }} }}"
+        )
+    };
+    let matched_topic = matched("Topic");
+    assert_eq!(
+        scratch.rejected(&matched_topic),
+        Refusal::RegistryUnavailable(RegistryFailure::EditionMainBranchUnavailable)
+    );
+    let Output::Modules(inventory) = scratch.typed("Modules") else {
+        panic!("the three identities are admitted before a branch is configured");
+    };
+    let identities: std::collections::HashSet<_> = inventory
+        .into_iter()
+        .filter(|module| module.module_identity.module_subject.0 == "thread")
+        .map(|module| module.module_identity.edition_option)
+        .collect();
+    let edition = |branch: &str| Edition {
+        project: Project("Ethos".into()),
+        ordinal: Ordinal::Second,
+        branch_name: BranchName(branch.into()),
+    };
+    assert_eq!(
+        identities,
+        std::collections::HashSet::from([None, Some(edition("Trunk")), Some(edition("Topic"))])
+    );
+    assert!(matches!(
+        scratch.configured(
+            None,
+            meta::Set::EditionMainBranch(BranchName("Trunk".into()))
+        ),
+        meta::Output::Configured(_)
+    ));
+    pair.stopped();
+    let _pair = Pair::started(&scratch, &ready);
+    assert!(
+        scratch
+            .observed()
+            .set_vector
+            .contains(&meta::Set::EditionMainBranch(BranchName("Trunk".into())))
+    );
+
+    let Output::MatchedStartupComposed(topic) = scratch.typed(&matched_topic) else {
+        panic!("the Topic startup composes");
+    };
+    assert_eq!(
+        topic.matched_startup_selection.edition_option,
+        Some(edition("Topic"))
+    );
+    let topic_paths = ["branch-leaf/1.1.0.md", "bridge/1.0.0.md", "branch/1.0.0.md"];
+    let mut parts: Vec<_> = topic
+        .system_parts
+        .0
+        .iter()
+        .chain(&topic.user_parts.0)
+        .collect();
+    parts.sort_by_key(|part| part.composition_ordinal);
+    assert_eq!(
+        parts
+            .iter()
+            .map(|part| part.context_provenance.source_relative_path.0.as_str())
+            .collect::<Vec<_>>(),
+        topic_paths
+    );
+    let Output::StartupComposed(ordinary) = scratch.typed(
+        "ComposeStartup.{ { Code Curriculum } Codex [ { Intent thread Single.1 } ] [] [] Some.{ Ethos Second Topic } }"
+    ) else {
+        panic!("ordinary startup uses the same lookup");
+    };
+    assert_eq!(
+        ordinary
+            .context_provenance_vector
+            .iter()
+            .map(|entry| entry.source_relative_path.0.as_str())
+            .collect::<Vec<_>>(),
+        topic_paths
+    );
+    let Output::MatchedStartupComposed(main) = scratch.typed(&matched("Trunk")) else {
+        panic!("the Trunk startup composes");
+    };
+    assert_eq!(
+        main.system_parts.0[0]
+            .context_provenance
+            .source_relative_path
+            .0,
+        "main/1.0.0.md"
+    );
+    assert_eq!(
+        main.user_parts.0[0]
+            .context_provenance
+            .source_relative_path
+            .0,
+        "main-leaf/1.2.0.md"
+    );
+
+    let Output::MatchedStartupComposed(legacy) = scratch.typed(
+        "ComposeMatchedStartup.{ { Code Curriculum } Codex [ { intent:thread:1 System } ] [] None }"
+    ) else {
+        panic!("the old identity composes without an edition");
+    };
+    let legacy = &legacy.system_parts.0[0].context_provenance;
+    assert_eq!(legacy.source_relative_path.0, "legacy/1.0.0.md");
+    assert_eq!(legacy.module_identity.edition_option, None);
+
+    // The same numeric point is legal across editions, but not twice
+    // within one project, ordinal and branch.
+    let path = psyche.join("main/1.0.0.md");
+    let source = fs::read_to_string(&path)
+        .unwrap()
+        .replace("Ethos Second Trunk", "Ethos Second Topic");
+    written(path, source);
+    assert!(matches!(
+        scratch.rejected(&matched_topic),
+        Refusal::RegistryUnavailable(RegistryFailure::Unreadable(
+            signal_curriculum_nexus::SourceFailure::DuplicateModule(identity)
+        )) if identity.edition_option == Some(edition("Topic"))
+    ));
 }
 
 #[test]

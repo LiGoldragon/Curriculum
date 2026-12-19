@@ -5,17 +5,18 @@ use crate::emitting::Carried;
 use crate::generated::ModuleDeclarations;
 use crate::generated::{DeclaredNumber, ModuleDeclaration};
 use crate::startup_metadata::{
-    declared_placement, description, framed_source, instructions, sha256,
+    declared_edition, declared_placement, description, framed_source, instructions, sha256,
 };
 use meta_signal_curriculum_nexus::{
     FrontMatterRule, KindDeclaration, LegacyHarnessVisibility_Data, Placement, Projection,
 };
 use signal_curriculum_nexus::{
-    BodySha256, DeclaredPlacement, Diagnostic, FrontmatterFault, IntegrityFailure, Module,
-    ModuleFault, ModuleFile, ModuleIdentity, ModuleKind, ModuleReference, ModuleSelector,
-    ModuleSubject, Number, ReferenceVersion, Refusal, RepositoryName, RequestFault, ResolvedModule,
-    Revision, SourceFailure, SourceFault, SourcePath, SourceRelativePath, SourceRevision,
-    SourceRoot, SourceSha256, Subversion, SubversionPrefix, Version, markdown::AuthoredModuleName,
+    BodySha256, BranchName, DeclaredPlacement, Diagnostic, Edition, FrontmatterFault,
+    IntegrityFailure, Module, ModuleFault, ModuleFile, ModuleIdentity, ModuleKind, ModuleReference,
+    ModuleSelector, ModuleSubject, Number, ReferenceVersion, Refusal, RegistryFailure,
+    RepositoryName, RequestFault, ResolvedModule, Revision, SourceFailure, SourceFault, SourcePath,
+    SourceRelativePath, SourceRevision, SourceRoot, SourceSha256, Subversion, SubversionPrefix,
+    Version, markdown::AuthoredModuleName,
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -146,6 +147,7 @@ impl ModuleIdentityConversion for str {
             module_kind: parsed.kind,
             module_subject: ModuleSubject(parsed.topic.into()),
             number: parsed.number,
+            edition_option: None,
         })
     }
 }
@@ -251,11 +253,12 @@ impl SkillEntry {
 pub type ResolvedSkill = SkillEntry;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SkillRegistry {
-    entries: BTreeMap<String, SkillEntry>,
+    entries: Vec<SkillEntry>,
     roots: [PathBuf; 3],
     revisions: [String; 3],
     reports: Vec<DeclarationReport>,
     front_matter: Vec<FrontMatterRule>,
+    edition_main_branch: Option<BranchName>,
     pub(crate) kinds: Vec<KindDeclaration>,
 }
 
@@ -499,6 +502,7 @@ impl DeclaresModuleIdentity for ModuleDeclaration {
             module_kind: declared.module_kind.clone(),
             module_subject: declared.module_subject.clone(),
             number,
+            edition_option: None,
         })
     }
 }
@@ -559,6 +563,7 @@ pub struct SourceConfiguration {
     pub roots: [PathBuf; 3],
     pub refresh_program: RefreshProgram,
     pub kind_configuration: KindConfiguration,
+    pub edition_main_branch: Option<BranchName>,
 }
 /// The sources a registry is read from: the three context repositories,
 /// brought to their origin mains by the refresh program before each read.
@@ -599,6 +604,7 @@ impl SourceConfiguration {
             .collect::<Result<Vec<_>, _>>()?;
         let revisions: [String; 3] = revisions.try_into().expect("three source roots");
         SkillRegistry::from_context_repositories(&self.roots, &revisions, &self.kind_configuration)
+            .map(|registry| registry.with_edition_main_branch(self.edition_main_branch.clone()))
     }
 }
 
@@ -689,18 +695,12 @@ impl SkillRegistry {
                 }
             }
         }
-        let mut identities = HashSet::new();
         let mut declared_files = BTreeMap::new();
         for (root_index, declaration, _) in &declarations {
             let identity = declaration
                 .declared_identity()
                 .map_err(|fault| invalid(&roots[*root_index].join(DECLARATIONS_FILE), fault))?;
-            if let Some(concrete) = declaration.concrete_identity()
-                && !identities.insert(concrete.clone())
-            {
-                return Err(SourceFailure::DuplicateModule(concrete));
-            }
-            let file = (*root_index, declaration.module_file.0.clone());
+            let file = (*root_index, Path::new(&declaration.module_file.0));
             if let Some(first) = declared_files.insert(file, identity.clone()) {
                 return Err(invalid(
                     &roots[*root_index].join(DECLARATIONS_FILE),
@@ -711,33 +711,36 @@ impl SkillRegistry {
                 ));
             }
         }
-        let mut entries = BTreeMap::new();
+        let mut entries = Vec::new();
+        let mut identities = HashSet::new();
         for (root_index, declaration, row) in declarations {
             let root = &roots[root_index];
             let name = declaration
                 .declared_identity()
                 .expect("every declaration's identity was spelled above");
-            if let Err(failure) = admit(
-                root,
-                declaration,
-                row,
-                kind_configuration,
-                &mut entries,
-                &mut reports,
-            ) {
-                reports.push(DeclarationReport {
+            match admit(root, declaration, row, kind_configuration, &mut reports) {
+                Ok(Some(entry)) => {
+                    if !identities.insert(entry.identity.clone()) {
+                        return Err(SourceFailure::DuplicateModule(entry.identity));
+                    }
+                    entries.push(entry);
+                }
+                Ok(None) => {}
+                Err(failure) => reports.push(DeclarationReport {
                     declarations: root.join(DECLARATIONS_FILE),
                     name,
                     finding: DeclarationFinding::Refused(failure),
-                });
+                }),
             }
         }
+        entries.sort_by(|left, right| left.name.cmp(&right.name));
         let mut registry = Self {
             entries,
             roots,
             revisions: revisions.clone(),
             reports,
             front_matter: Vec::new(),
+            edition_main_branch: None,
             kinds: kinds.to_vec(),
         };
         registry.release_unresolved();
@@ -746,6 +749,10 @@ impl SkillRegistry {
     /// Apply the front matter rules for resolving source bodies and composing context.
     pub fn with_front_matter(mut self, front_matter: Vec<FrontMatterRule>) -> Self {
         self.front_matter = front_matter;
+        self
+    }
+    pub fn with_edition_main_branch(mut self, main_branch: Option<BranchName>) -> Self {
+        self.edition_main_branch = main_branch;
         self
     }
     /// The declarations that put no module in the registry, as reported when the sources were read.
@@ -784,7 +791,7 @@ impl SkillRegistry {
     /// concrete identity and source. A file's basename cannot supply the spelling.
     pub fn admitted_sources(&self) -> Result<Vec<&ResolvedSkill>, IntegrityFailure> {
         self.entries
-            .values()
+            .iter()
             .map(|skill| {
                 skill.verify_source()?;
                 Ok(skill)
@@ -850,66 +857,77 @@ impl SkillRegistry {
             string_vector: skill.dependencies.clone(),
         })
     }
-    /// Releases every entry whose dependencies do not close: one unheld or
+    /// Releases uneditioned entries whose dependencies do not close: one unheld or
     /// cyclic, directly or through another entry. Each is reported, and
     /// the registry holds the rest. Inventory entries are already selected;
     /// a short spelling must not switch this check to a newer sibling and
-    /// hide an entry's errors.
+    /// hide an entry's errors. An editioned entry's closure can only be
+    /// checked in the requesting edition: Main may be reached from any branch.
     fn release_unresolved(&mut self) {
         loop {
-            let refused: Vec<(PathBuf, String, SourceFailure)> = self
+            let mut refused: BTreeMap<_, _> = self
                 .entries
-                .values()
-                .filter_map(|entry| {
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.identity.edition_option.is_none())
+                .filter_map(|(index, entry)| {
                     self.visit(
+                        LookupScope::Unscoped,
                         entry,
-                        &mut BTreeSet::new(),
-                        &mut BTreeSet::new(),
+                        &mut HashSet::new(),
+                        &mut HashSet::new(),
                         &mut Vec::new(),
                     )
                     .err()
-                    .map(|failure| (entry.path.clone(), entry.name.clone(), failure))
+                    .map(|failure| (index, failure))
                 })
                 .collect();
             if refused.is_empty() {
                 return;
             }
-            for (path, name, failure) in refused {
-                self.entries.remove(&name);
-                let root = self.roots.iter().find(|root| path.starts_with(root));
+            let mut indices = 0..;
+            self.entries.retain(|entry| {
+                let index = indices.next().expect("one index per entry");
+                let Some(failure) = refused.remove(&index) else {
+                    return true;
+                };
+                let root = self.roots.iter().find(|root| entry.path.starts_with(root));
                 self.reports.push(DeclarationReport {
-                    declarations: root.map_or(path.clone(), |root| root.join(DECLARATIONS_FILE)),
-                    name,
+                    declarations: root
+                        .map_or_else(|| entry.path.clone(), |root| root.join(DECLARATIONS_FILE)),
+                    name: entry.name.clone(),
                     finding: DeclarationFinding::Refused(failure),
                 });
-            }
+                false
+            });
         }
     }
 
     fn visit(
         &self,
+        scope: LookupScope<'_>,
         source: &SkillEntry,
-        visiting: &mut BTreeSet<String>,
-        seen: &mut BTreeSet<String>,
+        visiting: &mut HashSet<ModuleIdentity>,
+        seen: &mut HashSet<ModuleIdentity>,
         output: &mut Vec<ResolvedSkill>,
     ) -> Result<(), SourceFailure> {
-        if seen.contains(&source.name) {
+        if seen.contains(&source.identity) {
             return Ok(());
         }
-        if !visiting.insert(source.name.clone()) {
+        if !visiting.insert(source.identity.clone()) {
             return Err(SourceFailure::DependencyCycle(source.identity.clone()));
         }
         for dependency in &source.dependencies {
-            let actual = self.resolve_dependency(dependency).ok_or_else(|| {
+            let actual = self.resolve_dependency(scope, dependency).ok_or_else(|| {
                 SourceFailure::UnheldDependency(signal_curriculum_nexus::UnheldDependency_Data {
                     module_identity: source.identity.clone(),
                     module_selector: ModuleSelector(dependency.clone()),
                 })
             })?;
-            self.visit(actual, visiting, seen, output)?;
+            self.visit(scope, actual, visiting, seen, output)?;
         }
-        visiting.remove(&source.name);
-        seen.insert(source.name.clone());
+        visiting.remove(&source.identity);
+        seen.insert(source.identity.clone());
         output.push(source.clone());
         Ok(())
     }
@@ -935,11 +953,92 @@ fn version_order(number: &Number) -> (Version, Subversion, Revision) {
     (number.version, number.subversion, number.revision)
 }
 
+/// One scope for a startup and every edge of its dependency walk.
+#[derive(Clone, Copy)]
+pub(crate) enum LookupScope<'a> {
+    Unscoped,
+    Edition {
+        edition: &'a Edition,
+        main_branch: &'a BranchName,
+    },
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct LookupRank {
+    thread_branch: bool,
+    number: (Version, Subversion, Revision),
+    legacy_identity: bool,
+}
+
+impl LookupScope<'_> {
+    fn rank(self, identity: &ModuleIdentity) -> Option<LookupRank> {
+        let thread_branch = match self {
+            Self::Unscoped => false,
+            Self::Edition {
+                edition,
+                main_branch,
+            } => {
+                let actual = identity.edition_option.as_ref()?;
+                if (actual.project != edition.project || actual.ordinal != edition.ordinal)
+                    || (&actual.branch_name != main_branch
+                        && actual.branch_name != edition.branch_name)
+                {
+                    return None;
+                }
+                actual.branch_name == edition.branch_name
+            }
+        };
+        Some(LookupRank {
+            thread_branch,
+            number: version_order(&identity.number),
+            legacy_identity: identity.edition_option.is_none(),
+        })
+    }
+}
+
+/// An equally ranked edition is not a default chosen by repository order.
+fn uniquely_ranked<'a>(
+    candidates: impl Iterator<Item = &'a SkillEntry>,
+    scope: LookupScope<'_>,
+) -> Option<&'a SkillEntry> {
+    let mut best = None;
+    for entry in candidates {
+        let Some(rank) = scope.rank(&entry.identity) else {
+            continue;
+        };
+        match &mut best {
+            Some((prior, _)) if rank < *prior => {}
+            Some((prior, winner)) if rank == *prior => *winner = None,
+            _ => best = Some((rank, Some(entry))),
+        }
+    }
+    best.and_then(|(_, winner)| winner)
+}
+
 impl SkillRegistry {
+    pub(crate) fn startup_scope<'a>(
+        &'a self,
+        edition: Option<&'a Edition>,
+    ) -> Result<LookupScope<'a>, Refusal> {
+        let Some(edition) = edition else {
+            return Ok(LookupScope::Unscoped);
+        };
+        let main_branch = self
+            .edition_main_branch
+            .as_ref()
+            .ok_or(Refusal::RegistryUnavailable(
+                RegistryFailure::EditionMainBranchUnavailable,
+            ))?;
+        Ok(LookupScope::Edition {
+            edition,
+            main_branch,
+        })
+    }
+
     /// The held module a written dependency names, if it is a reference and one is held.
-    fn resolve_dependency(&self, dependency: &str) -> Option<&SkillEntry> {
+    fn resolve_dependency(&self, scope: LookupScope<'_>, dependency: &str) -> Option<&SkillEntry> {
         let requested = dependency.module_reference(&self.kinds).ok()?;
-        self.resolve_reference(&requested)
+        self.resolve_in(scope, &requested)
     }
 
     /// The held module a written ID names: an invalid selector, or a module not held, refuses.
@@ -952,32 +1051,46 @@ impl SkillRegistry {
 
     /// The newest held module the reference selects, or none.
     pub(crate) fn resolve_reference(&self, requested: &ModuleReference) -> Option<&SkillEntry> {
-        self.entries
-            .values()
-            .filter(|module| {
+        self.resolve_in(LookupScope::Unscoped, requested)
+    }
+
+    fn resolve_in(
+        &self,
+        scope: LookupScope<'_>,
+        requested: &ModuleReference,
+    ) -> Option<&SkillEntry> {
+        uniquely_ranked(
+            self.entries.iter().filter(|module| {
                 let actual = &module.identity;
                 actual.module_kind == requested.module_kind
                     && actual.module_subject == requested.module_subject
                     && requested.reference_version.selects(&actual.number)
-            })
-            .map(|module| (version_order(&module.identity.number), module))
-            .max_by_key(|(number, _)| *number)
-            .map(|(_, module)| module)
+            }),
+            scope,
+        )
     }
 
     /// The newest held module the reference selects; a module not held is an unknown module.
     pub(crate) fn resolve_held(&self, requested: &ModuleReference) -> Result<&SkillEntry, Refusal> {
-        self.resolve_reference(requested)
+        self.resolve_held_in(LookupScope::Unscoped, requested)
+    }
+
+    pub(crate) fn resolve_held_in(
+        &self,
+        scope: LookupScope<'_>,
+        requested: &ModuleReference,
+    ) -> Result<&SkillEntry, Refusal> {
+        self.resolve_in(scope, requested)
             .ok_or_else(|| Refusal::UnknownModule(requested.clone()))
     }
 
     pub(crate) fn unique_bindings<'a>(
         bindings: impl IntoIterator<Item = &'a SkillEntry>,
     ) -> Vec<ResolvedSkill> {
-        let mut seen = BTreeSet::new();
+        let mut seen = HashSet::new();
         let mut selected = Vec::new();
         for module in bindings {
-            if seen.insert(&module.name) {
+            if seen.insert(&module.identity) {
                 selected.push(module.clone());
             }
         }
@@ -988,11 +1101,19 @@ impl SkillRegistry {
         &self,
         bindings: impl IntoIterator<Item = &'a SkillEntry>,
     ) -> Result<Vec<ResolvedSkill>, IntegrityFailure> {
-        let mut visiting = BTreeSet::new();
-        let mut seen = BTreeSet::new();
+        self.expand_in(LookupScope::Unscoped, bindings)
+    }
+
+    pub(crate) fn expand_in<'a>(
+        &self,
+        scope: LookupScope<'_>,
+        bindings: impl IntoIterator<Item = &'a SkillEntry>,
+    ) -> Result<Vec<ResolvedSkill>, IntegrityFailure> {
+        let mut visiting = HashSet::new();
+        let mut seen = HashSet::new();
         let mut output = Vec::new();
         for actual in bindings {
-            self.visit(actual, &mut visiting, &mut seen, &mut output)
+            self.visit(scope, actual, &mut visiting, &mut seen, &mut output)
                 .map_err(IntegrityFailure::Closure)?;
         }
         Ok(output)
@@ -1003,13 +1124,14 @@ impl SkillRegistry {
 impl SkillRegistry {
     /// The registry after its sources changed under it: the entry is no longer held.
     pub(crate) fn drop_entry(&mut self, name: &str) {
-        self.entries.remove(name);
+        self.entries.retain(|entry| entry.name != name);
     }
 
     /// The registry after its sources changed under it: the entry names one more dependency.
     pub(crate) fn depend(&mut self, name: &str, dependency: &str) {
         self.entries
-            .get_mut(name)
+            .iter_mut()
+            .find(|entry| entry.name == name)
             .expect("an admitted entry")
             .dependencies
             .push(dependency.into());
@@ -1031,10 +1153,14 @@ impl ExpandsSkills for SkillRegistry {
             .map_err(Refusal::SourceIntegrity)
     }
     fn skill_names(&self) -> Result<Vec<String>, Refusal> {
-        Ok(self.entries.keys().cloned().collect())
+        Ok(self
+            .entries
+            .chunk_by(|left, right| left.name == right.name)
+            .map(|entries| entries[0].name.clone())
+            .collect())
     }
     fn actual_skills(&self) -> Vec<ResolvedSkill> {
-        self.entries.values().cloned().collect()
+        self.entries.clone()
     }
 }
 
@@ -1042,7 +1168,10 @@ impl ExpandsSkills for SkillRegistry {
 /// All source text comes from the resolved registry; this code never scans a
 /// second skill repository or follows generated symlinks.
 pub mod workspace {
-    use super::{Diagnosing, NamesSourcePath, ResolvedSkill, SkillRegistry, sha256};
+    use super::{
+        Diagnosing, LookupScope, NamesSourcePath, ResolvedSkill, SkillRegistry, sha256,
+        uniquely_ranked,
+    };
     use crate::generated::{
         DeploymentDestination, ProjectionCandidate, PublishedContentDigest,
         PublishedInventoryDigest, RendererVersion, RepositoryRevision, SkillDirectory,
@@ -1247,8 +1376,13 @@ pub mod workspace {
             fs::create_dir_all(&self.root).map_err(unwritable(&self.root))?;
             let skills = registry
                 .entries
-                .values()
-                .filter(|skill| skill.projectable)
+                .chunk_by(|left, right| left.name == right.name)
+                .filter_map(|entries| {
+                    uniquely_ranked(
+                        entries.iter().filter(|skill| skill.projectable),
+                        LookupScope::Unscoped,
+                    )
+                })
                 .cloned()
                 .collect::<Vec<_>>();
             let ids = skills
@@ -1528,9 +1662,8 @@ fn admit(
     declaration: ModuleDeclaration,
     row: &KindDeclaration,
     kind_configuration: &KindConfiguration,
-    entries: &mut BTreeMap<String, SkillEntry>,
     reports: &mut Vec<DeclarationReport>,
-) -> Result<(), SourceFailure> {
+) -> Result<Option<SkillEntry>, SourceFailure> {
     let declarations = root.join(DECLARATIONS_FILE);
     let mut report = |name: String, finding| {
         reports.push(DeclarationReport {
@@ -1595,25 +1728,13 @@ fn admit(
         Ok(path) => path,
         Err(finding) => {
             report(name, finding);
-            return Ok(());
+            return Ok(None);
         }
     };
-    let Some(identity) = identity else {
+    let Some(mut identity) = identity else {
         report(name, DeclarationFinding::InvalidName);
-        return Ok(());
+        return Ok(None);
     };
-    if entries.contains_key(&name) {
-        return Err(SourceFailure::DuplicateModule(identity));
-    }
-    if let Some(held) = entries.values().find(|entry| entry.path == path) {
-        return Err(invalid(
-            &declarations,
-            SourceFault::SharedSourceFile(signal_curriculum_nexus::SharedSourceFile_Data {
-                first_module_selector: ModuleSelector(held.name.clone()),
-                second_module_selector: ModuleSelector(name),
-            }),
-        ));
-    }
     let authored = |fault| {
         invalid(
             &path,
@@ -1622,26 +1743,23 @@ fn admit(
     };
     let text = fs::read_to_string(&path).map_err(unreadable(&path))?;
     let (header, _) = framed_source(&text).map_err(authored)?;
+    identity.edition_option = declared_edition(header).map_err(authored)?;
     let projectable = kind_configuration
         .legacy_harness_visible(row, header)
         .map_err(authored)?;
     let dependencies = dependencies(header, &kind_configuration.kinds).map_err(authored)?;
-    entries.insert(
-        name.clone(),
-        SkillEntry {
-            path,
-            name,
-            identity,
-            body: text,
-            dependencies,
-            placement: match row.placement {
-                Placement::System => signal_curriculum_nexus::StartupPlacement::System,
-                Placement::Prompt => signal_curriculum_nexus::StartupPlacement::User,
-            },
-            projectable,
+    Ok(Some(SkillEntry {
+        path,
+        name,
+        identity,
+        body: text,
+        dependencies,
+        placement: match row.placement {
+            Placement::System => signal_curriculum_nexus::StartupPlacement::System,
+            Placement::Prompt => signal_curriculum_nexus::StartupPlacement::User,
         },
-    );
-    Ok(())
+        projectable,
+    }))
 }
 
 fn dependencies(header: &str, kinds: &[KindDeclaration]) -> Result<Vec<String>, FrontmatterFault> {

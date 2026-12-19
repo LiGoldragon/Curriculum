@@ -33,6 +33,7 @@ pub fn identity(text: &str) -> signal_curriculum_nexus::ModuleIdentity {
     };
     let module_subject = signal_curriculum_nexus::ModuleSubject(subject.into());
     signal_curriculum_nexus::ModuleIdentity {
+        edition_option: None,
         module_kind,
         module_subject,
         number: number(version),
@@ -51,6 +52,7 @@ pub fn reference(text: &str) -> signal_curriculum_nexus::ModuleReference {
 
 fn invalid_identity(text: &str) -> signal_curriculum_nexus::ModuleIdentity {
     signal_curriculum_nexus::ModuleIdentity {
+        edition_option: None,
         module_kind: signal_curriculum_nexus::ModuleKind("Vision".into()),
         module_subject: signal_curriculum_nexus::ModuleSubject(text.into()),
         number: number(0),

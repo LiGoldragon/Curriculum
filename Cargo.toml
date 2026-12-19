@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.5.2"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -84,8 +84,8 @@ sha2 = "=0.10.9"
 # reads the module's blocks.
 pulldown-cmark = { version = "0.13", default-features = false }
 # The wire contracts: the ordinary one and the meta one.
-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "ef2f3ac613d1208bfbc685661f5ad6e8071c4b08" }
-meta-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus", rev = "c62b4dc1453e773bf81beefb0031d29610f35b5c" }
+signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "73f25b5473a0fc70b9fa14233b9360db02e318cd" }
+meta-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus", rev = "7a3e143321b3f2e4d1dd6a303a1a4fdedfc81018" }
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461", default-features = false }
 nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }
 nexus-exchange = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }

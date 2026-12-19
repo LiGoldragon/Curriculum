@@ -162,7 +162,7 @@ mod declarations_and_startup {
         fs::create_dir(&records).unwrap();
         let mut selection = startup_selection(
             "{ { Code Curriculum } Codex
-               [ { Spirit core Single.0 } { Intent seat Single.0 } ] [] [] }",
+               [ { Spirit core Single.0 } { Intent seat Single.0 } ] [] [] None }",
         );
         let baseline = curriculum::startup::compose(&registry, &records, &selection).unwrap();
         for (id, path, body) in [
@@ -252,6 +252,7 @@ mod declarations_and_startup {
                     declared(notes, StartupPlacement::User),
                 ],
                 flow_id_vector: Vec::new(),
+                edition_option: None,
             },
         )
         .unwrap()
@@ -568,7 +569,7 @@ mod declarations_and_startup {
             "{ { Code Curriculum } Codex
                [ { Spirit core Single.0 } { Intent seat Single.0 } ]
                [ { Vision flow-nexus Single.2 } { Vision flow-nexus Exact.{ 2 0 0 } }
-                 { Vision flow-nexus Pair.{ 2 3 } } { Vision entry Single.0 } ] [] }",
+                 { Vision flow-nexus Pair.{ 2 3 } } { Vision entry Single.0 } ] [] None }",
         );
         let result = curriculum::startup::compose(&registry, &records, &selection).unwrap();
         let intended = [
@@ -722,7 +723,7 @@ mod declarations_and_startup {
             "{ { Code Curriculum } Codex
                [ { Spirit core Single.0 } { Intent seat Single.0 } ]
                [ { Vision flow-nexus Exact.{ 2 0 0 } }
-                 { Vision flow-nexus Exact.{ 2 3 5 } } ] [] }",
+                 { Vision flow-nexus Exact.{ 2 3 5 } } ] [] None }",
         );
         let result = curriculum::startup::compose(&registry, &records, &selection).unwrap();
         let nested_body = concat!(

@@ -27,6 +27,7 @@ fn declare(root: &Path, declarations: &str) {
 #[test]
 fn malformed_typed_identity_is_refused_in_shared_codecs() {
     let malformed = signal_curriculum_nexus::ModuleIdentity {
+        edition_option: None,
         module_kind: signal_curriculum_nexus::ModuleKind("Vision".into()),
         module_subject: signal_curriculum_nexus::ModuleSubject("Bad Topic".into()),
         number: signal_curriculum_nexus::Number {

@@ -7,11 +7,15 @@ and field-belief roots. A declaration in `modules.datom` gives one concrete
 The canonical source path is `kind/topic_V.S.R.md`, one directory per kind.
 Legacy root `kind:topic:V.S.R.md` and historical version-only basenames still
 read. The name must agree with the declaration; the path and title do not
-supply the identity.
-Duplicate concrete points and shared source
+supply the identity. The optional typed edition in the source header
+completes the identity before indexing; a missing edition is not a
+default branch. The same numeric point can occur in distinct editions.
+Duplicate complete identities and shared source
 paths refuse admission. A module whose own declaration, source or front
-matter fails, or whose dependencies do not close, is reported `Refused`
-and left out, and the registry holds the rest. Requests and dependencies use a full triple for
+matter fails is reported `Refused` and left out. Uneditioned entries also
+have their dependency closure checked at admission. Editioned closure is
+checked in the requesting scope, since a Main module can be reached from
+any branch. Requests and dependencies use a full triple for
 exact selection, or select the highest numeric point under a major or
 major/minor prefix. Composition deduplicates concrete points without
 losing their written selection, source revision, path or digest.
@@ -55,7 +59,11 @@ ComposeRole and ComposeMatchedStartup. The former edit/rebuild/check/file-projec
 `ComposeStartup` accepts a faculty name, target harness and explicit
 SYSTEM/USER references. `ComposeMatchedStartup` uses the same registry and
 renderer and additionally echoes the selectors, maps them to placed parts,
-and returns those parts and provenance. A module title spells all three
+and returns those parts and provenance. A named edition scopes lookup to
+its project and ordinal. For each matching reference, prefer its branch,
+then the configured `EditionMainBranch`; within the chosen branch the
+newest matching number wins. Falling back to Main does not change the
+scope of any dependency. A module title spells all three
 numbers; the prelude retains the declared name. Startup requires at least one
 SYSTEM module after dependency expansion, else it is refused `NoSystemModule`. Both producers concatenate
 per-flow words and notion records in the supplied flow order and exclude

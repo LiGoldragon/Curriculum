@@ -46,6 +46,7 @@ impl SettingNaming for Set {
             Set::FrontMatter(_) => SettingName::FrontMatter,
             Set::Kinds(_) => SettingName::Kinds,
             Set::LegacyHarnessVisibility(_) => SettingName::LegacyHarnessVisibility,
+            Set::EditionMainBranch(_) => SettingName::EditionMainBranch,
         }
     }
 }
@@ -67,6 +68,7 @@ impl Ordinal for SettingName {
             SettingName::FrontMatter => 6,
             SettingName::Kinds => 7,
             SettingName::LegacyHarnessVisibility => 8,
+            SettingName::EditionMainBranch => 9,
         }
     }
 }
@@ -183,6 +185,7 @@ impl Configuring for StoredConfiguration {
         let mut refresh = None;
         let mut kinds = None;
         let mut legacy_harness_visibility = None;
+        let mut edition_main_branch = None;
         for set in &self.set_vector {
             match set {
                 Set::PsycheRepository(path) => psyche = Some(path.buf()),
@@ -195,12 +198,14 @@ impl Configuring for StoredConfiguration {
                 Set::LegacyHarnessVisibility(selection) => {
                     legacy_harness_visibility = Some(selection.clone())
                 }
+                Set::EditionMainBranch(branch) => edition_main_branch = Some(branch.clone()),
                 Set::RecordsDirectory(_) | Set::RolesFile(_) | Set::FrontMatter(_) => {}
             }
         }
         Some(SourceConfiguration {
             roots: [psyche?, mind?, field?],
             refresh_program: refresh?,
+            edition_main_branch,
             kind_configuration: KindConfiguration {
                 kinds: kinds?,
                 legacy_harness_visibility: legacy_harness_visibility?,
@@ -315,6 +320,7 @@ mod tests {
             Some(SourceConfiguration {
                 roots: ["/psyche", "/mind", "/field"].map(PathBuf::from),
                 refresh_program: RefreshProgram("/refresh".into()),
+                edition_main_branch: None,
                 kind_configuration: KindConfiguration {
                     kinds: vec![],
                     legacy_harness_visibility: visibility(),

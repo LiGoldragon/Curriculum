@@ -29,6 +29,24 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.6.0: edition identity and startup lookup
+
+Use ordinary Signal 0.18.0 and Meta Signal 0.2.7. An optional typed edition
+now travels with each concrete module identity and at the end of both
+startup requests. Existing selector spellings do not change. A request
+without an edition uses unscoped lookup; a request with an edition selects
+within that project and ordinal, preferring its branch to the configured
+Main branch for roots and dependencies.
+
+Add the supplied `EditionMainBranch.Main` setting to new deployments.
+For an existing place, open the old Matrix and configure the setting over
+Meta. The variant is appended to the existing matrix configuration
+record; all prior setting encodings and the readiness requirements stay
+as they are. A startup naming an edition reports
+`RegistryUnavailable.EditionMainBranchUnavailable` until it is configured.
+After saving the new setting, rollback uses the prior binary with its
+untouched Matrix, not the Matrix with the appended setting.
+
 ## 0.5.2: edition upgrade compatibility coverage
 
 Tests cover control characters in edition names, opening the 0.4.24 Matrix

@@ -83,6 +83,7 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
         ]),
         user_modules: UserModules(vec![]),
         flow_id_vector: vec![],
+        edition_option: None,
     };
     let composed = startup::compose(&registry, temporary.path(), &selection).unwrap();
     assert!(!composed.system_text.0.contains(name));

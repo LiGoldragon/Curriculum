@@ -1,7 +1,9 @@
 //! Conservative flattening: execution metadata is never silently discarded.
 use meta_signal_curriculum_nexus::{FrontMatterLines, FrontMatterRule, FrontMatterValue};
 use sha2::{Digest, Sha256};
-use signal_curriculum_nexus::{DescriptionFault, FrontmatterFault, FrontmatterKey, ModuleFault};
+use signal_curriculum_nexus::{
+    DescriptionFault, Edition, FrontmatterFault, FrontmatterKey, ModuleFault,
+};
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -50,7 +52,7 @@ pub(crate) fn instructions<'source>(
             .filter(|rule| match &rule.front_matter_value {
                 FrontMatterValue::AnyValue => true,
                 FrontMatterValue::OneOf(values) => values.iter().any(|kept| kept == value.trim()),
-                FrontMatterValue::Edition => typed_edition(value),
+                FrontMatterValue::Edition => typed_edition(value).is_some(),
             })
             .ok_or_else(|| FrontmatterFault::UnsupportedKey(FrontmatterKey(key.to_owned())))?;
         continuation = rule.front_matter_lines == FrontMatterLines::Continued;
@@ -58,32 +60,53 @@ pub(crate) fn instructions<'source>(
     Ok(body)
 }
 
+/// The optional edition is an identity field of the authored source, like
+/// the declaration's number. Read it before indexing or resolving the module.
+pub(crate) fn declared_edition(header: &str) -> Result<Option<Edition>, FrontmatterFault> {
+    let mut editions = header
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(key, _)| *key == "edition");
+    let declaration = editions.next();
+    if editions.next().is_some() {
+        return Err(FrontmatterFault::DuplicateKey);
+    }
+    declaration
+        .map(|(key, value)| {
+            typed_edition(value)
+                .ok_or_else(|| FrontmatterFault::UnsupportedKey(FrontmatterKey(key.into())))
+        })
+        .transpose()
+}
+
 /// Edition is a Datom carried in a YAML string scalar. A release without the
 /// Datom codec cannot read this value (or a source's Datom declarations).
 #[cfg(not(feature = "datom"))]
-fn typed_edition(_: &str) -> bool {
-    false
+fn typed_edition(_: &str) -> Option<Edition> {
+    None
 }
 
 #[cfg(feature = "datom")]
-fn typed_edition(raw: &str) -> bool {
-    use crate::{client::BudgetedActualizing, generated::Edition};
+fn typed_edition(raw: &str) -> Option<Edition> {
+    use crate::client::BudgetedActualizing;
     use datom_codec::{Datomizable, Potential};
     use protos::{Protos, Protosizable};
 
     let Ok(FrontMatterScalar::Quoted(value)) = FrontMatterScalar::parse(raw) else {
-        return false;
+        return None;
     };
-    let Ok(limit) = i64::try_from(value.len()) else {
-        return false;
-    };
-    let name = |value: String| {
+    let limit = i64::try_from(value.len()).ok()?;
+    let name = |value: &String| {
         !value.chars().any(char::is_control)
-            && matches!(value.datomize(vec![]).protosize(), Protos::Bare { .. })
+            && matches!(
+                value.clone().datomize(vec![]).protosize(),
+                Protos::Bare { .. }
+            )
     };
     Potential::<Edition>::from(value.as_str())
         .actualize_with_limit(limit)
-        .is_ok_and(|edition| name(edition.project.0) && name(edition.branch_name.0))
+        .ok()
+        .filter(|edition| name(&edition.project.0) && name(&edition.branch_name.0))
 }
 
 /// Empty means the source leaves placement to its explicit consumer contract.

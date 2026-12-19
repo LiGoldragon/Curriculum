@@ -1,0 +1,3 @@
+# Keep the typed wire refusal through the registry, startup and serving
+# paths. Its current maximum size includes an edition-bearing identity.
+large-error-threshold = 161

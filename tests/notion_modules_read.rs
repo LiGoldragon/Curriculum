@@ -134,6 +134,7 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
             reference("notion:harness-nexus:0"),
         ]),
         flow_id_vector: vec![],
+        edition_option: None,
     };
     let composed = startup::compose(&registry, &temp.path().join("flows"), &selection).unwrap();
     assert!(!composed.system_text.0.contains("NOTION"));

@@ -54,6 +54,7 @@ impl Sources {
         refresh: Result<RefreshOutcome, Unobserved>,
     ) -> Result<SkillRegistry, SourceFailure> {
         SourceConfiguration {
+            edition_main_branch: None,
             roots: self.roots.clone(),
             refresh_program: RefreshProgram(PROGRAM.into()),
             kind_configuration: super::support::kind_configuration(),

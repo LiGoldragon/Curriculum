@@ -302,6 +302,7 @@ mod refusals {
                 startup_placement: signal_curriculum_nexus::StartupPlacement::User,
             }],
             flow_id_vector: vec![],
+            edition_option: None,
         };
         let refusal = crate::compose_matched_startup(&curriculum.registry, tmp.path(), selection)
             .unwrap_err();

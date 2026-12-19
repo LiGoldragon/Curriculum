@@ -70,6 +70,7 @@ fn fixture(base: &std::path::Path) -> ([PathBuf; 3], SkillRegistry, StartupSelec
                     .collect(),
             ),
             flow_id_vector: vec![],
+            edition_option: None,
         },
     )
 }
@@ -479,6 +480,7 @@ fn undeclared_shared_dependency_placement_refuses_instead_of_duplicate_injection
         system_modules: SystemModules(vec![reference("vision:system:0")]),
         user_modules: UserModules(vec![reference("compensation:user00:0")]),
         flow_id_vector: vec![],
+        edition_option: None,
     };
     assert!(startup::compose(&registry, &tmp.path().join("flows"), &selection).is_err());
 }

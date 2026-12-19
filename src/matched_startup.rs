@@ -63,6 +63,7 @@ pub fn compose(
     if selection.declared_selector_vector.is_empty() {
         return Err(Refusal::InvalidRequest(RequestFault::NothingSelected));
     }
+    let scope = registry.startup_scope(selection.edition_option.as_ref())?;
 
     let mut seen = HashSet::new();
     let explicit = selection
@@ -80,7 +81,7 @@ pub fn compose(
                     selector.clone(),
                 )));
             }
-            let source = registry.resolve_held(&parsed)?;
+            let source = registry.resolve_held_in(scope, &parsed)?;
             if source.placement != declared.startup_placement {
                 return Err(Refusal::InvalidRequest(RequestFault::WrongPlacement(
                     selector.clone(),
@@ -91,7 +92,7 @@ pub fn compose(
         .collect::<Result<Vec<_>, _>>()?;
 
     let sources = registry
-        .expand_bindings(explicit.iter().copied())
+        .expand_in(scope, explicit.iter().copied())
         .map_err(Refusal::SourceIntegrity)?;
     let mut system = Placement::default();
     let mut user = Placement::default();
@@ -117,7 +118,7 @@ pub fn compose(
             CompositionOrdinal(ordinal(index)?),
             rendered.provenance(module, place.clone(), part_ordinal, rendering),
         ));
-        actual.insert(name, (place, PlacementOrdinal(part_ordinal)));
+        actual.insert(source.identity, (place, PlacementOrdinal(part_ordinal)));
     }
     startup::require_system_module(system.evidence.iter().map(|(_, module)| module))?;
     let selector_mapping_vector = explicit
@@ -126,7 +127,7 @@ pub fn compose(
         .enumerate()
         .map(|(index, (source, declared))| {
             let (startup_placement, placement_ordinal) =
-                actual.get(&source.name).ok_or_else(|| {
+                actual.get(&source.identity).ok_or_else(|| {
                     Refusal::SourceIntegrity(IntegrityFailure::SelectorOmitted(
                         declared.module_selector.clone(),
                     ))
@@ -238,6 +239,7 @@ mod tests {
                 })
                 .collect(),
             flow_id_vector: vec![FlowId("beta".into()), FlowId("alpha".into())],
+            edition_option: None,
         }
     }
 
@@ -270,6 +272,7 @@ mod tests {
                         .collect(),
                 ),
                 flow_id_vector: selection.flow_id_vector.clone(),
+                edition_option: None,
             },
         )
         .unwrap();

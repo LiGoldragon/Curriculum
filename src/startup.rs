@@ -22,6 +22,7 @@ pub fn compose(
     if !selection.caller_faculty.is_valid_name() {
         return Err(invalid_request(RequestFault::InvalidCallerFaculty));
     }
+    let scope = registry.startup_scope(selection.edition_option.as_ref())?;
     let mut explicit = BTreeSet::new();
     let mut roots = Vec::new();
     for (references, placement) in [
@@ -35,7 +36,7 @@ pub fn compose(
                     spelling,
                 ))));
             }
-            let source = registry.resolve_held(reference)?;
+            let source = registry.resolve_held_in(scope, reference)?;
             if source.placement != placement {
                 return Err(invalid_request(RequestFault::WrongPlacement(
                     ModuleSelector(spelling),
@@ -48,7 +49,7 @@ pub fn compose(
         return Err(invalid_request(RequestFault::NothingSelected));
     }
     let snapshot = registry
-        .expand_bindings(roots)
+        .expand_in(scope, roots)
         .map_err(Refusal::SourceIntegrity)?;
     let mut system = ModuleContext::default();
     let mut user = ModuleContext::default();
