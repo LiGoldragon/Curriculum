@@ -20,5 +20,42 @@
           "text"
         ];
       };
+
+      extraChecks =
+        {
+          pkgs,
+          toolchain,
+          check,
+          doc,
+          ...
+        }:
+        let
+          manifest = builtins.fromTOML (builtins.readFile ./Cargo.toml);
+          rust = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./src
+              ./tests
+              ./build.rs
+            ];
+          };
+        in
+        {
+          # The tests under the default feature set alone.
+          test-default = check "curriculum" [ "default" ];
+          # rustfmt follows the library's modules, the generated ones among
+          # them, which are committed already formatted.
+          fmt = pkgs.runCommand "curriculum-fmt" { nativeBuildInputs = [ toolchain ]; } ''
+            rustfmt --check --edition ${manifest.package.edition} \
+              ${rust}/build.rs ${rust}/src/lib.rs ${rust}/src/bin/*.rs \
+              ${rust}/src/*_main.rs ${rust}/tests/*.rs
+            touch $out
+          '';
+          doc = doc "curriculum" [
+            "default"
+            "datom"
+            "text"
+          ] [ "-D" "warnings" ];
+        };
     };
 }

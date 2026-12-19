@@ -29,6 +29,26 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.4.17: default-feature tests and the flake gate
+
+0.4.16 is the repin on the unmerged branch `notion-emission-digest` (`3643dbf`), so main goes from 0.4.15 to 0.4.17.
+
+Cause: a build without the `datom` feature cannot read a source's
+`modules.datom` (`DeclarationsUnsupported`), and the fixture registries every
+registry test builds are read from declarations. Fifty-two tests, among them
+`current_authored_corpus`, were not gated on the feature they need, so
+`cargo test` under default features failed. Each, or its whole file, now
+carries `#[cfg(feature = "datom")]`, as `roles_file`, `prefix_selection` and
+`offline_kinds` already did; no assertion changed. One bare URL in
+`src/description_block.rs` made `RUSTDOCFLAGS='-D warnings' cargo doc` fail;
+it is now an autolink.
+
+The flake's `checks.default` also runs `test-default` (the tests under the
+default feature set alone), `fmt` (rustfmt over the library, binaries and
+tests) and `doc` (rustdoc with `-D warnings`).
+
+Nothing breaks: no wire, store format, configuration or greeting changes.
+
 ## 0.4.15: a flow with no folder has no records
 
 A remembered flow with no folder under the records directory contributes no

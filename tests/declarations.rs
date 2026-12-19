@@ -1,5 +1,7 @@
 //! A source's modules are what its modules.datom declares; a file's own name
 //! and folder mean nothing.
+// The tests that read declarations need the `datom` feature; what only they use is idle without it.
+#![cfg_attr(not(feature = "datom"), allow(unused_imports, dead_code))]
 mod support;
 use curriculum::registry::{DeclarationFinding, ExpandsSkills, SkillRegistry};
 use curriculum::registry::{IdentityText, ModuleIdentityConversion};
@@ -52,6 +54,7 @@ fn read(roots: &[PathBuf; 3]) -> SkillRegistry {
         .unwrap()
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn empty_registry_has_empty_default_and_verbose_inventory() {
     let temp = tempfile::tempdir().unwrap();
@@ -61,6 +64,7 @@ fn empty_registry_has_empty_default_and_verbose_inventory() {
     assert!(registry.listed_modules_verbose().unwrap().is_empty());
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn listing_is_unique_typed_and_verbose_is_opt_in() {
     let temp = tempfile::tempdir().unwrap();
@@ -83,6 +87,7 @@ fn listing_is_unique_typed_and_verbose_is_opt_in() {
     assert_eq!(verbose[0].description_text.0, "");
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn verbose_listing_decodes_authored_description_scalars() {
     for (frontmatter, expected) in [
@@ -164,6 +169,7 @@ fn verbose_listing_decodes_authored_description_scalars() {
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn verbose_listing_refuses_ambiguous_or_malformed_description_scalars() {
     let frontmatter = |fault| ModuleFault::Frontmatter(fault);
@@ -264,6 +270,7 @@ fn verbose_listing_refuses_ambiguous_or_malformed_description_scalars() {
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn verbose_decodes_empty_and_populated_block_scalar_indicators_and_modifiers() {
     for indicator in [
@@ -307,6 +314,7 @@ fn verbose_decodes_empty_and_populated_block_scalar_indicators_and_modifiers() {
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn verbose_continuations_follow_the_owning_key_and_preserve_plain_description() {
     for (header, expected) in [
@@ -344,6 +352,7 @@ fn verbose_continuations_follow_the_owning_key_and_preserve_plain_description() 
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn listing_refuses_source_drift_and_read_failure() {
     let temp = tempfile::tempdir().unwrap();
@@ -395,6 +404,7 @@ fn malformed_typed_identity_is_refused_in_shared_codecs() {
     );
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn the_declaration_names_the_module_from_kind_topic_and_version_file_name() {
     let temp = tempfile::tempdir().unwrap();
@@ -412,6 +422,7 @@ fn the_declaration_names_the_module_from_kind_topic_and_version_file_name() {
     assert!(registry.reports().is_empty());
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn numeric_binding_selects_one_concrete_source_and_does_not_scan_range_files() {
     let temp = tempfile::tempdir().unwrap();
@@ -443,6 +454,7 @@ fn numeric_binding_selects_one_concrete_source_and_does_not_scan_range_files() {
     );
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn duplicate_identity_refuses_instead_of_keeping_one() {
     let temp = tempfile::tempdir().unwrap();
@@ -468,6 +480,7 @@ fn duplicate_identity_refuses_instead_of_keeping_one() {
     );
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn declarations_that_cannot_be_placed_are_reported_and_leave_the_rest() {
     let temp = tempfile::tempdir().unwrap();
@@ -566,6 +579,7 @@ fn a_source_without_readable_declarations_refuses() {
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn declaration_version_must_equal_its_file_name() {
     let temp = tempfile::tempdir().unwrap();
@@ -589,6 +603,7 @@ fn declaration_version_must_equal_its_file_name() {
     );
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn declarations_cannot_share_one_source_file() {
     let temp = tempfile::tempdir().unwrap();
@@ -614,6 +629,7 @@ fn declarations_cannot_share_one_source_file() {
 /// One bad row, of a kind in no row of the table, a misnamed file, or a
 /// dependency that cannot close, leaves out its own module and those that
 /// depend on it; every other module is still held.
+#[cfg(feature = "datom")]
 #[test]
 fn a_bad_module_is_left_out_and_the_rest_is_held() {
     let temp = tempfile::tempdir().unwrap();
@@ -678,6 +694,7 @@ fn a_bad_module_is_left_out_and_the_rest_is_held() {
     );
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn dependencies_naming_the_actual_point_are_cycles() {
     for (versions, identity, path) in [

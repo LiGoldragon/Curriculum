@@ -1,3 +1,5 @@
+// The tests that read declarations need the `datom` feature; what only they use is idle without it.
+#![cfg_attr(not(feature = "datom"), allow(unused_imports, dead_code))]
 use curriculum::registry::IdentityText;
 mod support;
 use curriculum::registry::ExpandsSkills;
@@ -19,6 +21,7 @@ fn source(root: &std::path::Path, relative: &str, body: &str) {
     fs::write(path, body).unwrap();
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn source_api_exposes_registry_address_and_declared_placement() {
     let temp = tempfile::tempdir().unwrap();
@@ -44,6 +47,7 @@ fn source_api_exposes_registry_address_and_declared_placement() {
     assert_eq!(registry.resolve_exact(&ids).unwrap().len(), 1);
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn dependencies_require_explicit_three_field_ids_and_reject_duplicates() {
     let temp = tempfile::tempdir().unwrap();
@@ -83,6 +87,7 @@ fn dependencies_require_explicit_three_field_ids_and_reject_duplicates() {
     support::refused(support::registry(&r, &revisions()));
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn a_missing_dependency_refuses_its_module() {
     let temp = tempfile::tempdir().unwrap();
@@ -95,6 +100,7 @@ fn a_missing_dependency_refuses_its_module() {
     support::refused(support::registry(&r, &revisions()));
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn quoted_datoms_and_legacy_lists_share_selector_resolution() {
     use curriculum::registry::SkillRegistry;
@@ -154,6 +160,7 @@ fn quoted_datoms_and_legacy_lists_share_selector_resolution() {
     assert_eq!(selected[3].string, "Consumer.\n");
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn malformed_quoted_dependencies_are_typed_source_faults() {
     use signal_curriculum_nexus::{FrontmatterFault, ModuleFault, SourceFailure, SourceFault};
@@ -193,6 +200,7 @@ fn malformed_quoted_dependencies_are_typed_source_faults() {
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn same_subject_different_types_are_distinct() {
     let temp = tempfile::tempdir().unwrap();
@@ -207,6 +215,7 @@ fn same_subject_different_types_are_distinct() {
     assert!(registry.resolve_exact(&["topic".into()]).is_err());
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn registry_workspace_projection_updates_plain_target_directories() {
     use curriculum::registry::workspace::WorkspaceProjector;
@@ -363,6 +372,7 @@ fn registry_workspace_projection_updates_plain_target_directories() {
     assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn registry_projection_covers_all_module_kinds_and_harness_surfaces() {
     use curriculum::registry::workspace::WorkspaceProjector;
@@ -448,6 +458,7 @@ fn registry_projection_covers_all_module_kinds_and_harness_surfaces() {
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn explicit_versions_are_distinct_and_dependencies_select_exactly_one() {
     let temp = tempfile::tempdir().unwrap();
@@ -526,6 +537,7 @@ fn versioned_identity_validation_has_no_implicit_or_alias_form() {
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn dependencies_refuse_old_aliases_and_missing_versions() {
     for dependency in [

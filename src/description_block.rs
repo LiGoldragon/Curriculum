@@ -1,5 +1,5 @@
 //! YAML 1.2.2 section 8.1, for a description at the frontmatter root.
-//! https://yaml.org/spec/1.2.2/#81-block-scalar-styles
+//! <https://yaml.org/spec/1.2.2/#81-block-scalar-styles>
 use signal_curriculum_nexus::DescriptionFault;
 use std::iter::Peekable;
 

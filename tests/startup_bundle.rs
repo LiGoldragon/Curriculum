@@ -1,3 +1,5 @@
+// The tests that read declarations need the `datom` feature; what only they use is idle without it.
+#![cfg_attr(not(feature = "datom"), allow(unused_imports, dead_code))]
 use curriculum::registry::{IdentityText, ReferenceText};
 mod support;
 use curriculum::{registry::SkillRegistry, startup};
@@ -70,6 +72,7 @@ fn fixture(base: &std::path::Path) -> ([PathBuf; 3], SkillRegistry, StartupSelec
         },
     )
 }
+#[cfg(feature = "datom")]
 #[test]
 fn composes_all_selected_text_in_memory_once_with_exact_hashes_and_placement() {
     let tmp = tempfile::tempdir().unwrap();
@@ -141,6 +144,7 @@ fn composes_all_selected_text_in_memory_once_with_exact_hashes_and_placement() {
     );
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn accepts_module_and_role_as_metadata_in_both_prompt_placements() {
     let tmp = tempfile::tempdir().unwrap();
@@ -191,6 +195,7 @@ fn accepts_module_and_role_as_metadata_in_both_prompt_placements() {
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn claude_and_codex_modules_start_with_descriptions_and_keep_rendered_body_bytes() {
     let tmp = tempfile::tempdir().unwrap();
@@ -334,6 +339,7 @@ fn assert_description_interior(
     assert_eq!(result.user_payload_sha256.0, digest(&result.user_text.0));
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn whitespace_only_descriptions_have_no_head() {
     for target in [Target::Claude, Target::Codex] {
@@ -344,6 +350,7 @@ fn whitespace_only_descriptions_have_no_head() {
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn block_descriptions_decode_yaml_folding_indentation_and_chomping() {
     // Expected values follow YAML 1.2.2 section 8.1, not this implementation.
@@ -396,6 +403,7 @@ fn block_descriptions_decode_yaml_folding_indentation_and_chomping() {
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn descriptions_use_body_target_rendering_and_refusals() {
     let conditional = r#""{% if claude %}\nClaude head\n{% else %}\nCodex head\n{% endif %}""#;
@@ -424,6 +432,7 @@ fn descriptions_use_body_target_rendering_and_refusals() {
         assert_description_interior(&raw, Some("{{ name }}\n"), Some("{{ name }}"));
     }
 }
+#[cfg(feature = "datom")]
 #[test]
 fn caller_paths_inline_text_unknown_duplicates_wrong_placement_and_changed_sources_refuse() {
     let tmp = tempfile::tempdir().unwrap();
@@ -455,6 +464,7 @@ fn caller_paths_inline_text_unknown_duplicates_wrong_placement_and_changed_sourc
     write_source(roots[2].join("compensation/user00/0.md"), "Changed").unwrap();
     assert!(startup::compose(&registry, &tmp.path().join("flows"), &selection).is_err());
 }
+#[cfg(feature = "datom")]
 #[test]
 fn undeclared_shared_dependency_placement_refuses_instead_of_duplicate_injection() {
     let tmp = tempfile::tempdir().unwrap();
@@ -502,6 +512,7 @@ fn target_rendering_precedes_hashing_and_preserves_raw_and_shell_literals() {
     }
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn spirit_intent_cannot_be_user_even_without_frontmatter_placement() {
     let tmp = tempfile::tempdir().unwrap();
@@ -519,6 +530,7 @@ fn spirit_intent_cannot_be_user_even_without_frontmatter_placement() {
     assert!(startup::compose(&registry, &tmp.path().join("flows"), &s).is_err());
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn manifest_distinguishes_authored_and_target_rendered_module_hashes() {
     let tmp = tempfile::tempdir().unwrap();
@@ -545,6 +557,7 @@ fn manifest_distinguishes_authored_and_target_rendered_module_hashes() {
     assert!(!result.user_text.0.contains("{%"));
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn selected_words_and_notion_records_are_verified_in_flow_and_file_order() {
     let tmp = tempfile::tempdir().unwrap();
@@ -582,6 +595,7 @@ fn selected_words_and_notion_records_are_verified_in_flow_and_file_order() {
     assert_eq!(missing.records_payload_sha256.0, digest(""));
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn selected_flow_with_no_nonarchive_records_contributes_empty_context() {
     let tmp = tempfile::tempdir().unwrap();
@@ -598,6 +612,7 @@ fn selected_flow_with_no_nonarchive_records_contributes_empty_context() {
     assert_eq!(result.records_payload_sha256.0, digest(""));
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn malformed_selected_record_retains_a_typed_failure() {
     let tmp = tempfile::tempdir().unwrap();
@@ -625,6 +640,7 @@ fn write_source(
     fs::write(path, contents)
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn startup_deduplicates_prefixes_that_select_the_same_concrete_point() {
     let tmp = tempfile::tempdir().unwrap();
@@ -683,6 +699,7 @@ fn startup_deduplicates_prefixes_that_select_the_same_concrete_point() {
     assert_eq!(result.user_text.0.matches("BODY_00_DOTTED").count(), 1);
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn user_dependency_on_explicit_system_modules_is_deduplicated_by_actual_identity() {
     let tmp = tempfile::tempdir().unwrap();
@@ -715,6 +732,7 @@ fn user_dependency_on_explicit_system_modules_is_deduplicated_by_actual_identity
     );
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn inventory_is_independent_while_startup_refuses_duplicate_execution_metadata() {
     let tmp = tempfile::tempdir().unwrap();
@@ -783,6 +801,7 @@ fn context_variables_require_a_complete_identifier_placeholder() {
     );
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn startup_caller_is_a_role_and_domain_with_flow_word_spelling() {
     let temp = tempfile::tempdir().unwrap();
