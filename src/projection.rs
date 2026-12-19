@@ -23,14 +23,14 @@ use crate::{
     client::{BudgetedActualizing, ClientError, DatomFaulting, PresentsOutput},
     projection_types::{
         GeneratedRoleOutputs, GeneratedRoleProvenance, ModuleIdentityText, ProjectionOutput,
-        RoleOutputPath, RoleOutputProvenance, RoleOutputSha256, RoleProjectionConfiguration,
-        RoleSourceProvenance,
+        RoleOutputPath, RoleOutputProvenance, RoleOutputSha256, RoleProjection,
+        RoleProjectionConfiguration, RoleSourceProvenance,
     },
     registry::IdentityText,
 };
 
 #[derive(Debug, Error)]
-enum Error {
+pub(crate) enum Error {
     #[error(transparent)]
     Client(#[from] ClientError),
     #[error("cannot connect to Curriculum at {0}: {1}")]
@@ -100,18 +100,29 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
             .map(Duration::from_millis)
             .ok_or(Error::Timeout)?,
     };
-    let workspace = PathBuf::from(configuration.workspace_root.0);
-    let previous = read_inventory(&workspace)?;
+    project_roles(
+        Path::new(&configuration.workspace_root.0),
+        &configuration.role_projection_vector,
+        |selection| source.composed(selection),
+    )
+}
+
+pub(crate) fn project_roles(
+    workspace: &Path,
+    projections: &[RoleProjection],
+    mut compose: impl FnMut(&RoleSelection) -> Result<RoleComposition, Error>,
+) -> Result<i64, Error> {
+    let previous = read_inventory(workspace)?;
     let mut paths = BTreeSet::new();
     let mut seen = BTreeSet::new();
     for path in &previous {
         let relative = safe_role_path(&path.0)?;
-        check_destination(&workspace, &relative)?;
+        check_destination(workspace, &relative)?;
         paths.insert(relative);
     }
-    for projection in &configuration.role_projection_vector {
+    for projection in projections {
         let relative = safe_role_path(&projection.role_output_path.0)?;
-        check_destination(&workspace, &relative)?;
+        check_destination(workspace, &relative)?;
         if !seen.insert(relative.clone()) {
             return Err(Error::Duplicate(relative));
         }
@@ -128,23 +139,24 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
     }
 
     let mut outputs = Vec::new();
-    for projection in configuration.role_projection_vector {
+    for projection in projections {
         let relative = PathBuf::from(&projection.role_output_path.0);
         // A packet its model table cannot place is not furnished: it is
         // reported, no file is written for it, and the one written before
         // is removed with the outputs no longer projected.
-        let (composition, text) = match source.composed(&projection.role_selection) {
+        let composition = match compose(&projection.role_selection) {
             Err(Error::RoleRejected(refusal @ (Refusal::Unheld(_) | Refusal::Unrunnable(_)))) => {
                 eprintln!("{}", Error::RoleRejected(refusal));
                 continue;
             }
             composed => composed?,
         };
+        let text = render(&composition);
         let output_sha = sha256(text.as_bytes());
         let provenance = RoleOutputProvenance {
-            role_output_path: projection.role_output_path,
+            role_output_path: projection.role_output_path.clone(),
             role_name: composition.role_name.clone(),
-            surface: projection.role_selection.surface,
+            surface: projection.role_selection.surface.clone(),
             role_output_sha256: RoleOutputSha256(output_sha),
             description_payload_sha256: composition.description_payload_sha256.clone(),
             context_payload_sha256: composition.context_payload_sha256.clone(),
@@ -178,7 +190,7 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
     }
 
     for output in &outputs {
-        atomic_write(&workspace, &output.relative, &output.text)?;
+        atomic_write(workspace, &output.relative, &output.text)?;
     }
     let current: Vec<RoleOutputPath> = outputs
         .iter()
@@ -206,15 +218,15 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
     let inventory = GeneratedRoleOutputs {
         role_output_path_vector: current.clone(),
     };
-    atomic_write(&workspace, Path::new(INVENTORY), &inventory.datom_text())?;
+    atomic_write(workspace, Path::new(INVENTORY), &inventory.datom_text())?;
     let provenance = GeneratedRoleProvenance {
         role_output_provenance_vector: outputs
             .iter()
             .map(|output| output.provenance.clone())
             .collect(),
     };
-    atomic_write(&workspace, Path::new(PROVENANCE), &provenance.datom_text())?;
-    read_inventory(&workspace).and_then(|read| {
+    atomic_write(workspace, Path::new(PROVENANCE), &provenance.datom_text())?;
+    read_inventory(workspace).and_then(|read| {
         if read == current {
             Ok(())
         } else {
@@ -252,14 +264,13 @@ impl Source {
         answer.ok_or(Error::Unanswered)
     }
 
-    fn composed(&self, selection: &RoleSelection) -> Result<(RoleComposition, String), Error> {
+    fn composed(&self, selection: &RoleSelection) -> Result<RoleComposition, Error> {
         match self.exchanged(Input::ComposeRole(selection.clone()))? {
             CurriculumOutput::RoleComposed(composition)
                 if composition.role_name == selection.role_name
                     && composition.surface == selection.surface =>
             {
-                let text = render(&composition);
-                Ok((composition, text))
+                Ok(composition)
             }
             CurriculumOutput::Rejected(refusal) => Err(Error::RoleRejected(refusal)),
             _ => Err(Error::RoleMismatch),

@@ -12,7 +12,9 @@ use crate::{
     startup_metadata::sha256,
 };
 use datom_codec::{Datomizable, Potential};
-use meta_signal_curriculum_nexus::{KindDeclaration, LegacyHarnessVisibility_Data, Set};
+use meta_signal_curriculum_nexus::{
+    FrontMatterRule, KindDeclaration, LegacyHarnessVisibility_Data, Set,
+};
 use signal_curriculum_nexus::{
     ModuleFault, ModuleFile, ModuleSelector, Refusal, SourceFailure, SourcePath,
     SourceRelativePath, SourceSha256,
@@ -86,6 +88,13 @@ pub fn read_kinds(text: &str) -> Result<Vec<KindDeclaration>, String> {
     match read_setting(text)? {
         Set::Kinds(rows) => Ok(rows),
         _ => Err("expected the Kinds setting".into()),
+    }
+}
+
+pub fn read_front_matter(text: &str) -> Result<Vec<FrontMatterRule>, String> {
+    match read_setting(text)? {
+        Set::FrontMatter(rows) => Ok(rows),
+        _ => Err("expected the FrontMatter setting".into()),
     }
 }
 

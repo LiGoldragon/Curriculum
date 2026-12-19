@@ -29,6 +29,14 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.4.24: workspace candidate watcher
+
+The optional `curriculum-watch` binary projects role packets and skills
+from the same archived belief commits when a configured local ref changes.
+It creates candidates only; it does not change a deployed service, workspace,
+or the corpus. See the README for the watcher configuration and event outputs.
+No wire or Matrix format changes.
+
 ## 0.4.23: edition front matter
 
 The reference FrontMatter table accepts the optional single-line

@@ -459,7 +459,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.4.23";
+        version = "0.4.24";
         edition = "2024";
         crateBin = [
           {
@@ -507,6 +507,11 @@ rec {
             path = "src/bin/curriculum-translator.rs";
             requiredFeatures = [ "text" ];
           }
+          {
+            name = "curriculum-watch";
+            path = "src/watch_main.rs";
+            requiredFeatures = [ "watch" ];
+          }
         ];
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
         dependencies = [
@@ -549,6 +554,11 @@ rec {
             usesDefaultFeatures = false;
           }
           {
+            name = "notify";
+            packageId = "notify";
+            optional = true;
+          }
+          {
             name = "protos";
             packageId = "protos";
             optional = true;
@@ -577,6 +587,11 @@ rec {
           {
             name = "signal-curriculum-nexus";
             packageId = "signal-curriculum-nexus";
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+            optional = true;
           }
           {
             name = "thiserror";
@@ -637,8 +652,9 @@ rec {
         features = {
           "datom" = [ "dep:datom-codec" "dep:protos" "signal-curriculum-nexus/datom" "meta-signal-curriculum-nexus/datom" ];
           "text" = [ "datom" "dep:translator-client" "dep:translator-serving" "dep:translator-contract" "translator-client/datom" "translator-serving/text" "shared-translator/text" "signal-curriculum-nexus/translating" "meta-signal-curriculum-nexus/translating" ];
+          "watch" = [ "datom" "dep:notify" "dep:tempfile" ];
         };
-        resolvedDefaultFeatures = [ "datom" "default" "text" ];
+        resolvedDefaultFeatures = [ "datom" "default" "text" "watch" ];
       };
       "datom-codec" = rec {
         crateName = "datom-codec";

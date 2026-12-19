@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.4.23"
+version = "0.4.24"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -18,6 +18,7 @@ build = "build.rs"
 default = []
 datom = ["dep:datom-codec", "dep:protos", "signal-curriculum-nexus/datom", "meta-signal-curriculum-nexus/datom"]
 text = ["datom", "dep:translator-client", "dep:translator-serving", "dep:translator-contract", "translator-client/datom", "translator-serving/text", "shared-translator/text", "signal-curriculum-nexus/translating", "meta-signal-curriculum-nexus/translating"]
+watch = ["datom", "dep:notify", "dep:tempfile"]
 
 # The Nexus: it reads its bootstrap from the pair launcher and serves its
 # meta socket, and its public socket once its configuration is Ready.
@@ -63,6 +64,11 @@ path = "src/project_main.rs"
 required-features = ["datom"]
 
 [[bin]]
+name = "curriculum-watch"
+path = "src/watch_main.rs"
+required-features = ["watch"]
+
+[[bin]]
 name = "curriculum-publication"
 path = "src/publication_main.rs"
 required-features = ["datom"]
@@ -99,6 +105,8 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "signal", "time", "macros"] }
 # The build base builds mio with its default log feature everywhere; this crate carries that edge.
 mio = "1"
+notify = { version = "8.2.0", optional = true }
+tempfile = { version = "3", optional = true }
 
 # curriculum.ethos, emission.ethos, matrix.ethos, publication.ethos and
 # projection.ethos are generated into src/ by ethos-zero; the build script
@@ -123,6 +131,11 @@ required-features = ["text"]
 name = "context_export"
 path = "tests/context_export.rs"
 required-features = ["datom"]
+
+[[test]]
+name = "workspace_watch"
+path = "tests/workspace_watch.rs"
+required-features = ["watch"]
 
 # Each test file below needs the `datom` feature in every test it holds, and
 # says so here, once. A file whose tests did not all need it was split: the

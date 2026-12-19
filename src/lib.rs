@@ -43,6 +43,8 @@ mod publication_types;
 pub mod projection;
 #[cfg(feature = "datom")]
 mod projection_types;
+#[cfg(feature = "watch")]
+pub mod projection_watch;
 
 mod matched_startup;
 pub use matched_startup::compose as compose_matched_startup;

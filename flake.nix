@@ -11,14 +11,19 @@
     base.lib.workspaceOutputs {
       cargoNix = ./Cargo.nix;
       # Curriculum reads its sources' declarations, its roles and its
-      # requests as datom, and its translator, pair launcher and CLIs speak
-      # text, so its check builds and lints it with both features.
-      memberChecks = { check, ... }: {
-        curriculum = check "curriculum" [
+      # requests as datom; check its text lanes and workspace watcher too.
+      memberChecks = { check, pkgs, ... }: {
+        curriculum = (check "curriculum" [
           "default"
           "datom"
           "text"
-        ];
+          "watch"
+        ]).overrideAttrs (old: {
+          nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [
+            pkgs.gitMinimal
+            pkgs.gnutar
+          ];
+        });
       };
 
       extraChecks =
@@ -55,6 +60,7 @@
             "default"
             "datom"
             "text"
+            "watch"
           ] [ "-D" "warnings" ];
         };
     };
