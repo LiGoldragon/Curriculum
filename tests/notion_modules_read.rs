@@ -79,10 +79,9 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
     let registry = SkillRegistry::from_context_repositories(
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-        &support::kind_configuration(),
+        &support::registry_configuration(),
     )
-    .unwrap()
-    .with_front_matter(support::front_matter());
+    .unwrap();
     let numeric = registry
         .resolved_sources(&["vision:flow-nexus:0".into()])
         .unwrap();

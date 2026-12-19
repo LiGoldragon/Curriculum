@@ -63,7 +63,15 @@ and returns those parts and provenance. A named edition scopes lookup to
 its project and ordinal. For each matching reference, prefer its branch,
 then the configured `EditionMainBranch`; within the chosen branch the
 newest matching number wins. Falling back to Main does not change the
-scope of any dependency. A module title spells all three
+scope of any dependency. If only an uneditioned module matches, an
+editioned startup reports `EditionSelection.UneditionedModule`.
+Without a thread edition, non-Main branches are invisible. A reference
+satisfied by two distinct Main editions reports
+`EditionSelection.ConflictingEditions`, regardless of their numbers; a
+workspace projection reports the conflict and omits only that output.
+Admission reads edition identity under the configured `Edition` value
+rule before indexing the module, using the same table as the renderer.
+A module title spells all three
 numbers; the prelude retains the declared name. Startup requires at least one
 SYSTEM module after dependency expansion, else it is refused `NoSystemModule`. Both producers concatenate
 per-flow words and notion records in the supplied flow order and exclude

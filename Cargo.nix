@@ -459,7 +459,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.6.0";
+        version = "0.6.1";
         edition = "2024";
         crateBin = [
           {
@@ -561,7 +561,6 @@ rec {
           {
             name = "protos";
             packageId = "protos";
-            optional = true;
             features = [ "rkyv" ];
           }
           {
@@ -650,7 +649,7 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "signal-curriculum-nexus/datom" "meta-signal-curriculum-nexus/datom" ];
+          "datom" = [ "dep:datom-codec" "signal-curriculum-nexus/datom" "meta-signal-curriculum-nexus/datom" ];
           "text" = [ "datom" "dep:translator-client" "dep:translator-serving" "dep:translator-contract" "translator-client/datom" "translator-serving/text" "shared-translator/text" "signal-curriculum-nexus/translating" "meta-signal-curriculum-nexus/translating" ];
           "watch" = [ "datom" "dep:notify" "dep:tempfile" ];
         };
@@ -1489,13 +1488,13 @@ rec {
       };
       "meta-signal-curriculum-nexus" = rec {
         crateName = "meta-signal-curriculum-nexus";
-        version = "0.2.7";
+        version = "0.2.9";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus";
-          rev = "7a3e143321b3f2e4d1dd6a303a1a4fdedfc81018";
-          sha256 = "0qsiqpxxj3zmxc42k8d1zw5iz0wllw89ydlsqa5rrkwmxy0kqixg";
+          rev = "21e2c87216c3732179c6766d9c89c60948c41e66";
+          sha256 = "1abw9n4047pw6sqqflcri6bhq8hpmliin6cakbh08kbyh0p89msq";
         };
         libName = "meta_signal_curriculum_nexus";
         dependencies = [
@@ -2798,13 +2797,13 @@ rec {
       };
       "signal-curriculum-nexus" = rec {
         crateName = "signal-curriculum-nexus";
-        version = "0.18.0";
+        version = "0.19.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "73f25b5473a0fc70b9fa14233b9360db02e318cd";
-          sha256 = "1cvkq1qnqdv1yri935yv87nxpwm0kr4snvq5805c20y601msilnv";
+          rev = "b7f2339132b6da6b06ded5664b3864e288427e1a";
+          sha256 = "1l37ynl95fx37gncgzmrrk92x529198lg35k3z2c9hfx4lfmw4jf";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [

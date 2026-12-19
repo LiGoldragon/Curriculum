@@ -48,9 +48,7 @@ pub fn compose(
     if roots.is_empty() {
         return Err(invalid_request(RequestFault::NothingSelected));
     }
-    let snapshot = registry
-        .expand_in(scope, roots)
-        .map_err(Refusal::SourceIntegrity)?;
+    let snapshot = registry.expand_in(scope, roots)?;
     let mut system = ModuleContext::default();
     let mut user = ModuleContext::default();
     let mut provenance = Vec::new();

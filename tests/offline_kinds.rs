@@ -1,6 +1,6 @@
 use curriculum::generated::{OfflineContextReply, SkillProjection};
 use datom_codec::{Actualizing, Budget, Potential};
-use std::{fs, process::Command};
+use std::{fs, path::Path, process::Command};
 
 #[test]
 fn offline_requests_use_the_supplied_kind_name_and_projection() {
@@ -36,9 +36,12 @@ fn offline_requests_use_the_supplied_kind_name_and_projection() {
             format!("LegacyHarnessVisibility.{{ {selection} }}"),
         )
         .unwrap();
+        let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("reference");
         let output = Command::new(env!("CARGO_BIN_EXE_curriculum-context-export"))
             .arg(&kinds)
             .arg(&visibility)
+            .arg(reference.join("front-matter.datom"))
+            .arg(reference.join("edition-main-branch.datom"))
             .arg(request)
             .output()
             .unwrap();
@@ -94,7 +97,9 @@ fn offline_requests_use_the_supplied_kind_name_and_projection() {
 
 #[test]
 fn an_unconfigured_kind_does_not_reserve_a_file_or_refuse_the_registry() {
-    use curriculum::registry::{DeclarationFinding, SkillRegistry, offline::kind_configuration};
+    use curriculum::registry::{
+        DeclarationFinding, SkillRegistry, offline::registry_configuration,
+    };
     let temp = tempfile::tempdir().unwrap();
     let roots = ["one", "two", "three"].map(|name| temp.path().join(name));
     for root in &roots {
@@ -108,12 +113,15 @@ fn an_unconfigured_kind_does_not_reserve_a_file_or_refuse_the_registry() {
     .unwrap();
     fs::write(roots[0].join("0.md"), "Still here.\n").unwrap();
     let revisions = ["a", "b", "c"].map(|letter| letter.repeat(40));
-    let kinds = kind_configuration(
+    let configuration = registry_configuration(
         "Kinds.[ { FieldNote System Never } ]",
         "LegacyHarnessVisibility.{ visibility legacy-harness }",
+        include_str!("../reference/front-matter.datom"),
+        include_str!("../reference/edition-main-branch.datom"),
     )
     .unwrap();
-    let registry = SkillRegistry::from_context_repositories(&roots, &revisions, &kinds).unwrap();
+    let registry =
+        SkillRegistry::from_context_repositories(&roots, &revisions, &configuration).unwrap();
     let reports = registry.reports();
     assert_eq!(reports.len(), 1);
     assert_eq!(reports[0].name, "retired:old:0");

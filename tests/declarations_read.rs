@@ -49,8 +49,12 @@ fn invalid_source(failure: SourceFailure, path: &str) -> SourceFault {
     failure.source_fault
 }
 fn read(roots: &[PathBuf; 3]) -> SkillRegistry {
-    SkillRegistry::from_context_repositories(roots, &revisions(), &support::kind_configuration())
-        .unwrap()
+    SkillRegistry::from_context_repositories(
+        roots,
+        &revisions(),
+        &support::registry_configuration(),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -435,8 +439,12 @@ fn duplicate_identity_refuses_instead_of_keeping_one() {
         "[ { { Knowledge topic Number.{ 0 1 0 } } «second/0.1.0.md» } ]\n",
     );
     assert_eq!(
-        SkillRegistry::from_context_repositories(&r, &revisions(), &support::kind_configuration())
-            .unwrap_err(),
+        SkillRegistry::from_context_repositories(
+            &r,
+            &revisions(),
+            &support::registry_configuration()
+        )
+        .unwrap_err(),
         SourceFailure::DuplicateModule(
             "knowledge:topic:0.1.0"
                 .module_identity(&support::kinds())
@@ -501,7 +509,7 @@ fn declaration_version_must_equal_its_file_name() {
     let error = support::refused(SkillRegistry::from_context_repositories(
         &r,
         &revisions(),
-        &support::kind_configuration(),
+        &support::registry_configuration(),
     ));
     assert_eq!(
         invalid_source(error, "psyche/modules.datom"),
@@ -522,9 +530,12 @@ fn declarations_cannot_share_one_source_file() {
         "[ { { Vision first Single.0 } «shared/0.md» }
   { { Vision second Single.0 } «shared/0.md» } ]\n",
     );
-    let error =
-        SkillRegistry::from_context_repositories(&r, &revisions(), &support::kind_configuration())
-            .unwrap_err();
+    let error = SkillRegistry::from_context_repositories(
+        &r,
+        &revisions(),
+        &support::registry_configuration(),
+    )
+    .unwrap_err();
     assert_eq!(
         invalid_source(error, "psyche/modules.datom"),
         SourceFault::SharedSourceFile(SharedSourceFile_Data {
@@ -565,9 +576,12 @@ fn a_bad_module_is_left_out_and_the_rest_is_held() {
         &r[2],
         "[ { { Unconfigured topic Single.0 } «unknown/0.md» } ]\n",
     );
-    let registry =
-        SkillRegistry::from_context_repositories(&r, &revisions(), &support::kind_configuration())
-            .unwrap();
+    let registry = SkillRegistry::from_context_repositories(
+        &r,
+        &revisions(),
+        &support::registry_configuration(),
+    )
+    .unwrap();
     let left_out: Vec<_> = registry
         .reports()
         .iter()
@@ -622,7 +636,7 @@ fn dependencies_naming_the_actual_point_are_cycles() {
             support::refused(SkillRegistry::from_context_repositories(
                 &r,
                 &revisions(),
-                &support::kind_configuration()
+                &support::registry_configuration()
             )),
             SourceFailure::DependencyCycle(identity.module_identity(&support::kinds()).unwrap())
         );

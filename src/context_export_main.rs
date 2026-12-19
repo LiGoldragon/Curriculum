@@ -1,6 +1,7 @@
 //! Offline export of exactly the files admitted by three typed context sources.
-use curriculum::registry::KindConfiguration;
+use curriculum::registry::RegistryConfiguration;
 use curriculum::{SkillRegistry, client::PresentsOutput, registry::offline};
+use signal_curriculum_nexus::Edition;
 use std::{
     collections::BTreeSet,
     env, fs,
@@ -17,6 +18,7 @@ struct Source {
 
 struct CopyPlan {
     identity: String,
+    edition: Option<Edition>,
     revision: String,
     source: PathBuf,
     source_relative: PathBuf,
@@ -87,7 +89,7 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(PathBuf, [Sourc
     ] = arguments.as_slice()
     else {
         return Err(
-            "usage: curriculum-context-export KINDS LEGACY-HARNESS-VISIBILITY OUTPUT NAME ROOT REVISION NAME ROOT REVISION NAME ROOT REVISION"
+            "usage: curriculum-context-export KINDS LEGACY-HARNESS-VISIBILITY FRONT-MATTER EDITION-MAIN-BRANCH OUTPUT NAME ROOT REVISION NAME ROOT REVISION NAME ROOT REVISION"
                 .into(),
         );
     };
@@ -116,10 +118,13 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(PathBuf, [Sourc
     Ok((output, sources))
 }
 
-fn plan(sources: &[Source; 3], kinds: &KindConfiguration) -> Result<Vec<CopyPlan>, String> {
+fn plan(
+    sources: &[Source; 3],
+    configuration: &RegistryConfiguration,
+) -> Result<Vec<CopyPlan>, String> {
     let roots = sources.each_ref().map(|source| source.root.clone());
     let revisions = sources.each_ref().map(|source| source.revision.clone());
-    let registry = SkillRegistry::from_context_repositories(&roots, &revisions, kinds)
+    let registry = SkillRegistry::from_context_repositories(&roots, &revisions, configuration)
         .map_err(|failure| failure.datom_text())?;
     if let Some(report) = registry.reports().first() {
         return Err(format!("declaration was not admitted: {report}"));
@@ -183,6 +188,7 @@ fn plan(sources: &[Source; 3], kinds: &KindConfiguration) -> Result<Vec<CopyPlan
             }
             Ok(CopyPlan {
                 identity,
+                edition: module.identity().edition_option.clone(),
                 revision: sources[*index].revision.clone(),
                 source,
                 source_relative: relative,
@@ -190,7 +196,10 @@ fn plan(sources: &[Source; 3], kinds: &KindConfiguration) -> Result<Vec<CopyPlan
             })
         })
         .collect::<Result<_, _>>()?;
-    plans.sort_by(|left, right| left.identity.cmp(&right.identity));
+    plans.sort_by(|left, right| {
+        (&left.identity, &left.relative_destination)
+            .cmp(&(&right.identity, &right.relative_destination))
+    });
     for plan in &plans {
         if plans
             .iter()
@@ -245,12 +254,18 @@ fn export(output: &Path, plans: &[CopyPlan]) -> Result<(), String> {
         let inventory = plans
             .iter()
             .map(|plan| {
-                format!(
-                    "{} {} {}\n",
+                let mut line = format!(
+                    "{} {} {}",
                     plan.identity,
                     plan.revision,
                     plan.source_relative.to_string_lossy()
-                )
+                );
+                if let Some(edition) = &plan.edition {
+                    line.push(' ');
+                    line.push_str(&edition.datom_text());
+                }
+                line.push('\n');
+                line
             })
             .collect::<String>();
         fs::write(scratch.join("modules"), inventory)
@@ -272,10 +287,10 @@ fn export(output: &Path, plans: &[CopyPlan]) -> Result<(), String> {
 
 fn run(
     arguments: impl IntoIterator<Item = String>,
-    kinds: &KindConfiguration,
+    configuration: &RegistryConfiguration,
 ) -> Result<(), String> {
     let (output, sources) = parse(arguments)?;
-    let plan = plan(&sources, kinds)?;
+    let plan = plan(&sources, configuration)?;
     for source in &sources {
         let root = fs::canonicalize(&source.root).map_err(|error| error.to_string())?;
         if output.starts_with(&root) || root.starts_with(&output) {
@@ -298,13 +313,20 @@ fn execute() -> Result<(), String> {
     };
     let kinds = setting("Kinds")?;
     let legacy_harness_visibility = setting("LegacyHarnessVisibility")?;
-    let kinds = offline::kind_configuration(&kinds, &legacy_harness_visibility)?;
+    let front_matter = setting("FrontMatter")?;
+    let edition_main_branch = setting("EditionMainBranch")?;
+    let configuration = offline::registry_configuration(
+        &kinds,
+        &legacy_harness_visibility,
+        &front_matter,
+        &edition_main_branch,
+    )?;
     let arguments: Vec<_> = arguments.collect();
     if let [request] = arguments.as_slice() {
-        println!("{}", offline::run(request, &kinds)?);
+        println!("{}", offline::run(request, &configuration)?);
         Ok(())
     } else {
-        run(arguments, &kinds)
+        run(arguments, &configuration)
     }
 }
 

@@ -70,7 +70,7 @@ fn removed_and_reference_only_declaration_forms_refuse_even_with_present_files()
             SkillRegistry::from_context_repositories(
                 &r,
                 &revisions(),
-                &support::kind_configuration()
+                &support::registry_configuration()
             )
             .is_err(),
             "{version}"
@@ -95,7 +95,7 @@ fn a_source_without_readable_declarations_refuses() {
             SkillRegistry::from_context_repositories(
                 &r,
                 &revisions(),
-                &support::kind_configuration()
+                &support::registry_configuration()
             )
             .is_err(),
             "{declarations:?}"

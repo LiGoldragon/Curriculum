@@ -48,10 +48,9 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
     let registry = SkillRegistry::from_context_repositories(
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-        &support::kind_configuration(),
+        &support::registry_configuration(),
     )
-    .unwrap()
-    .with_front_matter(support::front_matter());
+    .unwrap();
     let name = "state:hosts:0";
     let identity = name.module_identity(&support::kinds()).unwrap();
     assert_eq!(identity.module_kind, ModuleKind("State".into()));

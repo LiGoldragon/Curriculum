@@ -6,6 +6,15 @@
 //! `~/.config/nexus/curriculum.datom` when that variable is unset.
 
 use nexus_exchange::{ComponentName, ComponentTitle, Named};
+use protos::DelimiterGlyph;
+
+/// A nonempty Datom bare string without control characters, as edition names require.
+pub(crate) fn bare_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.chars().any(|character| {
+            character.is_control() || character.is_whitespace() || character.is_protos_delimiter()
+        })
+}
 
 /// The Curriculum Nexus, as the shared serving names it.
 pub struct CurriculumNexus;

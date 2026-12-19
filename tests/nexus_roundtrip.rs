@@ -33,8 +33,8 @@ use sha2::{Digest, Sha256};
 use shared_translator::{Place, PlaceName, Runtime, State};
 use signal::FrameCapacity;
 use signal_curriculum_nexus::{
-    IntegrityFailure, ModuleFault, ModuleSelector, Output, Refusal, RegistryFailure, RequestFault,
-    TemplateFault,
+    BranchName, EditionSelectionFailure, IntegrityFailure, ModuleFault, ModuleSelector, Output,
+    Refusal, RegistryFailure, RequestFault, TemplateFault,
 };
 use translator_client::{ClientConfiguration, ConfigurationFile, ConfigurationLocating as _};
 use translator_serving::{Budgeting as _, ValidTextBudget};
@@ -976,10 +976,24 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
 
 #[test]
 fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
-    use signal_curriculum_nexus::{BranchName, Edition, Ordinal, Project};
+    use signal_curriculum_nexus::{Edition, Ordinal, Project};
 
     let scratch = Scratch::made();
-    scratch.deployed(&scratch.settings());
+    let edition_key = "release-line";
+    let mut settings = scratch.settings();
+    let rules = settings
+        .iter_mut()
+        .find_map(|setting| match setting {
+            meta::Set::FrontMatter(rules) => Some(rules),
+            _ => None,
+        })
+        .expect("the fixture configures front matter");
+    rules
+        .iter_mut()
+        .find(|rule| rule.front_matter_value == meta::FrontMatterValue::Edition)
+        .expect("the fixture configures the edition row")
+        .front_matter_key = meta::FrontMatterKey(edition_key.into());
+    scratch.deployed(&settings);
     let [psyche, _, _] = scratch.roots();
     let mut declarations = String::from("[\n");
     for (kind, name, number, path, edition, dependencies) in [
@@ -1054,7 +1068,7 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
         ));
         let body = match edition {
             Some(edition) => format!(
-                "---\nedition: \"{{ {edition} }}\"\ndependencies: [{dependencies}]\n---\n{path}\n"
+                "---\n{edition_key}: \"{{ {edition} }}\"\ndependencies: [{dependencies}]\n---\n{path}\n"
             ),
             None => format!("{path}\n"),
         };
@@ -1097,6 +1111,18 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
         identities,
         std::collections::HashSet::from([None, Some(edition("Trunk")), Some(edition("Topic"))])
     );
+    let before = scratch.observed();
+    let invalid = BranchName("Project default".into());
+    assert_eq!(
+        scratch.configured(
+            Some(before.configuration_revision.0),
+            meta::Set::EditionMainBranch(invalid.clone())
+        ),
+        meta::Output::ConfigureRefused(meta::ConfigurationRefusal::InvalidEditionMainBranch(
+            invalid
+        ))
+    );
+    assert_eq!(scratch.observed(), before);
     assert!(matches!(
         scratch.configured(
             None,
@@ -1188,6 +1214,154 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
             signal_curriculum_nexus::SourceFailure::DuplicateModule(identity)
         )) if identity.edition_option == Some(edition("Topic"))
     ));
+}
+
+fn intent_startups(subject: &str, edition: &str) -> [String; 2] {
+    [
+        format!(
+            "ComposeStartup.{{ {{ Code Curriculum }} Codex [ {{ Intent {subject} Single.1 }} ] [] [] {edition} }}"
+        ),
+        format!(
+            "ComposeMatchedStartup.{{ {{ Code Curriculum }} Codex [ {{ intent:{subject}:1 System }} ] [] {edition} }}"
+        ),
+    ]
+}
+
+#[test]
+fn edition_selection_refuses_ambiguous_main_names_and_uneditioned_dependencies() {
+    let scratch = Scratch::made();
+    let [psyche, _, _] = scratch.roots();
+    for (subject, number, path, edition, dependency) in [
+        (
+            "main-only",
+            "1 0 0",
+            "main/1.0.0.md",
+            Some("Nexus First Main"),
+            "",
+        ),
+        (
+            "main-only",
+            "1 2 0",
+            "other/1.2.0.md",
+            Some("Nexus First Other"),
+            "",
+        ),
+        (
+            "foreign",
+            "1 0 0",
+            "foreign/1.0.0.md",
+            Some("Nexus First Other"),
+            "",
+        ),
+        ("legacy-only", "1 0 0", "legacy/1.0.0.md", None, ""),
+        (
+            "branch-context",
+            "1 0 0",
+            "branch-context/1.0.0.md",
+            Some("Nexus First Topic"),
+            "intent:legacy-only:1",
+        ),
+        (
+            "same-point",
+            "1 0 0",
+            "same-first/1.0.0.md",
+            Some("Nexus First Main"),
+            "",
+        ),
+        (
+            "same-point",
+            "1 0 0",
+            "same-second/1.0.0.md",
+            Some("Nexus Second Main"),
+            "",
+        ),
+        (
+            "two-points",
+            "1 0 0",
+            "older/1.0.0.md",
+            Some("Nexus First Main"),
+            "",
+        ),
+        (
+            "two-points",
+            "1 1 0",
+            "newer/1.1.0.md",
+            Some("Nexus Second Main"),
+            "",
+        ),
+        (
+            "ambiguous-context",
+            "1 0 0",
+            "ambiguous-context/1.0.0.md",
+            None,
+            "intent:two-points:1",
+        ),
+    ] {
+        let header = edition.map_or_else(String::new, |edition| {
+            format!("edition: \"{{ {edition} }}\"\n")
+        });
+        written(
+            psyche.join(path),
+            format!("---\n{header}dependencies: [{dependency}]\n---\n{path}\n"),
+        );
+        scratch.declared(&format!(
+            "{{ {{ Intent {subject} Number.{{ {number} }} }} {path} }}"
+        ));
+    }
+    let mut settings = scratch.settings();
+    settings.push(decoded(include_str!(
+        "../reference/edition-main-branch.datom"
+    )));
+    scratch.deployed(&settings);
+    let sockets = scratch.sockets();
+    let _pair = Pair::started(
+        &scratch,
+        &[
+            &sockets.meta,
+            &sockets.public,
+            &sockets.translator,
+            &sockets.meta_translator,
+        ],
+    );
+
+    for request in intent_startups("main-only", "None") {
+        let response = scratch.typed(&request);
+        let provenance = match &response {
+            Output::StartupComposed(value) => &value.context_provenance_vector[0],
+            Output::MatchedStartupComposed(value) => &value.system_parts.0[0].context_provenance,
+            other => panic!("the one visible Main edition composes, not {other:?}"),
+        };
+        assert_eq!(provenance.source_relative_path.0, "main/1.0.0.md");
+    }
+    let topic = "Some.{ Nexus First Topic }";
+    for edition in ["None", topic] {
+        for request in intent_startups("foreign", edition) {
+            assert_eq!(
+                scratch.rejected(&request),
+                Refusal::UnknownModule(support::reference("intent:foreign:1"))
+            );
+        }
+    }
+    let legacy = Refusal::EditionSelection(EditionSelectionFailure::UneditionedModule(
+        support::reference("intent:legacy-only:1"),
+    ));
+    for subject in ["legacy-only", "branch-context"] {
+        for request in intent_startups(subject, topic) {
+            assert_eq!(scratch.rejected(&request), legacy, "{request}");
+        }
+    }
+    for (subject, conflicting) in [
+        ("same-point", "intent:same-point:1"),
+        ("two-points", "intent:two-points:1"),
+        ("ambiguous-context", "intent:two-points:1"),
+    ] {
+        let refusal = Refusal::EditionSelection(EditionSelectionFailure::ConflictingEditions(
+            support::reference(conflicting),
+        ));
+        for request in intent_startups(subject, "None") {
+            assert_eq!(scratch.rejected(&request), refusal, "{request}");
+        }
+    }
 }
 
 #[test]

@@ -111,7 +111,7 @@ fn roots_that_overlap_or_cannot_be_resolved_are_refused_by_the_root() {
             SkillRegistry::from_context_repositories(
                 &roots,
                 &revisions,
-                &support::kind_configuration()
+                &support::registry_configuration()
             )
             .err()
             .unwrap(),
@@ -130,7 +130,7 @@ fn roots_that_overlap_or_cannot_be_resolved_are_refused_by_the_root() {
             SkillRegistry::from_context_repositories(
                 &roots,
                 &revisions,
-                &support::kind_configuration()
+                &support::registry_configuration()
             )
             .err()
             .unwrap(),
@@ -145,7 +145,7 @@ fn roots_that_overlap_or_cannot_be_resolved_are_refused_by_the_root() {
             SkillRegistry::from_context_repositories(
                 &sources.roots,
                 &revisions,
-                &support::kind_configuration()
+                &support::registry_configuration()
             )
             .err()
             .unwrap(),

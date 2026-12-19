@@ -29,6 +29,26 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.6.1: configured admission and edition selection refusals
+
+Use ordinary Signal 0.19.0 and Meta Signal 0.2.9 together. The
+configured front-matter row naming `Edition` determines the identity key
+at admission. `EditionMainBranch` accepts the same bare names as that
+row. Seed it from `reference/edition-main-branch.datom` with the pair;
+the Matrix format and prior settings remain unchanged.
+
+An editionless caller sees Main edition modules and no non-Main edition
+modules. When two distinct Main editions satisfy its reference, selection
+refuses rather than ranking those editions by version or source order.
+An editioned startup that would have to use an uneditioned module also
+refuses, separately. The same rules apply through dependencies.
+
+The watcher takes the Main-branch setting file after the FrontMatter
+file. It reports conflicting edition outputs and projects the rest.
+Both context-export modes require FrontMatter and Main-branch files
+after the kinds and visibility files. Editioned inventory rows append
+the edition Datom; uneditioned rows are unchanged.
+
 ## 0.6.0: edition identity and startup lookup
 
 Use ordinary Signal 0.18.0 and Meta Signal 0.2.7. An optional typed edition

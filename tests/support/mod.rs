@@ -125,6 +125,35 @@ pub fn kind_configuration() -> curriculum::registry::KindConfiguration {
     }
 }
 
+/// Fixture admissions use the reference tables together.
+pub fn registry_configuration() -> curriculum::registry::RegistryConfiguration {
+    #[cfg(feature = "datom")]
+    let (front_matter, edition_main_branch) = (
+        front_matter(),
+        Some(
+            curriculum::registry::offline::read_edition_main_branch(include_str!(
+                "../../reference/edition-main-branch.datom"
+            ))
+            .unwrap(),
+        ),
+    );
+    #[cfg(not(feature = "datom"))]
+    let (front_matter, edition_main_branch) = (Vec::new(), None);
+    curriculum::registry::RegistryConfiguration {
+        kinds: kind_configuration(),
+        front_matter,
+        edition_main_branch,
+    }
+}
+
+#[cfg(feature = "datom")]
+pub fn front_matter() -> Vec<meta_signal_curriculum_nexus::FrontMatterRule> {
+    curriculum::registry::offline::read_front_matter(include_str!(
+        "../../reference/front-matter.datom"
+    ))
+    .unwrap()
+}
+
 /// The reference legacy harness visibility, read as plain text; under
 /// `datom`, `reference_tables` holds it to the crate's own reader.
 pub fn legacy_harness_visibility() -> meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {

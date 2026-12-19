@@ -1,7 +1,7 @@
 //! Inspect or bind the registry from one caller-pinned source cohort.
 use super::{
     DeclarationFinding, DeclarationReport, FaultsHeldModule, KindConfiguration, NamesSourcePath,
-    SkillEntry, SkillRegistry,
+    RegistryConfiguration, SkillEntry, SkillRegistry,
 };
 use crate::{
     client::{BudgetedActualizing, DatomFaulting, PresentsOutput},
@@ -16,7 +16,7 @@ use meta_signal_curriculum_nexus::{
     FrontMatterRule, KindDeclaration, LegacyHarnessVisibility_Data, Set,
 };
 use signal_curriculum_nexus::{
-    ModuleFault, ModuleFile, ModuleSelector, Refusal, SourceFailure, SourcePath,
+    BranchName, ModuleFault, ModuleFile, ModuleSelector, Refusal, SourceFailure, SourcePath,
     SourceRelativePath, SourceSha256,
 };
 use std::{collections::HashSet, path::PathBuf};
@@ -105,6 +105,14 @@ pub fn read_legacy_harness_visibility(text: &str) -> Result<LegacyHarnessVisibil
     }
 }
 
+pub fn read_edition_main_branch(text: &str) -> Result<BranchName, String> {
+    match read_setting(text)? {
+        Set::EditionMainBranch(branch) if crate::naming::bare_name(&branch.0) => Ok(branch),
+        Set::EditionMainBranch(branch) => Err(format!("invalid EditionMainBranch: {:?}", branch.0)),
+        _ => Err("expected the EditionMainBranch setting".into()),
+    }
+}
+
 /// The kind configuration from the texts of the Kinds and
 /// LegacyHarnessVisibility settings.
 pub fn kind_configuration(
@@ -117,23 +125,39 @@ pub fn kind_configuration(
     })
 }
 
-pub fn run(request: &str, kinds: &KindConfiguration) -> Result<String, String> {
+pub fn registry_configuration(
+    kinds: &str,
+    visibility: &str,
+    front_matter: &str,
+    edition_main_branch: &str,
+) -> Result<RegistryConfiguration, String> {
+    Ok(RegistryConfiguration {
+        kinds: kind_configuration(kinds, visibility)?,
+        front_matter: read_front_matter(front_matter)?,
+        edition_main_branch: Some(read_edition_main_branch(edition_main_branch)?),
+    })
+}
+
+pub fn run(request: &str, configuration: &RegistryConfiguration) -> Result<String, String> {
     Potential::<OfflineContextRequest>::from(request)
         .actualize_with_limit(i64::try_from(request.len()).map_err(|error| error.to_string())?)
         .map_err(|error| error.datom_fault().to_string())
         .and_then(|request| {
             request
-                .answer(kinds)
+                .answer(configuration)
                 .map_err(|failure| failure.datom_text())
         })
         .map(|reply| reply.datom_text())
 }
 
 impl OfflineContextRequest {
-    pub fn answer(self, kinds: &KindConfiguration) -> Result<OfflineContextReply, OfflineFailure> {
+    pub fn answer(
+        self,
+        configuration: &RegistryConfiguration,
+    ) -> Result<OfflineContextReply, OfflineFailure> {
         match self {
             Self::Inspect(snapshots) => {
-                let context = PinnedContext::open(snapshots, kinds)?;
+                let context = PinnedContext::open(snapshots, configuration)?;
                 let modules = context
                     .registry
                     .admitted_sources()
@@ -144,7 +168,7 @@ impl OfflineContextRequest {
                 Ok(OfflineContextReply::Inspected(modules))
             }
             Self::Resolve(selection) => {
-                let context = PinnedContext::open(selection.context_snapshots, kinds)?;
+                let context = PinnedContext::open(selection.context_snapshots, configuration)?;
                 let selections = selection
                     .module_selector_vector
                     .into_iter()
@@ -174,7 +198,10 @@ struct PinnedContext {
 }
 
 impl PinnedContext {
-    fn open(source: ContextSnapshots, kinds: &KindConfiguration) -> Result<Self, OfflineFailure> {
+    fn open(
+        source: ContextSnapshots,
+        configuration: &RegistryConfiguration,
+    ) -> Result<Self, OfflineFailure> {
         let snapshots = [
             source.first_repository_snapshot,
             source.second_repository_snapshot,
@@ -196,7 +223,7 @@ impl PinnedContext {
         let revisions = snapshots
             .each_ref()
             .map(|snapshot| snapshot.source_revision.0.clone());
-        let registry = SkillRegistry::from_context_repositories(&roots, &revisions, kinds)
+        let registry = SkillRegistry::from_context_repositories(&roots, &revisions, configuration)
             .map_err(OfflineFailure::Source)?;
         if let Some(report) = registry.reports().first() {
             return Err(OfflineFailure::Unadmitted(report.into()));

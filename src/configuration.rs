@@ -9,13 +9,14 @@
 use std::path::PathBuf;
 
 use meta_signal_curriculum_nexus::{
-    ConfigurationRevision, CurrentConfiguration, FrontMatterRule, Path, Readiness, Set,
+    ConfigurationRefusal, ConfigurationRevision, CurrentConfiguration, Path, Readiness, Set,
     SettingName, StaleRevision,
 };
 
 use crate::emission::RefreshProgram;
 pub use crate::matrix::StoredConfiguration;
-use crate::registry::{KindConfiguration, SourceConfiguration};
+use crate::naming::bare_name;
+use crate::registry::{KindConfiguration, RegistryConfiguration, SourceConfiguration};
 
 /// The settings a Ready configuration holds, in `SettingName` order.
 const REQUIRED: [SettingName; 8] = [
@@ -81,13 +82,13 @@ pub trait Configuring: Sized {
     fn unset() -> Self;
 
     /// This configuration with `set` applied at the next revision, when
-    /// `expected` is none or the revision it is at; otherwise the stale
-    /// revision, and nothing applied.
+    /// `expected` is none or the revision it is at and the setting is valid;
+    /// otherwise a refusal, and nothing applied.
     fn configured(
         &self,
         expected: Option<ConfigurationRevision>,
         set: Set,
-    ) -> Result<Self, StaleRevision>;
+    ) -> Result<Self, ConfigurationRefusal>;
 
     /// Ready when every required setting is set; otherwise awaiting those
     /// that are not, in `SettingName` order.
@@ -106,9 +107,6 @@ pub trait Configuring: Sized {
 
     /// The roles file, when one is set.
     fn roles_file(&self) -> Option<PathBuf>;
-
-    /// The rules for admitting authored front matter, when set.
-    fn front_matter(&self) -> Option<&[FrontMatterRule]>;
 }
 
 impl Configuring for StoredConfiguration {
@@ -123,15 +121,22 @@ impl Configuring for StoredConfiguration {
         &self,
         expected: Option<ConfigurationRevision>,
         set: Set,
-    ) -> Result<Self, StaleRevision> {
+    ) -> Result<Self, ConfigurationRefusal> {
         if expected
             .as_ref()
             .is_some_and(|revision| *revision != self.configuration_revision)
         {
-            return Err(StaleRevision {
+            return Err(ConfigurationRefusal::StaleRevision(StaleRevision {
                 configuration_revision_option: expected,
                 configuration_revision: self.configuration_revision,
-            });
+            }));
+        }
+        if let Set::EditionMainBranch(branch) = &set
+            && !bare_name(&branch.0)
+        {
+            return Err(ConfigurationRefusal::InvalidEditionMainBranch(
+                branch.clone(),
+            ));
         }
         let name = set.setting_name();
         let mut set_vector: Vec<Set> = self
@@ -185,6 +190,7 @@ impl Configuring for StoredConfiguration {
         let mut refresh = None;
         let mut kinds = None;
         let mut legacy_harness_visibility = None;
+        let mut front_matter = None;
         let mut edition_main_branch = None;
         for set in &self.set_vector {
             match set {
@@ -199,16 +205,20 @@ impl Configuring for StoredConfiguration {
                     legacy_harness_visibility = Some(selection.clone())
                 }
                 Set::EditionMainBranch(branch) => edition_main_branch = Some(branch.clone()),
-                Set::RecordsDirectory(_) | Set::RolesFile(_) | Set::FrontMatter(_) => {}
+                Set::FrontMatter(rules) => front_matter = Some(rules.clone()),
+                Set::RecordsDirectory(_) | Set::RolesFile(_) => {}
             }
         }
         Some(SourceConfiguration {
             roots: [psyche?, mind?, field?],
             refresh_program: refresh?,
-            edition_main_branch,
-            kind_configuration: KindConfiguration {
-                kinds: kinds?,
-                legacy_harness_visibility: legacy_harness_visibility?,
+            registry_configuration: RegistryConfiguration {
+                kinds: KindConfiguration {
+                    kinds: kinds?,
+                    legacy_harness_visibility: legacy_harness_visibility?,
+                },
+                front_matter: front_matter?,
+                edition_main_branch,
             },
         })
     }
@@ -223,12 +233,6 @@ impl Configuring for StoredConfiguration {
     fn roles_file(&self) -> Option<PathBuf> {
         self.set_vector.iter().find_map(|set| match set {
             Set::RolesFile(Some(path)) => Some(path.buf()),
-            _ => None,
-        })
-    }
-    fn front_matter(&self) -> Option<&[FrontMatterRule]> {
-        self.set_vector.iter().find_map(|set| match set {
-            Set::FrontMatter(rules) => Some(rules.as_slice()),
             _ => None,
         })
     }
@@ -320,10 +324,13 @@ mod tests {
             Some(SourceConfiguration {
                 roots: ["/psyche", "/mind", "/field"].map(PathBuf::from),
                 refresh_program: RefreshProgram("/refresh".into()),
-                edition_main_branch: None,
-                kind_configuration: KindConfiguration {
-                    kinds: vec![],
-                    legacy_harness_visibility: visibility(),
+                registry_configuration: RegistryConfiguration {
+                    edition_main_branch: None,
+                    front_matter: vec![],
+                    kinds: KindConfiguration {
+                        kinds: vec![],
+                        legacy_harness_visibility: visibility(),
+                    },
                 },
             })
         );
@@ -348,10 +355,10 @@ mod tests {
                 Some(ConfigurationRevision(0)),
                 Set::FieldContext(path("/field"))
             ),
-            Err(StaleRevision {
+            Err(ConfigurationRefusal::StaleRevision(StaleRevision {
                 configuration_revision_option: Some(ConfigurationRevision(0)),
                 configuration_revision: ConfigurationRevision(1),
-            })
+            }))
         );
         let next = configuration
             .configured(

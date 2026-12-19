@@ -315,7 +315,7 @@ fn role_prefixes_select_one_point_and_keep_the_authored_markers() {
     let registry = SkillRegistry::from_context_repositories(
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-        &support::kind_configuration(),
+        &support::registry_configuration(),
     )
     .unwrap();
     let roles = support::roles(

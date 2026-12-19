@@ -46,9 +46,7 @@ pub(crate) fn instructions<'source>(
         if !keys.insert(key) {
             return Err(FrontmatterFault::DuplicateKey);
         }
-        let rule = rules
-            .iter()
-            .find(|rule| rule.front_matter_key.0 == key)
+        let rule = front_matter_rule(rules, key)
             .filter(|rule| match &rule.front_matter_value {
                 FrontMatterValue::AnyValue => true,
                 FrontMatterValue::OneOf(values) => values.iter().any(|kept| kept == value.trim()),
@@ -60,13 +58,24 @@ pub(crate) fn instructions<'source>(
     Ok(body)
 }
 
+fn front_matter_rule<'a>(rules: &'a [FrontMatterRule], key: &str) -> Option<&'a FrontMatterRule> {
+    rules.iter().find(|rule| rule.front_matter_key.0 == key)
+}
+
 /// The optional edition is an identity field of the authored source, like
 /// the declaration's number. Read it before indexing or resolving the module.
-pub(crate) fn declared_edition(header: &str) -> Result<Option<Edition>, FrontmatterFault> {
+pub(crate) fn declared_edition(
+    header: &str,
+    rules: &[FrontMatterRule],
+) -> Result<Option<Edition>, FrontmatterFault> {
     let mut editions = header
         .lines()
+        .filter(|line| !line.starts_with([' ', '\t', '#']))
         .filter_map(|line| line.split_once(':'))
-        .filter(|(key, _)| *key == "edition");
+        .filter(|(key, _)| {
+            front_matter_rule(rules, key)
+                .is_some_and(|rule| rule.front_matter_value == FrontMatterValue::Edition)
+        });
     let declaration = editions.next();
     if editions.next().is_some() {
         return Err(FrontmatterFault::DuplicateKey);
@@ -89,24 +98,17 @@ fn typed_edition(_: &str) -> Option<Edition> {
 #[cfg(feature = "datom")]
 fn typed_edition(raw: &str) -> Option<Edition> {
     use crate::client::BudgetedActualizing;
-    use datom_codec::{Datomizable, Potential};
-    use protos::{Protos, Protosizable};
+    use crate::naming::bare_name;
+    use datom_codec::Potential;
 
     let Ok(FrontMatterScalar::Quoted(value)) = FrontMatterScalar::parse(raw) else {
         return None;
     };
     let limit = i64::try_from(value.len()).ok()?;
-    let name = |value: &String| {
-        !value.chars().any(char::is_control)
-            && matches!(
-                value.clone().datomize(vec![]).protosize(),
-                Protos::Bare { .. }
-            )
-    };
     Potential::<Edition>::from(value.as_str())
         .actualize_with_limit(limit)
         .ok()
-        .filter(|edition| name(&edition.project.0) && name(&edition.branch_name.0))
+        .filter(|edition| bare_name(&edition.project.0) && bare_name(&edition.branch_name.0))
 }
 
 /// Empty means the source leaves placement to its explicit consumer contract.

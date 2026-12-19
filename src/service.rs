@@ -38,9 +38,7 @@ impl Curriculum {
             .iter()
             .map(|reference| self.registry.resolve_held(reference))
             .collect::<Result<Vec<_>, _>>()?;
-        self.registry
-            .expand_bindings(selected)
-            .map_err(Refusal::SourceIntegrity)
+        self.registry.expand_bindings(selected)
     }
 }
 
@@ -154,7 +152,7 @@ mod refusals {
         let registry = SkillRegistry::from_context_repositories(
             &roots,
             &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-            &crate::registry::test_kind_configuration(),
+            &crate::registry::test_registry_configuration(),
         )
         .unwrap();
         let records_root = tmp.path().to_owned();

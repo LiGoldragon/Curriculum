@@ -218,15 +218,22 @@ impl Starting for Store {
         {
             return Ok(configuration);
         }
-        let first = match place.deployment().sets() {
-            Ok(sets) => sets.unwrap_or_default().into_iter().fold(
-                StoredConfiguration::unset(),
-                |configuration, set| {
-                    configuration
-                        .configured(None, set)
-                        .expect("a set with no revision expected is never stale")
-                },
-            ),
+        let seed = place
+            .deployment()
+            .sets()
+            .map_err(|fault| fault.to_string())
+            .and_then(|sets| {
+                sets.unwrap_or_default().into_iter().try_fold(
+                    StoredConfiguration::unset(),
+                    |configuration, set| {
+                        configuration
+                            .configured(None, set)
+                            .map_err(|fault| format!("{fault:?}"))
+                    },
+                )
+            });
+        let first = match seed {
+            Ok(configuration) => configuration,
             Err(fault) => {
                 eprintln!("Curriculum keeps no configuration: {fault}");
                 return Ok(StoredConfiguration::unset());
@@ -274,7 +281,7 @@ impl Daemon {
 
     /// The answer to one public input, from the registry read for it.
     fn registry_answer(&self, input: Input) -> Output {
-        let (sources, records_root, roles, front_matter) = {
+        let (sources, records_root, roles) = {
             let held = self.held();
             (
                 held.configuration
@@ -284,12 +291,6 @@ impl Daemon {
                     .records_directory()
                     .expect("the public socket is published only once the records are set"),
                 Arc::clone(&held.roles),
-                held.configuration
-                    .front_matter()
-                    .expect(
-                        "the public socket is published only once the front matter table is set",
-                    )
-                    .to_vec(),
             )
         };
         let mut reading = self.reading();
@@ -299,7 +300,7 @@ impl Daemon {
                 let models = ModelTable::read(&registry, &roles);
                 reading.models.reported(models.findings());
                 input.answer(&Curriculum {
-                    registry: registry.with_front_matter(front_matter),
+                    registry,
                     roles,
                     models,
                     records_root,
@@ -406,9 +407,7 @@ impl meta::Answering for Daemon {
         let next = held
             .configuration
             .configured(request.configuration_revision_option, request.set.clone())
-            .map_err(|stale| {
-                meta::Output::ConfigureRefused(ConfigurationRefusal::StaleRevision(stale))
-            })?;
+            .map_err(meta::Output::ConfigureRefused)?;
         // A configuration made Ready is answered Ready only with the public
         // socket published, so the socket is bound before anything is kept.
         let staged = match (held.publication, next.readiness()) {

@@ -44,9 +44,8 @@ mod declarations_and_startup {
             SkillRegistry::from_context_repositories(
                 &self.roots,
                 &["a", "b", "c"].map(|hex| hex.repeat(40)),
-                &support::kind_configuration(),
+                &support::registry_configuration(),
             )
-            .map(|registry| registry.with_front_matter(crate::support::front_matter()))
         }
     }
 

@@ -128,10 +128,12 @@ fn quoted_datoms_and_legacy_lists_share_selector_resolution() {
     )
     .unwrap();
     support::declare(&r[2]);
-    let registry =
-        SkillRegistry::from_context_repositories(&r, &revisions(), &support::kind_configuration())
-            .unwrap()
-            .with_front_matter(support::front_matter());
+    let registry = SkillRegistry::from_context_repositories(
+        &r,
+        &revisions(),
+        &support::registry_configuration(),
+    )
+    .unwrap();
     let selected = registry
         .resolved_sources(&["knowledge:consumer:0".into()])
         .unwrap();

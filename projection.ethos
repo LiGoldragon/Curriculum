@@ -21,10 +21,11 @@ Library
   KindsFile.String
   LegacyHarnessVisibilityFile.String
   FrontMatterFile.String
+  EditionMainBranchFile.String
   RolesFile.String
   CandidateParent.String
   WorkspaceWatchConfiguration.{ GitExecutable ContextCheckouts
-                                 KindsFile LegacyHarnessVisibilityFile FrontMatterFile RolesFile
+                                 KindsFile LegacyHarnessVisibilityFile FrontMatterFile EditionMainBranchFile RolesFile
                                  CandidateParent ⟦ RoleProjection ⟧ }
   CandidateDirectory.String
   PsycheRevision.SourceRevision

@@ -30,7 +30,7 @@ use crate::{
         WatchEvent, WatchRefusal, WorkspaceWatchConfiguration,
     },
     registry::{
-        KindConfiguration, offline,
+        RegistryConfiguration, offline,
         workspace::{WorkspaceFailure, WorkspaceProjector},
     },
     roles::{self, HeldRoles},
@@ -39,8 +39,7 @@ use crate::{
 struct WorkspaceWatch {
     git: Git,
     sources: [BeliefRef; 3],
-    kinds: KindConfiguration,
-    front_matter: Vec<meta_signal_curriculum_nexus::FrontMatterRule>,
+    registry_configuration: RegistryConfiguration,
     roles: HeldRoles,
     projections: Vec<crate::projection_types::RoleProjection>,
     candidate_parent: PathBuf,
@@ -77,18 +76,19 @@ impl WorkspaceWatch {
         ];
         let loaded =
             |file: &str| fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
-        let kinds = offline::kind_configuration(
+        let registry_configuration = offline::registry_configuration(
             &loaded(&configuration.kinds_file.0)?,
             &loaded(&configuration.legacy_harness_visibility_file.0)?,
+            &loaded(&configuration.front_matter_file.0)?,
+            &loaded(&configuration.edition_main_branch_file.0)?,
         )?;
         let roles = HeldRoles::loaded(Some(Path::new(&configuration.roles_file.0)));
         roles.declared().map_err(|error| error.datom_text())?;
         Ok(Self {
             git,
             sources,
-            kinds,
+            registry_configuration,
             roles,
-            front_matter: offline::read_front_matter(&loaded(&configuration.front_matter_file.0)?)?,
             projections: configuration.role_projection_vector,
             candidate_parent: fs::canonicalize(&configuration.candidate_parent.0).map_err(
                 |error| {
@@ -137,9 +137,12 @@ impl WorkspaceWatch {
             .each_ref()
             .map(|directory| directory.path().to_owned());
         let revisions = revisions.map(|revision| revision.0.clone());
-        let registry = SkillRegistry::from_context_repositories(&roots, &revisions, &self.kinds)
-            .map_err(WatchRefusal::Registry)?
-            .with_front_matter(self.front_matter.clone());
+        let registry = SkillRegistry::from_context_repositories(
+            &roots,
+            &revisions,
+            &self.registry_configuration,
+        )
+        .map_err(WatchRefusal::Registry)?;
         for finding in registry.reports() {
             eprintln!("{finding}");
         }

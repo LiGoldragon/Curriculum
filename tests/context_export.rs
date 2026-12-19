@@ -31,7 +31,10 @@ fn fixture(base: &Path) -> ([PathBuf; 3], [String; 3]) {
         roots[1].join("modules.datom"),
         "[ { { Notion held Single.1 } «notion/held/1.md» } ]\n",
     );
-    write(roots[1].join("notion/held/1.md"), "exact second bytes\n");
+    write(
+        roots[1].join("notion/held/1.md"),
+        "---\nedition: \"{ Nexus First Main }\"\n---\nexact second bytes\n",
+    );
     write(roots[1].join("notion/extra/0.md"), "undeclared second\n");
     write(
         roots[1].join("vision/kept/0.md"),
@@ -53,10 +56,16 @@ fn invoke(
     revisions: &[String; 3],
 ) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_curriculum-context-export"));
+    let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("reference");
     command
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("reference/kinds.datom"))
-        .arg(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("reference/legacy-harness-visibility.datom"),
+        .args(
+            [
+                "kinds.datom",
+                "legacy-harness-visibility.datom",
+                "front-matter.datom",
+                "edition-main-branch.datom",
+            ]
+            .map(|file| reference.join(file)),
         )
         .arg(output);
     for index in 0..3 {
@@ -91,7 +100,7 @@ fn files(root: &Path) -> Vec<String> {
 }
 
 #[test]
-fn exports_only_typed_admitted_files_with_existing_inventory_shape() {
+fn exports_only_typed_admitted_files_and_appends_editions_to_inventory_rows() {
     let temporary = tempfile::tempdir().unwrap();
     let (roots, revisions) = fixture(temporary.path());
     let output = temporary.path().join("export");
@@ -122,7 +131,7 @@ fn exports_only_typed_admitted_files_with_existing_inventory_shape() {
     assert_eq!(
         fs::read_to_string(output.join("modules")).unwrap(),
         format!(
-            "notion:held:1 {} notion/held/1.md\nstate:hosts:0 {} state/hosts/0.md\nvision:kept:0 {} vision/kept/0.md\n",
+            "notion:held:1 {} notion/held/1.md {{ Nexus First Main }}\nstate:hosts:0 {} state/hosts/0.md\nvision:kept:0 {} vision/kept/0.md\n",
             revisions[1], revisions[2], revisions[0]
         )
     );

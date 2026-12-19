@@ -20,8 +20,10 @@ The `LegacyHarnessVisibility` setting names the front matter key and word
 that make such a module appear: `{ visibility legacy-harness }`. Replace
 either through `curriculum-meta` while running. The supplied settings are
 `reference/kinds.datom` and `reference/legacy-harness-visibility.datom`;
-pass both paths first, in that order, to `curriculum-context-export` for
-both directory export and offline requests.
+pass them first, followed by `reference/front-matter.datom` and
+`reference/edition-main-branch.datom`, to `curriculum-context-export` for
+both directory export and offline requests. An editioned export inventory
+row appends its edition Datom after the name, revision and path.
 
 A concrete module is identified by kind, topic, number and optional edition.
 The written `kind:topic:V.S.R` selector has no edition. In `modules.datom`,
@@ -98,7 +100,7 @@ furnished.
 
 Build `curriculum-watch` with the `watch` feature on Linux. It takes one
 Datom: the Git executable, the three named checkout/ref pairs,
-the kinds, visibility, front-matter and roles files, an existing candidate
+the kinds, visibility, front-matter, Main-branch and roles files, an existing candidate
 parent, and the same role destinations as `curriculum-project`.
 
 ```datom
@@ -107,7 +109,8 @@ parent, and the same role destinations as `curriculum-project`.
     Mind.{ /path/to/mind refs/heads/main }
     Field.{ /path/to/field refs/heads/main } }
   /path/to/kinds.datom /path/to/legacy-harness-visibility.datom
-  /path/to/front-matter.datom /path/to/roles.datom /path/to/candidates
+  /path/to/front-matter.datom /path/to/edition-main-branch.datom
+  /path/to/roles.datom /path/to/candidates
   [ { { read-trivial CodexAgent } .codex/agents/read-trivial.toml } ] }
 ```
 

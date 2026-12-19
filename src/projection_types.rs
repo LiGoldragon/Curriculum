@@ -161,6 +161,13 @@ pub struct FrontMatterFile(pub alloc::string::String);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct EditionMainBranchFile(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct RolesFile(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -181,6 +188,7 @@ pub struct WorkspaceWatchConfiguration {
     pub kinds_file: KindsFile,
     pub legacy_harness_visibility_file: LegacyHarnessVisibilityFile,
     pub front_matter_file: FrontMatterFile,
+    pub edition_main_branch_file: EditionMainBranchFile,
     pub roles_file: RolesFile,
     pub candidate_parent: CandidateParent,
     pub role_projection_vector: alloc::vec::Vec<RoleProjection>,

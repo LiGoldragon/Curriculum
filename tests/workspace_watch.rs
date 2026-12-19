@@ -79,10 +79,11 @@ impl Watch {
     }
 
     fn start(request: String) -> Self {
-        let mut child = Self::command(request)
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+        Self::start_command(Self::command(request))
+    }
+
+    fn start_command(mut command: Command) -> Self {
+        let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
         let stdout = child.stdout.take().unwrap();
         let (sent, events) = mpsc::channel();
         let read = thread::spawn(move || {
@@ -210,6 +211,10 @@ impl Fixture {
                 "front-matter",
                 include_str!("../reference/front-matter.datom"),
             ),
+            (
+                "edition-main-branch",
+                include_str!("../reference/edition-main-branch.datom"),
+            ),
         ] {
             write(base, file, text);
         }
@@ -227,7 +232,7 @@ impl Fixture {
     fn request(&self, program: &Path, mind: &Path, packet: &str) -> String {
         // Deliberately do not write the checkouts in the registry's order.
         format!(
-            "{{ «{program}» {{ Field.{{ «{p}/field» refs/heads/main }} Psyche.{{ «{p}/psyche» refs/heads/main }} Mind.{{ «{mind}» refs/heads/main }} }} «{p}/kinds» «{p}/visibility» «{p}/front-matter» «{p}/roles.datom» «{p}/candidates» [ {{ {{ witness CodexAgent }} {packet} }} ] }}",
+            "{{ «{program}» {{ Field.{{ «{p}/field» refs/heads/main }} Psyche.{{ «{p}/psyche» refs/heads/main }} Mind.{{ «{mind}» refs/heads/main }} }} «{p}/kinds» «{p}/visibility» «{p}/front-matter» «{p}/edition-main-branch» «{p}/roles.datom» «{p}/candidates» [ {{ {{ witness CodexAgent }} {packet} }} ] }}",
             p = self.scratch.path().display(),
             mind = mind.display(),
             program = program.display(),
@@ -237,6 +242,57 @@ impl Fixture {
     fn watch(&self) -> Watch {
         Watch::start(self.request(Path::new("git"), &self.mind, PACKET))
     }
+}
+
+#[test]
+fn competing_main_editions_are_reported_without_silencing_other_skills() {
+    let fixture = Fixture::new();
+    let contested = "{ { Knowledge contested Single.0 } knowledge/contested/0.md }";
+    for (root, ordinal) in [(&fixture.mind, "First"), (&fixture.field, "Second")] {
+        let existing = fs::read_to_string(root.join("modules.datom")).unwrap();
+        let without_close = existing.trim_end().strip_suffix(']').unwrap();
+        write(
+            root,
+            "modules.datom",
+            &format!("{without_close} {contested} ]"),
+        );
+        write(
+            root,
+            "knowledge/contested/0.md",
+            &format!(
+                "---\ndescription: Contested\nvisibility: legacy-harness\nedition: \"{{ Nexus {ordinal} Main }}\"\n---\nContested bytes.\n"
+            ),
+        );
+    }
+    commit(&fixture.field);
+
+    let diagnostics = fixture.scratch.path().join("diagnostics");
+    let mut command = Watch::command(fixture.request(Path::new("git"), &fixture.mind, PACKET));
+    command.stderr(fs::File::create(&diagnostics).unwrap());
+    let watch = Watch::start_command(command);
+    let revision = commit(&fixture.mind);
+    let event = watch.candidate();
+    assert_eq!(event.projection_cohort.mind_revision.0.0, revision);
+    drop(watch);
+
+    let candidate = PathBuf::from(event.candidate_directory.0);
+    assert!(candidate.join(SKILL).is_file());
+    assert!(candidate.join(PACKET).is_file());
+    assert!(
+        !candidate
+            .join(".agents/skills/knowledge:contested:0")
+            .exists()
+    );
+    assert!(
+        !fs::read_to_string(candidate.join("modules"))
+            .unwrap()
+            .contains("contested")
+    );
+    let diagnostic = fs::read_to_string(diagnostics).unwrap();
+    assert!(
+        diagnostic.contains("knowledge:contested:0") && diagnostic.contains("ConflictingEditions"),
+        "{diagnostic}"
+    );
 }
 
 #[test]

@@ -91,9 +91,7 @@ pub fn compose(
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    let sources = registry
-        .expand_in(scope, explicit.iter().copied())
-        .map_err(Refusal::SourceIntegrity)?;
+    let sources = registry.expand_in(scope, explicit.iter().copied())?;
     let mut system = Placement::default();
     let mut user = Placement::default();
     let mut actual = HashMap::new();
@@ -208,19 +206,9 @@ mod tests {
         let registry = SkillRegistry::from_context_repositories(
             &roots,
             &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-            &crate::registry::test_kind_configuration(),
+            &crate::registry::test_registry_configuration(),
         )
-        .unwrap()
-        .with_front_matter(
-            ["description", "dependencies"]
-                .into_iter()
-                .map(|key| meta_signal_curriculum_nexus::FrontMatterRule {
-                    front_matter_key: meta_signal_curriculum_nexus::FrontMatterKey(key.into()),
-                    front_matter_lines: meta_signal_curriculum_nexus::FrontMatterLines::Continued,
-                    front_matter_value: meta_signal_curriculum_nexus::FrontMatterValue::AnyValue,
-                })
-                .collect(),
-        );
+        .unwrap();
         (tmp, registry)
     }
 
