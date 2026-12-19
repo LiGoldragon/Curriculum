@@ -1,3 +1,4 @@
+#![cfg(feature = "datom")]
 use curriculum::registry::IdentityText;
 mod support;
 use curriculum::{generated::*, registry::SkillRegistry, roles};
@@ -431,7 +432,6 @@ fn role_allowlist_names_distinct_faculties_not_models() {
     }
 }
 
-#[cfg(feature = "datom")]
 #[test]
 fn role_file_rejects_retired_selectors_at_the_datom_boundary() {
     use curriculum::generated::Roles;

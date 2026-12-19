@@ -1,3 +1,5 @@
+// The tests that read declarations need the `datom` feature; what only they use is idle without it.
+#![cfg_attr(not(feature = "datom"), allow(unused_imports, dead_code))]
 mod support;
 use curriculum::{
     generated::*,
@@ -17,6 +19,7 @@ fn write(root: &Path, file: &str, body: &str) {
     fs::write(path, body).unwrap();
 }
 
+#[cfg(feature = "datom")]
 #[test]
 fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
     let temp = tempfile::tempdir().unwrap();
