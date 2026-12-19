@@ -1089,6 +1089,7 @@ pub mod workspace {
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     pub const RENDERER_VERSION: &str = "curriculum-workspace-projector-v2";
+    const INVENTORY: &str = "modules";
 
     /// Every directory a projection writes each module into.
     const SKILL_DIRECTORIES: [SkillDirectory; 4] = [
@@ -1232,6 +1233,17 @@ pub mod workspace {
     }
 
     impl WorkspaceProjector {
+        #[cfg(feature = "watch")]
+        pub(crate) fn reserves_file(relative: &Path) -> bool {
+            let inventory = Path::new(INVENTORY);
+            relative.starts_with(inventory)
+                || inventory.starts_with(relative)
+                || SKILL_DIRECTORIES.iter().any(|directory| {
+                    let skills = Path::new(directory.path());
+                    skills.starts_with(relative) || relative.starts_with(skills)
+                })
+        }
+
         pub fn new(root: impl Into<PathBuf>) -> Self {
             Self { root: root.into() }
         }
@@ -1266,7 +1278,7 @@ pub mod workspace {
             // Retire the duplicate Codex surface only where our prior
             // inventory proves ownership. Leave unrelated entries in place.
             self.remove_stale(&SkillDirectory::Codex, &[])?;
-            if self.safe(Path::new("modules"))?.is_file() {
+            if self.safe(Path::new(INVENTORY))?.is_file() {
                 let root = self.safe(Path::new(SkillDirectory::Codex.path()))?;
                 match fs::remove_dir(&root) {
                     Ok(()) => (),
@@ -1309,7 +1321,7 @@ pub mod workspace {
                     )
                 })
                 .collect::<String>();
-            outputs.insert(PathBuf::from("modules"), inventory.clone());
+            outputs.insert(PathBuf::from(INVENTORY), inventory.clone());
             let mut content_manifest = String::new();
             for (relative, contents) in &outputs {
                 content_manifest.push_str(&format!(

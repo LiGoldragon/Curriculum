@@ -118,10 +118,26 @@ pub struct BeliefCheckout {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub enum ContextCheckout {
-    Psyche(BeliefCheckout),
-    Mind(BeliefCheckout),
-    Field(BeliefCheckout),
+pub struct PsycheCheckout {
+    pub belief_checkout: BeliefCheckout,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct MindCheckout {
+    pub belief_checkout: BeliefCheckout,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct FieldCheckout {
+    pub belief_checkout: BeliefCheckout,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -130,9 +146,9 @@ pub enum ContextCheckout {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct ContextCheckouts {
-    pub first_context_checkout: ContextCheckout,
-    pub second_context_checkout: ContextCheckout,
-    pub third_context_checkout: ContextCheckout,
+    pub psyche_checkout: PsycheCheckout,
+    pub mind_checkout: MindCheckout,
+    pub field_checkout: FieldCheckout,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -170,6 +186,13 @@ pub struct RolesFile(pub alloc::string::String);
 )]
 pub struct CandidateParent(pub alloc::string::String);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct StagingDirectory(pub alloc::string::String);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -183,6 +206,7 @@ pub struct WorkspaceWatchConfiguration {
     pub front_matter_file: FrontMatterFile,
     pub roles_file: RolesFile,
     pub candidate_parent: CandidateParent,
+    pub staging_directory: StagingDirectory,
     pub role_projection_vector: alloc::vec::Vec<RoleProjection>,
 }
 #[rustfmt::skip]
@@ -266,6 +290,44 @@ pub struct SourceLine(pub i64);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct FileProblem {
+    pub source_path: signal_curriculum_nexus::SourcePath,
+    pub diagnostic: signal_curriculum_nexus::Diagnostic,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub enum RoleOutputFault {
+    Path(RoleOutputPath),
+    Duplicate(RoleOutputPath),
+    Read(FileProblem),
+    Write(FileProblem),
+    Different(signal_curriculum_nexus::SourcePath),
+    Identity(signal_curriculum_nexus::SourceRelativePath),
+    Inventory(signal_curriculum_nexus::Diagnostic),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub enum SkillOutputFault {
+    Unwritable(FileProblem),
+    EscapesRoot(signal_curriculum_nexus::SourcePath),
+    CrossesSymlink(signal_curriculum_nexus::SourcePath),
+    ParentNotDirectory(signal_curriculum_nexus::SourcePath),
+    NoAtomicName(signal_curriculum_nexus::SourcePath),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct SkillTemplate_Data {
     pub source_path: signal_curriculum_nexus::SourcePath,
     pub source_line: SourceLine,
@@ -283,11 +345,11 @@ pub enum WatchRefusal {
     SnapshotFailed(WatchSourceFailure),
     Registry(signal_curriculum_nexus::SourceFailure),
     Role(signal_curriculum_nexus::Refusal),
-    RoleOutput(signal_curriculum_nexus::Diagnostic),
+    RoleOutput(RoleOutputFault),
     SkillIntegrity(signal_curriculum_nexus::IntegrityFailure),
     SkillTemplate(SkillTemplate_Data),
-    SkillOutput(signal_curriculum_nexus::Diagnostic),
-    CandidateOutput(signal_curriculum_nexus::Diagnostic),
+    SkillOutput(SkillOutputFault),
+    CandidateOutput(FileProblem),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -297,6 +359,7 @@ pub enum WatchRefusal {
 )]
 pub enum WatchEvent {
     Watching,
+    StagingLeftover(signal_curriculum_nexus::SourcePath),
     Projected(CandidateWritten),
     ReprojectionRefused(WatchRefusal),
 }

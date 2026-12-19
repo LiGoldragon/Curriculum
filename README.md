@@ -91,17 +91,19 @@ furnished.
 ## Workspace candidates from belief changes
 
 Build `curriculum-watch` with the `watch` feature on Linux. It takes one
-Datom: the Git executable, the three named checkout/ref pairs,
+Datom: the Git executable, the typed Psyche/Mind/Field checkout triple,
 the kinds, visibility, front-matter and roles files, an existing candidate
-parent, and the same role destinations as `curriculum-project`.
+parent and an existing sibling staging directory on the same filesystem,
+and the same role destinations as `curriculum-project`. Destinations are
+checked against each other and against the output layout at startup.
 
 ```datom
 { /path/to/git
-  { Psyche.{ /path/to/psyche refs/heads/main }
-    Mind.{ /path/to/mind refs/heads/main }
-    Field.{ /path/to/field refs/heads/main } }
+  { { { /path/to/psyche refs/heads/main } }
+    { { /path/to/mind refs/heads/main } }
+    { { /path/to/field refs/heads/main } } }
   /path/to/kinds.datom /path/to/legacy-harness-visibility.datom
-  /path/to/front-matter.datom /path/to/roles.datom /path/to/candidates
+  /path/to/front-matter.datom /path/to/roles.datom /path/to/candidates /path/to/staging
   [ { { read-trivial CodexAgent } .codex/agents/read-trivial.toml } ] }
 ```
 
@@ -109,19 +111,23 @@ parent, and the same role destinations as `curriculum-project`.
 Git supplies the layout for normal and linked checkouts; only Git's files
 ref storage is watched. Unsupported layouts are reported, not treated as
 ready. Startup, working-tree edits, and changes to other branches cause no
-projection. One batch of native notices causes one cohort read; moving a ref
-backward is a change too. A missing ref or checkout is reported. The
+projection. Native rename summaries do not repeat the wake from their
+component notices. Ready notices are coalesced before reading a cohort;
+moving a ref backward is a change too. A missing ref or checkout is reported. The
 watcher can attach again when a replaced checkout returns.
 
 The watcher reads the committed blobs, without worktree or Git archive
 filters, and uses one registry for both the role packets and the skills.
-It writes both into a staging directory, then renames it to a name led by
-the three revisions once both outputs succeed. Only then does it emit
+It writes both under the declared staging directory, syncs the files and
+directories, and renames the staged tree under the candidate parent with a
+name led by the three revisions. It syncs both parents before announcing
 `Projected.{ <directory> { <psyche-revision> <mind-revision> <field-revision> } <role-count> }`.
-A staging name is not a completed candidate, even if a stopped watcher
-leaves it behind. `ReprojectionRefused` carries a typed reason. A cohort
+A stopped watcher's leftover staging entries are reported as
+`StagingLeftover.<path>` at startup and left for the operator. They are
+never candidates. `ReprojectionRefused` carries a typed reason. A cohort
 already written or refused by its committed inputs is not attempted again
-on duplicate notices. Transient input/output failures leave the attempt
+on duplicate notices. Settled causes include invalid declarations and
+conflicting output paths; I/O failures leave the attempt
 unsettled; another native ref notification can retry that cohort.
 The process neither refreshes the checkouts nor polls.
 

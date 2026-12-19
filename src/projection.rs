@@ -30,7 +30,7 @@ use crate::{
 };
 
 #[derive(Debug, Error)]
-pub(crate) enum Error {
+enum Error {
     #[error(transparent)]
     Client(#[from] ClientError),
     #[error("cannot connect to Curriculum at {0}: {1}")]
@@ -41,6 +41,16 @@ pub(crate) enum Error {
     Unanswered,
     #[error("the exchange timeout must be positive milliseconds")]
     Timeout,
+    #[error("role composition was refused: {}", .0.datom_text())]
+    RoleRejected(Refusal),
+    #[error("Curriculum returned a different role, surface or reply")]
+    RoleMismatch,
+    #[error(transparent)]
+    Output(#[from] OutputError),
+}
+
+#[derive(Debug, Error)]
+pub(crate) enum OutputError {
     #[error("invalid or reserved role output path: {0}")]
     Path(PathBuf),
     #[error("duplicate role output path: {0}")]
@@ -51,12 +61,22 @@ pub(crate) enum Error {
     Write(PathBuf, io::Error),
     #[error("read-back differs at {0}")]
     Different(PathBuf),
-    #[error("role composition was refused: {}", .0.datom_text())]
-    RoleRejected(Refusal),
-    #[error("Curriculum returned a different role, surface or reply")]
-    RoleMismatch,
+    #[error(transparent)]
+    Inventory(ClientError),
     #[error("invalid module identity in role provenance: {}", .0.0)]
     Identity(SourceRelativePath),
+}
+
+pub(crate) enum ProjectionProblem<CallError> {
+    Call(CallError),
+    Role(Refusal),
+    Output(OutputError),
+}
+
+impl<CallError> From<OutputError> for ProjectionProblem<CallError> {
+    fn from(error: OutputError) -> Self {
+        Self::Output(error)
+    }
 }
 
 pub fn run(args: impl IntoIterator<Item = String>) -> (std::process::ExitCode, String) {
@@ -105,26 +125,27 @@ fn project(configuration: RoleProjectionConfiguration) -> Result<i64, Error> {
         &configuration.role_projection_vector,
         |selection| source.composed(selection),
     )
+    .map_err(|problem| match problem {
+        ProjectionProblem::Call(error) => error,
+        ProjectionProblem::Role(refusal) => Error::RoleRejected(refusal),
+        ProjectionProblem::Output(error) => Error::Output(error),
+    })
 }
 
-pub(crate) fn project_roles(
-    workspace: &Path,
+pub(crate) fn role_destinations(
+    previous: &[RoleOutputPath],
     projections: &[RoleProjection],
-    mut compose: impl FnMut(&RoleSelection) -> Result<RoleComposition, Error>,
-) -> Result<i64, Error> {
-    let previous = read_inventory(workspace)?;
+) -> Result<BTreeSet<PathBuf>, OutputError> {
     let mut paths = BTreeSet::new();
     let mut seen = BTreeSet::new();
-    for path in &previous {
+    for path in previous {
         let relative = safe_role_path(&path.0)?;
-        check_destination(workspace, &relative)?;
         paths.insert(relative);
     }
     for projection in projections {
         let relative = safe_role_path(&projection.role_output_path.0)?;
-        check_destination(workspace, &relative)?;
         if !seen.insert(relative.clone()) {
-            return Err(Error::Duplicate(relative));
+            return Err(OutputError::Duplicate(relative));
         }
         paths.insert(relative);
     }
@@ -134,23 +155,35 @@ pub(crate) fn project_roles(
             .skip(1)
             .any(|parent| paths.contains(parent))
         {
-            return Err(Error::Path(path.clone()));
+            return Err(OutputError::Path(path.clone()));
         }
     }
+    Ok(paths)
+}
 
+pub(crate) fn project_roles<CallError>(
+    workspace: &Path,
+    projections: &[RoleProjection],
+    mut compose: impl FnMut(&RoleSelection) -> Result<Result<RoleComposition, Refusal>, CallError>,
+) -> Result<i64, ProjectionProblem<CallError>> {
+    let previous = read_inventory(workspace)?;
+    for relative in role_destinations(&previous, projections)? {
+        check_destination(workspace, &relative)?;
+    }
     let mut outputs = Vec::new();
     for projection in projections {
         let relative = PathBuf::from(&projection.role_output_path.0);
         // A packet its model table cannot place is not furnished: it is
         // reported, no file is written for it, and the one written before
         // is removed with the outputs no longer projected.
-        let composition = match compose(&projection.role_selection) {
-            Err(Error::RoleRejected(refusal @ (Refusal::Unheld(_) | Refusal::Unrunnable(_)))) => {
-                eprintln!("{}", Error::RoleRejected(refusal));
-                continue;
-            }
-            composed => composed?,
-        };
+        let composition =
+            match compose(&projection.role_selection).map_err(ProjectionProblem::Call)? {
+                Err(refusal @ (Refusal::Unheld(_) | Refusal::Unrunnable(_))) => {
+                    eprintln!("{}", Error::RoleRejected(refusal));
+                    continue;
+                }
+                composed => composed.map_err(ProjectionProblem::Role)?,
+            };
         let text = render(&composition);
         let output_sha = sha256(text.as_bytes());
         let provenance = RoleOutputProvenance {
@@ -169,7 +202,7 @@ pub(crate) fn project_roles(
                             item.module_identity
                                 .authored_identity_text(Path::new(&item.source_relative_path.0))
                                 .ok_or_else(|| {
-                                    Error::Identity(item.source_relative_path.clone())
+                                    OutputError::Identity(item.source_relative_path.clone())
                                 })?,
                         ),
                         repository_name: item.repository_name.clone(),
@@ -180,7 +213,7 @@ pub(crate) fn project_roles(
                         rendered_sha256: item.rendered_sha256.clone(),
                     })
                 })
-                .collect::<Result<Vec<_>, Error>>()?,
+                .collect::<Result<Vec<_>, OutputError>>()?,
         };
         outputs.push(Output {
             relative,
@@ -198,10 +231,10 @@ pub(crate) fn project_roles(
         .collect();
     for output in &outputs {
         let path = workspace.join(&output.relative);
-        let read = fs::read(&path).map_err(|error| Error::Read(path.clone(), error))?;
+        let read = fs::read(&path).map_err(|error| OutputError::Read(path.clone(), error))?;
         if sha256(&read) != output.provenance.role_output_sha256.0 || read != output.text.as_bytes()
         {
-            return Err(Error::Different(path));
+            return Err(OutputError::Different(path).into());
         }
     }
     let current_set: BTreeSet<_> = current.iter().cloned().collect();
@@ -210,7 +243,7 @@ pub(crate) fn project_roles(
             let relative = PathBuf::from(&owned.0);
             let path = workspace.join(relative);
             if path.is_file() {
-                fs::remove_file(&path).map_err(|error| Error::Write(path, error))?;
+                fs::remove_file(&path).map_err(|error| OutputError::Write(path, error))?;
             }
         }
     }
@@ -230,7 +263,7 @@ pub(crate) fn project_roles(
         if read == current {
             Ok(())
         } else {
-            Err(Error::Different(workspace.join(INVENTORY)))
+            Err(OutputError::Different(workspace.join(INVENTORY)))
         }
     })?;
     Ok(i64::try_from(outputs.len()).expect("vector fits in i64"))
@@ -264,15 +297,18 @@ impl Source {
         answer.ok_or(Error::Unanswered)
     }
 
-    fn composed(&self, selection: &RoleSelection) -> Result<RoleComposition, Error> {
+    fn composed(
+        &self,
+        selection: &RoleSelection,
+    ) -> Result<Result<RoleComposition, Refusal>, Error> {
         match self.exchanged(Input::ComposeRole(selection.clone()))? {
             CurriculumOutput::RoleComposed(composition)
                 if composition.role_name == selection.role_name
                     && composition.surface == selection.surface =>
             {
-                Ok(composition)
+                Ok(Ok(composition))
             }
-            CurriculumOutput::Rejected(refusal) => Err(Error::RoleRejected(refusal)),
+            CurriculumOutput::Rejected(refusal) => Ok(Err(refusal)),
             _ => Err(Error::RoleMismatch),
         }
     }
@@ -330,24 +366,25 @@ fn render(role: &RoleComposition) -> String {
     }
 }
 
-fn read_inventory(workspace: &Path) -> Result<Vec<RoleOutputPath>, Error> {
+fn read_inventory(workspace: &Path) -> Result<Vec<RoleOutputPath>, OutputError> {
     let path = workspace.join(INVENTORY);
     check_destination(workspace, Path::new(INVENTORY))?;
     check_destination(workspace, Path::new(PROVENANCE))?;
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let source = fs::read_to_string(&path).map_err(|error| Error::Read(path.clone(), error))?;
+    let source =
+        fs::read_to_string(&path).map_err(|error| OutputError::Read(path.clone(), error))?;
     let outputs = Potential::<GeneratedRoleOutputs>::from(source)
         .actualize_with_limit(1_048_576)
-        .map_err(DatomFaulting::datom_fault)?;
+        .map_err(|error| OutputError::Inventory(error.datom_fault()))?;
     Ok(outputs.role_output_path_vector)
 }
 
-fn atomic_write(workspace: &Path, relative: &Path, body: &str) -> Result<(), Error> {
+fn atomic_write(workspace: &Path, relative: &Path, body: &str) -> Result<(), OutputError> {
     let path = workspace.join(relative);
     let parent = path.parent().expect("output parent");
-    fs::create_dir_all(parent).map_err(|error| Error::Write(parent.to_path_buf(), error))?;
+    fs::create_dir_all(parent).map_err(|error| OutputError::Write(parent.to_path_buf(), error))?;
     let serial = TEMPORARY.fetch_add(1, Ordering::Relaxed);
     let temporary = parent.join(format!(
         ".curriculum-project-{}-{serial}.tmp",
@@ -357,19 +394,21 @@ fn atomic_write(workspace: &Path, relative: &Path, body: &str) -> Result<(), Err
         .create_new(true)
         .write(true)
         .open(&temporary)
-        .map_err(|error| Error::Write(temporary.clone(), error))?;
+        .map_err(|error| OutputError::Write(temporary.clone(), error))?;
     let result = file
         .write_all(body.as_bytes())
         .and_then(|()| file.sync_all())
-        .map_err(|error| Error::Write(temporary.clone(), error))
-        .and_then(|()| fs::rename(&temporary, &path).map_err(|error| Error::Write(path, error)));
+        .map_err(|error| OutputError::Write(temporary.clone(), error))
+        .and_then(|()| {
+            fs::rename(&temporary, &path).map_err(|error| OutputError::Write(path, error))
+        });
     if result.is_err() {
         let _ = fs::remove_file(temporary);
     }
     result
 }
 
-fn safe_role_path(path: &str) -> Result<PathBuf, Error> {
+fn safe_role_path(path: &str) -> Result<PathBuf, OutputError> {
     let relative = Path::new(path);
     let normalized: PathBuf = relative.components().collect();
     if relative.as_os_str().is_empty()
@@ -382,12 +421,12 @@ fn safe_role_path(path: &str) -> Result<PathBuf, Error> {
             metadata.starts_with(relative) || relative.starts_with(metadata)
         })
     {
-        return Err(Error::Path(relative.to_owned()));
+        return Err(OutputError::Path(relative.to_owned()));
     }
     Ok(normalized)
 }
 
-fn check_destination(workspace: &Path, relative: &Path) -> Result<(), Error> {
+fn check_destination(workspace: &Path, relative: &Path) -> Result<(), OutputError> {
     let mut path = workspace.to_owned();
     let mut components = relative.components().peekable();
     while let Some(component) = components.next() {
@@ -395,9 +434,9 @@ fn check_destination(workspace: &Path, relative: &Path) -> Result<(), Error> {
         match fs::symlink_metadata(&path) {
             Ok(metadata) if components.peek().is_some() && metadata.is_dir() => {}
             Ok(metadata) if components.peek().is_none() && metadata.is_file() => {}
-            Ok(_) => return Err(Error::Path(path)),
+            Ok(_) => return Err(OutputError::Path(path)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(Error::Read(path, error)),
+            Err(error) => return Err(OutputError::Read(path, error)),
         }
     }
     Ok(())
@@ -645,7 +684,10 @@ mod tests {
         let mut nested = request.role_projection_vector[0].clone();
         nested.role_output_path.0.push_str("/child");
         request.role_projection_vector.push(nested);
-        assert!(matches!(project(request), Err(Error::Path(_))));
+        assert!(matches!(
+            project(request),
+            Err(Error::Output(OutputError::Path(_)))
+        ));
     }
 
     #[test]
@@ -663,7 +705,7 @@ mod tests {
                 "role",
                 "linked/unrelated.md"
             )),
-            Err(Error::Path(_))
+            Err(Error::Output(OutputError::Path(_)))
         ));
         assert_eq!(fs::read_to_string(unrelated).unwrap(), "unrelated");
     }

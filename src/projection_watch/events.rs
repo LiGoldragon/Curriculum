@@ -10,7 +10,10 @@ use super::{
     git::{BeliefRef, RefFiles},
 };
 use crate::projection_types::WatchRefusal;
-use notify::{Event, EventKind, INotifyWatcher, RecursiveMode, Watcher};
+use notify::{
+    Event, EventKind, INotifyWatcher, RecursiveMode, Watcher,
+    event::{ModifyKind, RenameMode},
+};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Wake {
@@ -27,7 +30,7 @@ pub(super) struct WatchPaths {
 }
 
 impl WatchPaths {
-    pub(super) fn for_checkouts(sources: &[BeliefRef; 3], locations: &[RefFiles; 3]) -> Self {
+    pub(super) fn for_checkouts(sources: &[&BeliefRef; 3], locations: [&RefFiles; 3]) -> Self {
         let mut paths = Self::default();
         for (source, files) in sources.iter().zip(locations) {
             let checkout = source.root();
@@ -109,6 +112,15 @@ impl WatchPaths {
         if notice.need_rescan() {
             return Wake::Layout;
         }
+        // inotify emits the two primary halves first. Its additional
+        // aggregate describes those same moves, even if separated by a
+        // receiver wake. It is not a later notice for retry purposes.
+        if matches!(
+            notice.kind,
+            EventKind::Modify(ModifyKind::Name(RenameMode::Both))
+        ) {
+            return Wake::None;
+        }
         if !matches!(
             notice.kind,
             EventKind::Any | EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
@@ -133,9 +145,39 @@ pub(super) fn notification(error: notify::Error) -> WatchRefusal {
 mod tests {
     use std::{convert::Infallible, path::PathBuf};
 
-    use notify::{Event, EventKind, event::RemoveKind};
+    use notify::{
+        Event, EventKind,
+        event::{ModifyKind, RemoveKind, RenameMode},
+    };
 
     use super::{Wake, WatchPaths, WatchRefusal};
+
+    #[test]
+    fn an_aggregate_rename_is_not_a_second_wake_even_in_a_later_batch() {
+        let branch = PathBuf::from("refs/heads/main");
+        let lock = PathBuf::from("refs/heads/main.lock");
+        let paths = WatchPaths {
+            refs: [branch.clone()].into_iter().collect(),
+            ..WatchPaths::default()
+        };
+        let rename = |mode| Event::new(EventKind::Modify(ModifyKind::Name(mode))).set_tracker(7);
+        let wakes = [
+            (rename(RenameMode::From).add_path(lock.clone()), Wake::None),
+            (rename(RenameMode::To).add_path(branch.clone()), Wake::Refs),
+            (
+                rename(RenameMode::Both).add_path(lock).add_path(branch),
+                Wake::None,
+            ),
+        ];
+        for (notice, expected) in wakes {
+            assert_eq!(
+                paths
+                    .wake([Ok(notice)], |_| Ok::<_, Infallible>(()))
+                    .unwrap(),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn reports_a_notification_error_and_coalesces_the_ready_ref_events() {

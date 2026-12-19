@@ -16,16 +16,19 @@ Library
   CheckoutRoot.String
   LocalBranchRef.String
   BeliefCheckout.{ CheckoutRoot LocalBranchRef }
-  ContextCheckout.[ Psyche.BeliefCheckout Mind.BeliefCheckout Field.BeliefCheckout ]
-  ContextCheckouts.{ ContextCheckout ContextCheckout ContextCheckout }
+  PsycheCheckout.{ BeliefCheckout }
+  MindCheckout.{ BeliefCheckout }
+  FieldCheckout.{ BeliefCheckout }
+  ContextCheckouts.{ PsycheCheckout MindCheckout FieldCheckout }
   KindsFile.String
   LegacyHarnessVisibilityFile.String
   FrontMatterFile.String
   RolesFile.String
   CandidateParent.String
+  StagingDirectory.String
   WorkspaceWatchConfiguration.{ GitExecutable ContextCheckouts
                                  KindsFile LegacyHarnessVisibilityFile FrontMatterFile RolesFile
-                                 CandidateParent ⟦ RoleProjection ⟧ }
+                                 CandidateParent StagingDirectory ⟦ RoleProjection ⟧ }
   CandidateDirectory.String
   PsycheRevision.SourceRevision
   MindRevision.SourceRevision
@@ -35,17 +38,31 @@ Library
   RolePacketCount.Integer
   WatchSourceFailure.{ CheckoutRoot LocalBranchRef Diagnostic }
   SourceLine.Integer
+  FileProblem.{ SourcePath Diagnostic }
+  RoleOutputFault.[ Path.RoleOutputPath
+                    Duplicate.RoleOutputPath
+                    Read.FileProblem
+                    Write.FileProblem
+                    Different.SourcePath
+                    Identity.SourceRelativePath
+                    Inventory.Diagnostic ]
+  SkillOutputFault.[ Unwritable.FileProblem
+                     EscapesRoot.SourcePath
+                     CrossesSymlink.SourcePath
+                     ParentNotDirectory.SourcePath
+                     NoAtomicName.SourcePath ]
   WatchRefusal.[ Notification.Diagnostic
                  SourceUnavailable.WatchSourceFailure
                  SnapshotFailed.WatchSourceFailure
                  Registry.SourceFailure
                  Role.Refusal
-                 RoleOutput.Diagnostic
+                 RoleOutput.RoleOutputFault
                  SkillIntegrity.IntegrityFailure
                  SkillTemplate.{ SourcePath SourceLine TemplateFault }
-                 SkillOutput.Diagnostic
-                 CandidateOutput.Diagnostic ]
+                 SkillOutput.SkillOutputFault
+                 CandidateOutput.FileProblem ]
   WatchEvent.[ Watching
+               StagingLeftover.SourcePath
                Projected.CandidateWritten
                ReprojectionRefused.WatchRefusal ]
   GeneratedRoleOutputs.{ ⟦ RoleOutputPath ⟧ }

@@ -79,6 +79,12 @@ impl Watch {
     }
 
     fn start(request: String) -> Self {
+        let watch = Self::launched(request);
+        assert_eq!(watch.event(), WatchEvent::Watching);
+        watch
+    }
+
+    fn launched(request: String) -> Self {
         let mut child = Self::command(request)
             .stdout(Stdio::piped())
             .spawn()
@@ -92,13 +98,11 @@ impl Watch {
                 }
             }
         });
-        let watch = Self {
+        Self {
             child,
             read: Some(read),
             events,
-        };
-        assert_eq!(watch.event(), WatchEvent::Watching);
-        watch
+        }
     }
 
     fn event(&self) -> WatchEvent {
@@ -149,6 +153,7 @@ struct Fixture {
     mind: PathBuf,
     field: PathBuf,
     target: PathBuf,
+    staging: PathBuf,
 }
 
 impl Fixture {
@@ -214,20 +219,22 @@ impl Fixture {
             write(base, file, text);
         }
         let target = base.join("candidates");
+        let staging = base.join("staging");
         fs::create_dir(&target).unwrap();
+        fs::create_dir(&staging).unwrap();
         Self {
             scratch,
             psyche,
             mind,
             field,
             target,
+            staging,
         }
     }
 
     fn request(&self, program: &Path, mind: &Path, packet: &str) -> String {
-        // Deliberately do not write the checkouts in the registry's order.
         format!(
-            "{{ «{program}» {{ Field.{{ «{p}/field» refs/heads/main }} Psyche.{{ «{p}/psyche» refs/heads/main }} Mind.{{ «{mind}» refs/heads/main }} }} «{p}/kinds» «{p}/visibility» «{p}/front-matter» «{p}/roles.datom» «{p}/candidates» [ {{ {{ witness CodexAgent }} {packet} }} ] }}",
+            "{{ «{program}» {{ {{ {{ «{p}/psyche» refs/heads/main }} }} {{ {{ «{mind}» refs/heads/main }} }} {{ {{ «{p}/field» refs/heads/main }} }} }} «{p}/kinds» «{p}/visibility» «{p}/front-matter» «{p}/roles.datom» «{p}/candidates» «{p}/staging» [ {{ {{ witness CodexAgent }} {packet} }} ] }}",
             p = self.scratch.path().display(),
             mind = mind.display(),
             program = program.display(),
@@ -237,6 +244,81 @@ impl Fixture {
     fn watch(&self) -> Watch {
         Watch::start(self.request(Path::new("git"), &self.mind, PACKET))
     }
+
+    fn git_wrapper(&self, script: &str) -> PathBuf {
+        let shell = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|path| path.join("sh"))
+            .find(|path| path.is_file())
+            .unwrap();
+        let path = self.scratch.path().join("fixture-git");
+        fs::write(
+            &path,
+            format!("#!{}\n{script}\nexec git \"$@\"\n", shell.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+}
+
+#[test]
+fn startup_reports_leftover_staging_but_never_publishes_it() {
+    let fixture = Fixture::new();
+    let leftover = fixture.staging.join("leftover");
+    fs::create_dir(&leftover).unwrap();
+    let watch = Watch::launched(fixture.request(Path::new("git"), &fixture.mind, PACKET));
+    assert_eq!(
+        watch.event(),
+        WatchEvent::StagingLeftover(signal_curriculum_nexus::SourcePath(
+            leftover.to_string_lossy().into_owned()
+        ))
+    );
+    assert_eq!(watch.event(), WatchEvent::Watching);
+    watch.quiet();
+    assert!(candidates(&fixture.target).is_empty());
+    commit(&fixture.mind);
+    let written = PathBuf::from(watch.candidate().candidate_directory.0);
+    assert_eq!(written.parent(), Some(fixture.target.as_path()));
+    assert!(
+        !written
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .contains(".tmp")
+    );
+    assert_eq!(candidates(&fixture.staging), [leftover]);
+    assert!(written.join(SKILL).is_file());
+    assert!(written.join(PACKET).is_file());
+}
+
+#[test]
+fn static_role_destinations_are_checked_before_watching() {
+    let fixture = Fixture::new();
+    for path in ["../escape", ".agents/skills", SKILL, "modules"] {
+        let result = Watch::command(fixture.request(Path::new("git"), &fixture.mind, path))
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{path}");
+        assert!(result.stdout.is_empty(), "{path}");
+        let failure = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            failure.contains("RoleOutput.Path") && failure.contains(path),
+            "{failure}"
+        );
+    }
+}
+
+#[test]
+fn a_quiet_watcher_neither_runs_git_nor_reports_an_event() {
+    let fixture = Fixture::new();
+    let calls = fixture.scratch.path().join("git-calls");
+    let wrapper = fixture.git_wrapper(&format!("printf '.\\n' >> '{}'", calls.display()));
+    let watch = Watch::start(fixture.request(&wrapper, &fixture.mind, PACKET));
+    let startup = fs::read(&calls).unwrap();
+    assert!(!startup.is_empty());
+    watch.quiet();
+    assert_eq!(fs::read(&calls).unwrap(), startup);
+    assert!(candidates(&fixture.target).is_empty());
 }
 
 #[test]
@@ -335,18 +417,30 @@ fn the_watcher_reads_committed_bytes_and_reports_missing_roles() {
 #[test]
 fn a_skill_output_failure_cannot_publish_the_completed_role_output() {
     let fixture = Fixture::new();
-    // A valid role destination leaves a file where the skill renderer
-    // requires a directory. The failure is in the second writer, after roles.
-    let watch = Watch::start(fixture.request(Path::new("git"), &fixture.mind, ".agents/skills"));
+    let watch = fixture.watch();
+    // This unselected module projects for the legacy skill harnesses only;
+    // its unclosed template fails in the second writer, after the role.
+    write(
+        &fixture.mind,
+        "modules.datom",
+        "[ { { Knowledge briefing Single.0 } knowledge/briefing/0.md } { { Knowledge broken Single.0 } knowledge/broken/0.md } ]",
+    );
+    write(
+        &fixture.mind,
+        "knowledge/broken/0.md",
+        "---\nvisibility: legacy-harness\n---\n{% if codex %}\nUnfinished.\n",
+    );
     commit(&fixture.mind);
     let refusal = watch.event();
     assert!(
-        matches!(&refusal, WatchEvent::ReprojectionRefused(WatchRefusal::SkillOutput(diagnostic))
-            if diagnostic.0.contains("ParentNotDirectory")),
+        matches!(&refusal, WatchEvent::ReprojectionRefused(WatchRefusal::SkillTemplate(fault))
+            if fault.template_fault == signal_curriculum_nexus::TemplateFault::Unterminated),
         "{refusal:?}"
     );
+    git(&fixture.mind, &["pack-refs", "--all"]);
     watch.quiet();
     assert!(candidates(&fixture.target).is_empty());
+    assert!(candidates(&fixture.staging).is_empty());
 }
 
 #[test]
@@ -392,7 +486,18 @@ fn a_deleted_ref_and_a_replaced_checkout_are_reported_then_recover() {
         WatchEvent::ReprojectionRefused(WatchRefusal::SourceUnavailable(missing))
             if Path::new(&missing.checkout_root.0) == fixture.field
     ));
-    fs::rename(&moved, &fixture.field).unwrap();
+    // A new clone has different inodes, even for the ref directories.
+    let replacement = fixture.scratch.path().join("replacement");
+    git(
+        fixture.scratch.path(),
+        &[
+            "clone",
+            "--no-hardlinks",
+            moved.to_str().unwrap(),
+            replacement.to_str().unwrap(),
+        ],
+    );
+    fs::rename(&replacement, &fixture.field).unwrap();
     let next = commit(&fixture.mind);
     git(&fixture.mind, &["update-ref", "refs/heads/main", &next]);
     assert_eq!(watch.candidate().projection_cohort.mind_revision.0.0, next);
@@ -401,6 +506,34 @@ fn a_deleted_ref_and_a_replaced_checkout_are_reported_then_recover() {
         watch.candidate().projection_cohort.field_revision.0.0,
         field
     );
+}
+
+#[test]
+fn an_ordinary_ref_wake_retries_a_failed_relocation() {
+    let fixture = Fixture::new();
+    let blocked = fixture.scratch.path().join("layout-unavailable");
+    let wrapper = fixture.git_wrapper(&format!(
+        "if [ \"$3\" = '{}' ] && [ \"$5\" = --show-toplevel ] && [ -f '{}' ]; then echo unable-to-locate >&2; exit 1; fi",
+        fixture.field.display(), blocked.display(),
+    ));
+    let watch = Watch::start(fixture.request(&wrapper, &fixture.mind, PACKET));
+    fs::write(&blocked, "").unwrap();
+    let refs = fixture.field.join(".git/refs");
+    let moved = fixture.scratch.path().join("saved-refs");
+    fs::rename(&refs, &moved).unwrap();
+    fs::rename(&moved, &refs).unwrap();
+    let failure = watch.event();
+    assert!(matches!(
+        failure, WatchEvent::ReprojectionRefused(WatchRefusal::SourceUnavailable(problem))
+            if problem.diagnostic.0 == "unable-to-locate"
+    ));
+    // Drain the wakes caused by the move before clearing the injected fault.
+    while let Ok(event) = watch.events.recv_timeout(Duration::from_millis(300)) {
+        assert!(event.contains("unable-to-locate"), "{event}");
+    }
+    fs::remove_file(blocked).unwrap();
+    let mind = commit(&fixture.mind);
+    assert_eq!(watch.candidate().projection_cohort.mind_revision.0.0, mind);
 }
 
 #[test]

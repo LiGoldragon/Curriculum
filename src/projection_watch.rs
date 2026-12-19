@@ -1,21 +1,29 @@
 //! Build isolated workspace candidates when a configured local belief ref moves.
+mod candidate;
+mod contexts;
 mod events;
 mod git;
 
 use std::{
+    convert::Infallible,
     fs,
-    io::Write,
-    path::{Path, PathBuf},
+    io::{self, Write},
+    path::Path,
     process::ExitCode,
     sync::mpsc,
 };
 
 use datom_codec::{Datomizable, Potential};
 use protos::{Compactable, Protosizable};
-use signal_curriculum_nexus::{Diagnostic, Refusal, SourceRevision};
+use signal_curriculum_nexus::{
+    Diagnostic, IntegrityFailure, ModuleFault, Refusal, RegistryFailure, SourceFailure,
+    SourceFault, SourcePath,
+};
 use tempfile::TempDir;
 
 use self::{
+    candidate::CandidateDirectories,
+    contexts::Contexts,
     events::{Wake, WatchPaths, notification},
     git::{BeliefRef, Git, RefFiles},
 };
@@ -23,11 +31,12 @@ use crate::{
     SkillRegistry,
     client::{BudgetedActualizing, DatomFaulting, PresentsOutput},
     model_table::ModelTable,
-    projection::{self, project_roles},
+    projection::{OutputError, ProjectionProblem, project_roles, role_destinations},
     projection_types::{
-        CandidateDirectory, CandidateWritten, ContextCheckout, FieldRevision, MindRevision,
-        ProjectionCohort, PsycheRevision, RolePacketCount, SkillTemplate_Data, SourceLine,
-        WatchEvent, WatchRefusal, WorkspaceWatchConfiguration,
+        CandidateDirectory, CandidateWritten, FieldRevision, FileProblem, MindRevision,
+        ProjectionCohort, PsycheRevision, RoleOutputFault, RoleOutputPath, RolePacketCount,
+        SkillOutputFault, SkillTemplate_Data, SourceLine, WatchEvent, WatchRefusal,
+        WorkspaceWatchConfiguration,
     },
     registry::{
         KindConfiguration, offline,
@@ -38,43 +47,37 @@ use crate::{
 
 struct WorkspaceWatch {
     git: Git,
-    sources: [BeliefRef; 3],
+    sources: Contexts<BeliefRef>,
     kinds: KindConfiguration,
     front_matter: Vec<meta_signal_curriculum_nexus::FrontMatterRule>,
     roles: HeldRoles,
     projections: Vec<crate::projection_types::RoleProjection>,
-    candidate_parent: PathBuf,
+    candidates: CandidateDirectories,
+}
+
+struct CheckoutLayout {
+    files: RefFiles,
+    failure: Option<WatchRefusal>,
 }
 
 impl WorkspaceWatch {
     fn open(configuration: WorkspaceWatchConfiguration) -> Result<Self, String> {
         let git = Git(configuration.git_executable);
-        let context = configuration.context_checkouts;
-        let (mut psyche, mut mind, mut field) = (None, None, None);
-        for checkout in [
-            context.first_context_checkout,
-            context.second_context_checkout,
-            context.third_context_checkout,
-        ] {
-            let (slot, checkout) = match checkout {
-                ContextCheckout::Psyche(checkout) => (&mut psyche, checkout),
-                ContextCheckout::Mind(checkout) => (&mut mind, checkout),
-                ContextCheckout::Field(checkout) => (&mut field, checkout),
-            };
-            if slot.replace(checkout).is_some() {
-                return Err("one context occurs more than once in the configured checkouts".into());
+        let projections = configuration.role_projection_vector;
+        for path in role_destinations(&[], &projections)
+            .map_err(|error| role_problem(error).datom_text())?
+        {
+            if WorkspaceProjector::reserves_file(&path) {
+                return Err(role_problem(OutputError::Path(path)).datom_text());
             }
         }
-        let (Some(psyche), Some(mind), Some(field)) = (psyche, mind, field) else {
-            return Err("expected one checkout each for Psyche, Mind and Field".into());
-        };
-        // The watcher configuration names these sources. The registry's
-        // closed three-source entry point receives them in its existing order.
-        let sources = [
-            BeliefRef::open(psyche, &git)?,
-            BeliefRef::open(mind, &git)?,
-            BeliefRef::open(field, &git)?,
-        ];
+        let candidates = CandidateDirectories::open(
+            &configuration.staging_directory.0,
+            &configuration.candidate_parent.0,
+        )
+        .map_err(|error| format!("candidate directories: {error}"))?;
+        let sources = Contexts::from(configuration.context_checkouts)
+            .try_map(|checkout| BeliefRef::open(checkout, &git))?;
         let loaded =
             |file: &str| fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
         let kinds = offline::kind_configuration(
@@ -89,15 +92,8 @@ impl WorkspaceWatch {
             kinds,
             roles,
             front_matter: offline::read_front_matter(&loaded(&configuration.front_matter_file.0)?)?,
-            projections: configuration.role_projection_vector,
-            candidate_parent: fs::canonicalize(&configuration.candidate_parent.0).map_err(
-                |error| {
-                    format!(
-                        "candidate parent {}: {error}",
-                        configuration.candidate_parent.0
-                    )
-                },
-            )?,
+            projections,
+            candidates,
         })
     }
 
@@ -108,35 +104,37 @@ impl WorkspaceWatch {
     }
 
     fn cohort(&self) -> Result<ProjectionCohort, WatchRefusal> {
-        let [psyche, mind, field] = &self.sources;
-        let read = |source: &BeliefRef| {
+        let revisions = self.sources.each_ref().try_map(|source| {
             self.git
                 .revision(source)
                 .map_err(|error| WatchRefusal::SourceUnavailable(source.failure(error)))
-        };
+        })?;
         Ok(ProjectionCohort {
-            psyche_revision: PsycheRevision(read(psyche)?),
-            mind_revision: MindRevision(read(mind)?),
-            field_revision: FieldRevision(read(field)?),
+            psyche_revision: PsycheRevision(revisions.psyche),
+            mind_revision: MindRevision(revisions.mind),
+            field_revision: FieldRevision(revisions.field),
         })
     }
 
     fn project(&self, cohort: &ProjectionCohort) -> Result<CandidateWritten, WatchRefusal> {
-        let snapshots: [TempDir; 3] = [
-            TempDir::new().map_err(candidate_problem)?,
-            TempDir::new().map_err(candidate_problem)?,
-            TempDir::new().map_err(candidate_problem)?,
-        ];
-        let revisions = cohort.revisions();
-        for ((source, revision), tree) in self.sources.iter().zip(revisions).zip(&snapshots) {
-            self.git
-                .materialize(source, revision, tree.path())
-                .map_err(|error| WatchRefusal::SnapshotFailed(source.failure(error)))?;
-        }
+        let revisions = Contexts::from(cohort);
+        let snapshots = self
+            .sources
+            .each_ref()
+            .zip(revisions.each_ref())
+            .try_map(|(source, revision)| {
+                let temporary = std::env::temp_dir();
+                let tree = TempDir::new_in(&temporary).map_err(candidate_problem(&temporary))?;
+                self.git
+                    .materialize(source, revision, tree.path())
+                    .map_err(|error| WatchRefusal::SnapshotFailed(source.failure(error)))?;
+                Ok::<_, WatchRefusal>(tree)
+            })?
+            .ordered();
         let roots = snapshots
             .each_ref()
             .map(|directory| directory.path().to_owned());
-        let revisions = revisions.map(|revision| revision.0.clone());
+        let revisions = revisions.ordered().map(|revision| revision.0.clone());
         let registry = SkillRegistry::from_context_repositories(&roots, &revisions, &self.kinds)
             .map_err(WatchRefusal::Registry)?
             .with_front_matter(self.front_matter.clone());
@@ -148,33 +146,20 @@ impl WorkspaceWatch {
             .roles
             .declared()
             .map_err(|failure| WatchRefusal::Role(Refusal::RegistryUnavailable(failure)))?;
-        let staging = TempDir::new_in(&self.candidate_parent).map_err(candidate_problem)?;
+        let staging = self.candidates.stage()?;
         let packet_count = project_roles(staging.path(), &self.projections, |selection| {
-            roles::compose(&registry, roles, &models, selection)
-                .map_err(projection::Error::RoleRejected)
+            Ok::<_, Infallible>(roles::compose(&registry, roles, &models, selection))
         })
         .map_err(|error| match error {
-            projection::Error::RoleRejected(refusal) => WatchRefusal::Role(refusal),
-            error => WatchRefusal::RoleOutput(diagnostic(error)),
+            ProjectionProblem::Role(refusal) => WatchRefusal::Role(refusal),
+            ProjectionProblem::Output(error) => role_problem(error),
+            ProjectionProblem::Call(impossible) => match impossible {},
         })?;
         WorkspaceProjector::new(staging.path())
             .project(&registry)
             .map_err(skill_problem)?;
 
-        // Staging lives on the candidate filesystem. Only the completed
-        // directory gets a cohort name; the temporary suffix distinguishes
-        // two visits to one cohort when a ref moves away and back.
-        let mut name = revisions.join("-");
-        name.push_str(
-            &staging
-                .path()
-                .file_name()
-                .expect("candidate staging directory has a name")
-                .to_string_lossy(),
-        );
-        let complete = self.candidate_parent.join(name);
-        fs::rename(staging.path(), &complete).map_err(candidate_problem)?;
-        let _moved = staging.keep();
+        let complete = self.candidates.publish(staging, &revisions.join("-"))?;
         Ok(CandidateWritten {
             candidate_directory: CandidateDirectory(complete.to_string_lossy().into_owned()),
             projection_cohort: cohort.clone(),
@@ -183,15 +168,32 @@ impl WorkspaceWatch {
     }
 
     fn serve(&self, output: &mut impl Write) -> Result<(), String> {
-        let [psyche, mind, field] = &self.sources;
-        let mut locations = [
-            self.locate(psyche)
-                .map_err(|problem| problem.datom_text())?,
-            self.locate(mind).map_err(|problem| problem.datom_text())?,
-            self.locate(field).map_err(|problem| problem.datom_text())?,
-        ];
+        for leftover in self
+            .candidates
+            .leftovers()
+            .map_err(|problem| problem.datom_text())?
+        {
+            report(output, WatchEvent::StagingLeftover(leftover))?;
+        }
+        let sources = self.sources.each_ref().ordered();
+        let mut locations = self
+            .sources
+            .each_ref()
+            .try_map(|source| {
+                let files = self
+                    .locate(source)
+                    .map_err(|problem| problem.datom_text())?;
+                Ok::<_, String>(CheckoutLayout {
+                    files,
+                    failure: None,
+                })
+            })?
+            .ordered();
         let (sender, notifications) = mpsc::channel();
-        let mut paths = WatchPaths::for_checkouts(&self.sources, &locations);
+        let mut paths = WatchPaths::for_checkouts(
+            &sources,
+            locations.each_ref().map(|location| &location.files),
+        );
         let (mut watcher, failures) = paths
             .attach(sender.clone())
             .map_err(|error| error.to_string())?;
@@ -215,18 +217,30 @@ impl WorkspaceWatch {
             }
             if wake == Wake::Layout || !layout_ready {
                 layout_ready = true;
-                for (source, location) in self.sources.iter().zip(&mut locations) {
+                for (source, location) in sources.iter().zip(&mut locations) {
                     match self.locate(source) {
-                        Ok(current) => *location = current,
+                        Ok(files) => {
+                            *location = CheckoutLayout {
+                                files,
+                                failure: None,
+                            }
+                        }
                         Err(problem) => {
                             layout_ready = false;
-                            report(output, WatchEvent::ReprojectionRefused(problem))?;
+                            if location.failure.as_ref() != Some(&problem) {
+                                report(output, WatchEvent::ReprojectionRefused(problem.clone()))?;
+                                location.failure = Some(problem);
+                            }
                         }
                     }
                 }
-                let refreshed = WatchPaths::for_checkouts(&self.sources, &locations);
+                let refreshed = WatchPaths::for_checkouts(
+                    &sources,
+                    locations.each_ref().map(|location| &location.files),
+                );
                 match refreshed.attach(sender.clone()) {
                     Ok((new_watcher, failures)) => {
+                        layout_ready &= failures.is_empty();
                         drop(std::mem::replace(&mut watcher, new_watcher));
                         paths = refreshed;
                         for error in failures {
@@ -234,6 +248,7 @@ impl WorkspaceWatch {
                         }
                     }
                     Err(error) => {
+                        layout_ready = false;
                         report(output, WatchEvent::ReprojectionRefused(notification(error)))?;
                     }
                 }
@@ -267,7 +282,7 @@ impl WorkspaceWatch {
                     // A source or role refusal belongs to those committed
                     // inputs. A failed write/read has not settled the cohort:
                     // a later native notice can retry it, but nothing polls.
-                    handled = belongs_to_inputs(&problem).then_some(next);
+                    handled = problem.settles_cohort().then_some(next);
                     report(output, WatchEvent::ReprojectionRefused(problem))?;
                 }
             }
@@ -276,22 +291,36 @@ impl WorkspaceWatch {
     }
 }
 
-impl ProjectionCohort {
-    fn revisions(&self) -> [&SourceRevision; 3] {
-        [
-            &self.psyche_revision.0,
-            &self.mind_revision.0,
-            &self.field_revision.0,
-        ]
-    }
-}
-
 fn diagnostic(problem: impl std::fmt::Display) -> Diagnostic {
     Diagnostic(problem.to_string().replace(['\n', '\r'], " "))
 }
 
-fn candidate_problem(error: std::io::Error) -> WatchRefusal {
-    WatchRefusal::CandidateOutput(diagnostic(error))
+fn source_path(path: &Path) -> SourcePath {
+    SourcePath(path.to_string_lossy().into_owned())
+}
+
+fn file_problem(path: &Path, error: io::Error) -> FileProblem {
+    FileProblem {
+        source_path: source_path(path),
+        diagnostic: diagnostic(error),
+    }
+}
+
+fn candidate_problem(path: &Path) -> impl Fn(io::Error) -> WatchRefusal + '_ {
+    |error| WatchRefusal::CandidateOutput(file_problem(path, error))
+}
+
+fn role_problem(problem: OutputError) -> WatchRefusal {
+    let role_path = |path: &Path| RoleOutputPath(path.to_string_lossy().into_owned());
+    WatchRefusal::RoleOutput(match problem {
+        OutputError::Path(path) => RoleOutputFault::Path(role_path(&path)),
+        OutputError::Duplicate(path) => RoleOutputFault::Duplicate(role_path(&path)),
+        OutputError::Read(path, error) => RoleOutputFault::Read(file_problem(&path, error)),
+        OutputError::Write(path, error) => RoleOutputFault::Write(file_problem(&path, error)),
+        OutputError::Different(path) => RoleOutputFault::Different(source_path(&path)),
+        OutputError::Identity(path) => RoleOutputFault::Identity(path),
+        OutputError::Inventory(error) => RoleOutputFault::Inventory(diagnostic(error)),
+    })
 }
 
 fn skill_problem(problem: WorkspaceFailure) -> WatchRefusal {
@@ -304,18 +333,100 @@ fn skill_problem(problem: WorkspaceFailure) -> WatchRefusal {
                 template_fault: fault,
             })
         }
-        other => WatchRefusal::SkillOutput(diagnostic(format!("{other:?}"))),
+        WorkspaceFailure::Unwritable(path, diagnostic) => {
+            WatchRefusal::SkillOutput(SkillOutputFault::Unwritable(FileProblem {
+                source_path: path,
+                diagnostic,
+            }))
+        }
+        WorkspaceFailure::EscapesRoot(path) => {
+            WatchRefusal::SkillOutput(SkillOutputFault::EscapesRoot(path))
+        }
+        WorkspaceFailure::CrossesSymlink(path) => {
+            WatchRefusal::SkillOutput(SkillOutputFault::CrossesSymlink(path))
+        }
+        WorkspaceFailure::ParentNotDirectory(path) => {
+            WatchRefusal::SkillOutput(SkillOutputFault::ParentNotDirectory(path))
+        }
+        WorkspaceFailure::NoAtomicName(path) => {
+            WatchRefusal::SkillOutput(SkillOutputFault::NoAtomicName(path))
+        }
     }
 }
 
-fn belongs_to_inputs(problem: &WatchRefusal) -> bool {
-    matches!(
-        problem,
-        WatchRefusal::Registry(_)
-            | WatchRefusal::Role(_)
-            | WatchRefusal::SkillIntegrity(_)
-            | WatchRefusal::SkillTemplate(_)
-    )
+trait SettlesCohort {
+    fn settles_cohort(&self) -> bool;
+}
+
+impl SettlesCohort for WatchRefusal {
+    fn settles_cohort(&self) -> bool {
+        match self {
+            WatchRefusal::Registry(failure) => failure.settles_cohort(),
+            WatchRefusal::Role(Refusal::RegistryUnavailable(RegistryFailure::Unreadable(
+                failure,
+            ))) => failure.settles_cohort(),
+            WatchRefusal::Role(Refusal::SourceIntegrity(failure))
+            | WatchRefusal::SkillIntegrity(failure) => failure.settles_cohort(),
+            WatchRefusal::Role(Refusal::RecordMissing(_)) => false,
+            WatchRefusal::Role(_) | WatchRefusal::SkillTemplate(_) => true,
+            WatchRefusal::RoleOutput(failure) => match failure {
+                RoleOutputFault::Path(_)
+                | RoleOutputFault::Duplicate(_)
+                | RoleOutputFault::Identity(_) => true,
+                RoleOutputFault::Read(_)
+                | RoleOutputFault::Write(_)
+                | RoleOutputFault::Different(_)
+                | RoleOutputFault::Inventory(_) => false,
+            },
+            WatchRefusal::SkillOutput(failure) => match failure {
+                SkillOutputFault::EscapesRoot(_)
+                | SkillOutputFault::CrossesSymlink(_)
+                | SkillOutputFault::ParentNotDirectory(_) => true,
+                SkillOutputFault::Unwritable(_) | SkillOutputFault::NoAtomicName(_) => false,
+            },
+            WatchRefusal::Notification(_)
+            | WatchRefusal::SourceUnavailable(_)
+            | WatchRefusal::SnapshotFailed(_)
+            | WatchRefusal::CandidateOutput(_) => false,
+        }
+    }
+}
+
+impl SettlesCohort for SourceFailure {
+    fn settles_cohort(&self) -> bool {
+        match self {
+            SourceFailure::InvalidSource(failure) => match &failure.source_fault {
+                SourceFault::Unreadable(_)
+                | SourceFault::RefreshFailed
+                | SourceFault::RefreshUnstartable(_)
+                | SourceFault::RefreshUnobserved(_) => false,
+                SourceFault::Authored(fault) => fault.settles_cohort(),
+                _ => true,
+            },
+            SourceFailure::DuplicateModule(_)
+            | SourceFailure::UnheldDependency(_)
+            | SourceFailure::DependencyCycle(_) => true,
+        }
+    }
+}
+
+impl SettlesCohort for IntegrityFailure {
+    fn settles_cohort(&self) -> bool {
+        match self {
+            IntegrityFailure::HeldModule(held) => held.module_fault.settles_cohort(),
+            IntegrityFailure::Closure(failure) => failure.settles_cohort(),
+            IntegrityFailure::TooManyModules | IntegrityFailure::SelectorOmitted(_) => true,
+        }
+    }
+}
+
+impl SettlesCohort for ModuleFault {
+    fn settles_cohort(&self) -> bool {
+        !matches!(
+            self,
+            ModuleFault::Unreadable(_) | ModuleFault::SourceChanged
+        )
+    }
 }
 
 fn report(output: &mut impl Write, event: WatchEvent) -> Result<(), String> {
@@ -341,5 +452,44 @@ pub fn run(arguments: impl IntoIterator<Item = String>, output: &mut impl Write)
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use signal_curriculum_nexus::InvalidSource_Data;
+
+    #[test]
+    fn registry_io_and_a_refused_committed_source_have_different_retry_behavior() {
+        let refusal = |source_fault| {
+            WatchRefusal::Registry(SourceFailure::InvalidSource(InvalidSource_Data {
+                source_path: SourcePath("snapshot/modules.datom".into()),
+                source_fault,
+            }))
+        };
+        assert!(
+            !refusal(SourceFault::Unreadable(Diagnostic("read failed".into()))).settles_cohort()
+        );
+        assert!(refusal(SourceFault::DeclarationsNotFile).settles_cohort());
+    }
+
+    #[test]
+    fn output_causes_retain_their_paths_and_settle_independently() {
+        let path = Path::new("staging/packet");
+        let write = role_problem(OutputError::Write(
+            path.into(),
+            io::ErrorKind::PermissionDenied.into(),
+        ));
+        assert!(
+            matches!(&write, WatchRefusal::RoleOutput(RoleOutputFault::Write(failure)) if failure.source_path == source_path(path))
+        );
+        assert!(!write.settles_cohort());
+        let collision = skill_problem(WorkspaceFailure::ParentNotDirectory(source_path(path)));
+        assert_eq!(
+            collision,
+            WatchRefusal::SkillOutput(SkillOutputFault::ParentNotDirectory(source_path(path)))
+        );
+        assert!(collision.settles_cohort());
     }
 }

@@ -29,6 +29,15 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.5.3: durable watcher candidates
+
+Supply the checkout triple as three checkout/ref pairs in Psyche, Mind,
+Field order (without the old union tags), and an explicit sibling staging
+directory beside the candidate parent. The watcher reports leftovers at
+startup, publishes only after syncing, and emits typed role/skill output
+faults. Update consumers of the watcher configuration and events
+together. The ordinary and Meta contracts and Matrix format do not change.
+
 ## 0.5.2: edition upgrade compatibility coverage
 
 Tests cover control characters in edition names, opening the 0.4.24 Matrix
@@ -232,14 +241,12 @@ outside the table is no longer refused when the registry is read; the
 FrontMatter table refuses it when the module is rendered.
 
 Include `reference/kinds.datom`, `reference/legacy-harness-visibility.datom`
-and the updated `reference/front-matter.datom` in the deployment. A
-place with an existing Matrix keeps its settings and awaits Kinds and
-LegacyHarnessVisibility. Apply three Configures over the meta surface,
-each at the revision then observed: the new FrontMatter table (with
-topic and legacy-harness), then Kinds, then LegacyHarnessVisibility. The
-last required setting publishes the public socket. Later replacements
-apply on the next request without restarting. No kind table or
-visibility word is compiled into the server.
+and the updated `reference/front-matter.datom` in a new deployment.
+The archived Meta `Set` grew; a Matrix written by Curriculum 0.4.8
+cannot be opened by 0.4.11 to configure the missing settings. This is
+not an in-place upgrade path. For a place already on a readable format,
+configuration replacements apply on the next request without restarting.
+No kind table or visibility word is compiled into the server.
 
 Both modes of `curriculum-context-export` now require two leading paths,
 the Kinds setting and the LegacyHarnessVisibility setting, before the
