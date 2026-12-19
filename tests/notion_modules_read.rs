@@ -66,7 +66,7 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
             "harness-nexus",
             "Single.0",
             "notion/harness-nexus/0.md",
-            "---\ndependencies: [ notion:source-nexus:0 ]\n---\nHARNESS_NOTION",
+            "---\nedition: \"{ Nexus First Main }\"\ndependencies: [ notion:source-nexus:0 ]\n---\nHARNESS_NOTION",
         ),
     ];
     let mut declarations = String::from("[");
@@ -137,6 +137,7 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
     };
     let composed = startup::compose(&registry, &temp.path().join("flows"), &selection).unwrap();
     assert!(!composed.system_text.0.contains("NOTION"));
+    assert!(!composed.user_text.0.contains("{ Nexus First Main }"));
     for body in ["SINGLETON", "DOTTED", "SOURCE_NOTION", "HARNESS_NOTION"] {
         assert_eq!(composed.user_text.0.matches(body).count(), 1);
     }

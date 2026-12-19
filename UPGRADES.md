@@ -29,6 +29,16 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.4.23: edition front matter
+
+The reference FrontMatter table accepts the optional single-line
+`edition: "{ Nexus First Main }"` metadata from edition 0.2.0 and
+representation 0.16.0. This does not change module selection or identity,
+and the edition header is not included in prompt text. On an existing
+place, deploy this row by adding it to that place’s FrontMatter setting
+over Meta; the stored setting takes precedence over the deployment file.
+No wire or Matrix format changes in this release.
+
 ## 0.4.21: the fixtures' reference reader refuses what it cannot read
 
 0.4.20 is taken on the unmerged branch `notion-emission-digest`, so main goes
