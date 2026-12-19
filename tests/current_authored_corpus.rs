@@ -1,4 +1,3 @@
-#![cfg(feature = "datom")]
 mod support;
 use curriculum::registry::{IdentityText, SkillRegistry};
 use sha2::{Digest, Sha256};

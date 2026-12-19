@@ -1,5 +1,5 @@
-#![cfg(feature = "datom")]
 use curriculum::registry::IdentityText;
+#[path = "support/registry.rs"]
 mod support;
 use curriculum::{generated::*, registry::SkillRegistry, roles};
 use sha2::{Digest, Sha256};

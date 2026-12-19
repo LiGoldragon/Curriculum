@@ -1,4 +1,4 @@
-#![cfg(feature = "datom")]
+#[path = "support/datom.rs"]
 mod support;
 use curriculum::{
     registry::{ModuleIdentityConversion, ModuleReferenceConversion, SkillRegistry},

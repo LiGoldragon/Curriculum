@@ -1,5 +1,3 @@
-#![cfg(feature = "datom")]
-
 mod support;
 
 use curriculum::registry::{
