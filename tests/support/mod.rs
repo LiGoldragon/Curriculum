@@ -179,6 +179,20 @@ pub fn declare(root: &Path) {
     .unwrap();
 }
 
+/// The first module failure a readable registry reported and left out: what
+/// once refused the whole registry now refuses only its module.
+pub fn refused(registry: Result<SkillRegistry, SourceFailure>) -> SourceFailure {
+    let registry = registry.expect("a failing module leaves the registry readable");
+    registry
+        .reports()
+        .iter()
+        .find_map(|report| match &report.finding {
+            curriculum::registry::DeclarationFinding::Refused(failure) => Some(failure.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no module was refused: {:?}", registry.reports()))
+}
+
 /// Declares every fixture file in each root, then reads the registry.
 pub fn registry(
     roots: &[PathBuf; 3],

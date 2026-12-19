@@ -9,7 +9,9 @@ Legacy root `kind:topic:V.S.R.md` and historical version-only basenames still
 read. The name must agree with the declaration; the path and title do not
 supply the identity.
 Duplicate concrete points and shared source
-paths refuse admission. Requests and dependencies use a full triple for
+paths refuse admission. A module whose own declaration, source or front
+matter fails, or whose dependencies do not close, is reported `Refused`
+and left out, and the registry holds the rest. Requests and dependencies use a full triple for
 exact selection, or select the highest numeric point under a major or
 major/minor prefix. Composition deduplicates concrete points without
 losing their written selection, source revision, path or digest.

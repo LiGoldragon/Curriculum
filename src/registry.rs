@@ -172,6 +172,9 @@ pub enum DeclarationFinding {
     InvalidName,
     /// The declared kind is in no row of the configured kind table.
     UnknownKind,
+    /// The module's own declaration, source or dependencies failed as
+    /// written; the registry holds the rest without it.
+    Refused(SourceFailure),
 }
 impl std::fmt::Display for DeclarationReport {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -201,6 +204,9 @@ impl std::fmt::Display for DeclarationReport {
                     formatter,
                     "{declarations}: {name}: its kind is in no row of the kind table"
                 )
+            }
+            DeclarationFinding::Refused(failure) => {
+                write!(formatter, "{declarations}: {name}: refused: {failure:?}")
             }
         }
     }
@@ -708,16 +714,26 @@ impl SkillRegistry {
         }
         let mut entries = BTreeMap::new();
         for (root_index, declaration, row) in declarations {
-            admit(
-                &roots[root_index],
+            let root = &roots[root_index];
+            let name = declaration
+                .declared_identity()
+                .expect("every declaration's identity was spelled above");
+            if let Err(failure) = admit(
+                root,
                 declaration,
                 row,
                 kind_configuration,
                 &mut entries,
                 &mut reports,
-            )?;
+            ) {
+                reports.push(DeclarationReport {
+                    declarations: root.join(DECLARATIONS_FILE),
+                    name,
+                    finding: DeclarationFinding::Refused(failure),
+                });
+            }
         }
-        let registry = Self {
+        let mut registry = Self {
             entries,
             roots,
             revisions: revisions.clone(),
@@ -725,7 +741,7 @@ impl SkillRegistry {
             front_matter: Vec::new(),
             kinds: kinds.to_vec(),
         };
-        registry.validate_dependencies()?;
+        registry.release_unresolved();
         Ok(registry)
     }
     /// Apply the front matter rules for resolving source bodies and composing context.
@@ -835,16 +851,40 @@ impl SkillRegistry {
             string_vector: skill.dependencies.clone(),
         })
     }
-    fn validate_dependencies(&self) -> Result<(), SourceFailure> {
-        let mut visiting = BTreeSet::new();
-        let mut seen = BTreeSet::new();
-        let mut output = Vec::new();
-        // Inventory entries are already selected. A short spelling must not
-        // switch this check to a newer sibling and hide this entry's errors.
-        for entry in self.entries.values() {
-            self.visit(entry, &mut visiting, &mut seen, &mut output)?;
+    /// Releases every entry whose dependencies do not close: one unheld or
+    /// cyclic, directly or through another entry. Each is reported, and
+    /// the registry holds the rest. Inventory entries are already selected;
+    /// a short spelling must not switch this check to a newer sibling and
+    /// hide an entry's errors.
+    fn release_unresolved(&mut self) {
+        loop {
+            let refused: Vec<(PathBuf, String, SourceFailure)> = self
+                .entries
+                .values()
+                .filter_map(|entry| {
+                    self.visit(
+                        entry,
+                        &mut BTreeSet::new(),
+                        &mut BTreeSet::new(),
+                        &mut Vec::new(),
+                    )
+                    .err()
+                    .map(|failure| (entry.path.clone(), entry.name.clone(), failure))
+                })
+                .collect();
+            if refused.is_empty() {
+                return;
+            }
+            for (path, name, failure) in refused {
+                self.entries.remove(&name);
+                let root = self.roots.iter().find(|root| path.starts_with(root));
+                self.reports.push(DeclarationReport {
+                    declarations: root.map_or(path.clone(), |root| root.join(DECLARATIONS_FILE)),
+                    name,
+                    finding: DeclarationFinding::Refused(failure),
+                });
+            }
         }
-        Ok(())
     }
 
     fn visit(
@@ -1480,8 +1520,10 @@ fn read_declarations(root: &Path) -> Result<Vec<ModuleDeclaration>, SourceFailur
 }
 
 /// Gives the declaration's identity to its correspondingly named file.
-/// Recoverable source findings are reported; malformed declarations and
-/// duplicate identities refuse the registry.
+/// Recoverable source findings are reported. A failure of this one
+/// declaration or its source is returned, and the caller reports it and
+/// holds the rest; only an unreadable or conflicting declarations file
+/// refuses the registry.
 fn admit(
     root: &Path,
     declaration: ModuleDeclaration,

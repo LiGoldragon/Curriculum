@@ -29,6 +29,18 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.4.14: one bad module no longer refuses the registry
+
+A module whose own declaration, source or front matter fails is reported
+(`Refused`, in the journal and in offline findings) and left out, as an
+unknown kind already was; the registry serves the rest. A module whose
+dependencies do not close, unheld or cyclic, directly or through another
+module, is reported and left out the same way. Only an unreadable or
+unparsable `modules.datom`, a duplicate concrete module, a shared source
+file, a negative version or an invalid root still refuses the whole
+registry. No wire or configuration change. `curriculum-context-export`
+still refuses its directory export on any finding.
+
 ## 0.4.13: grouped source paths
 
 The registry and renderers also accept declared `kind/topic_V.S.R.md`

@@ -80,11 +80,11 @@ fn dependencies_require_explicit_three_field_ids_and_reject_duplicates() {
         "compensation/twice/0.md",
         "---\ndependencies: [ spirit:core:0 spirit:core:0 ]\n---\nTwice.\n",
     );
-    assert!(support::registry(&r, &revisions()).is_err());
+    support::refused(support::registry(&r, &revisions()));
 }
 
 #[test]
-fn a_missing_dependency_still_refuses() {
+fn a_missing_dependency_refuses_its_module() {
     let temp = tempfile::tempdir().unwrap();
     let r = roots(temp.path());
     source(
@@ -92,7 +92,7 @@ fn a_missing_dependency_still_refuses() {
         "knowledge/missing/0.md",
         "---\ndependencies: [ knowledge:absent:0 ]\n---\nMissing.\n",
     );
-    assert!(support::registry(&r, &revisions()).is_err());
+    support::refused(support::registry(&r, &revisions()));
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn malformed_quoted_dependencies_are_typed_source_faults() {
             "knowledge/consumer/0.md",
             &format!("---\ndependencies: [{value}]\n---\nConsumer.\n"),
         );
-        let fault = support::registry(&r, &revisions()).err().unwrap();
+        let fault = support::refused(support::registry(&r, &revisions()));
         let SourceFailure::InvalidSource(fault) = fault else {
             panic!("expected an authored source fault for {value}");
         };
@@ -544,6 +544,6 @@ fn dependencies_refuse_old_aliases_and_missing_versions() {
             "knowledge/consumer/0.md",
             &format!("---\ndependencies: [ {dependency} ]\n---\nConsumer.\n"),
         );
-        assert!(support::registry(&r, &revisions()).is_err(), "{dependency}");
+        support::refused(support::registry(&r, &revisions()));
     }
 }

@@ -53,6 +53,8 @@ pub enum UnadmittedFinding {
     InvalidName,
     /// The declared kind is in no row of the configured kind table.
     UnknownKind,
+    /// The module's own declaration, source or dependencies failed as written.
+    Refused(Box<SourceFailure>),
 }
 
 impl From<&DeclarationReport> for UnadmittedDeclaration {
@@ -66,6 +68,9 @@ impl From<&DeclarationReport> for UnadmittedDeclaration {
                 DeclarationFinding::Unplaceable(path) => UnadmittedFinding::Unplaceable(file(path)),
                 DeclarationFinding::InvalidName => UnadmittedFinding::InvalidName,
                 DeclarationFinding::UnknownKind => UnadmittedFinding::UnknownKind,
+                DeclarationFinding::Refused(failure) => {
+                    UnadmittedFinding::Refused(Box::new(failure.clone()))
+                }
             },
         }
     }

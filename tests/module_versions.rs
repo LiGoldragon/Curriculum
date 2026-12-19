@@ -207,7 +207,15 @@ mod declarations_and_startup {
                 "modules.datom",
                 &format!("[ {{ {{ Vision flow-nexus {version} }} «{path}» }} ]"),
             );
-            let SourceFailure::InvalidSource(failure) = sources.read().unwrap_err() else {
+            // A misnamed file refuses its module; a negative version, which
+            // cannot be spelled as a name, still refuses the registry.
+            let read = sources.read();
+            let failure = if matches!(expected, SourceFault::MisnamedFile(_)) {
+                crate::support::refused(read)
+            } else {
+                read.unwrap_err()
+            };
+            let SourceFailure::InvalidSource(failure) = failure else {
                 panic!("expected an invalid source");
             };
             assert!(
@@ -386,7 +394,8 @@ mod declarations_and_startup {
             "notes_0.1.2.md",
         ] {
             let source = notes_at(0, "Number.{ 0 1 2 }", path);
-            let SourceFailure::InvalidSource(failure) = source.read().unwrap_err() else {
+            let SourceFailure::InvalidSource(failure) = crate::support::refused(source.read())
+            else {
                 panic!("expected an invalid source for {path}");
             };
             assert_eq!(

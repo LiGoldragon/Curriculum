@@ -188,7 +188,7 @@ fn every_actual_entry_is_checked_even_when_the_prefix_selects_a_newer_sibling() 
     ] {
         let body = format!("---\ndependencies: [{binding}]\n---\nOlder\n");
         let corpus = Corpus::with(&[("Vision topic Single.0", "b/0.md", &body), newer]);
-        assert_eq!(corpus.read("a").unwrap_err(), expected);
+        assert_eq!(support::refused(corpus.read("a")), expected);
     }
 }
 

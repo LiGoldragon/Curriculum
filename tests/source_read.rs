@@ -319,7 +319,7 @@ mod declared {
             );
             assert_eq!(
                 fault_at(
-                    sources.refreshed().err().unwrap(),
+                    support::refused(sources.refreshed()),
                     Path::new("psyche/vision/topic/0.md")
                 ),
                 SourceFault::Authored(ModuleFault::Frontmatter(fault)),

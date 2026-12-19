@@ -575,9 +575,11 @@ fn declaration_version_must_equal_its_file_name() {
         &r[0],
         "[ { { Vision range Number.{ 0 1 0 } } «range/0.2.0.md» } ]\n",
     );
-    let error =
-        SkillRegistry::from_context_repositories(&r, &revisions(), &support::kind_configuration())
-            .unwrap_err();
+    let error = support::refused(SkillRegistry::from_context_repositories(
+        &r,
+        &revisions(),
+        &support::kind_configuration(),
+    ));
     assert_eq!(
         invalid_source(error, "psyche/modules.datom"),
         SourceFault::MisnamedFile(MisnamedFile_Data {
@@ -609,6 +611,73 @@ fn declarations_cannot_share_one_source_file() {
     );
 }
 
+/// One bad row, of a kind in no row of the table, a misnamed file, or a
+/// dependency that cannot close, leaves out its own module and those that
+/// depend on it; every other module is still held.
+#[test]
+fn a_bad_module_is_left_out_and_the_rest_is_held() {
+    let temp = tempfile::tempdir().unwrap();
+    let r = roots(temp.path());
+    file(&r[0], "healthy/0.md", "Healthy.\n");
+    file(&r[0], "misnamed/0.md", "Misnamed.\n");
+    file(
+        &r[0],
+        "consumer/0.md",
+        "---\ndependencies: [ \"{ Unconfigured topic 0 }\" ]\n---\nConsumer.\n",
+    );
+    file(
+        &r[0],
+        "chained/0.md",
+        "---\ndependencies: [ vision:consumer:0 ]\n---\nChained.\n",
+    );
+    file(&r[2], "unknown/0.md", "Unknown.\n");
+    declare(
+        &r[0],
+        "[ { { Vision healthy Single.0 } «healthy/0.md» }
+  { { Vision misnamed Single.1 } «misnamed/0.md» }
+  { { Vision consumer Single.0 } «consumer/0.md» }
+  { { Vision chained Single.0 } «chained/0.md» } ]\n",
+    );
+    declare(
+        &r[2],
+        "[ { { Unconfigured topic Single.0 } «unknown/0.md» } ]\n",
+    );
+    let registry =
+        SkillRegistry::from_context_repositories(&r, &revisions(), &support::kind_configuration())
+            .unwrap();
+    let left_out: Vec<_> = registry
+        .reports()
+        .iter()
+        .map(|report| report.name.as_str())
+        .collect();
+    assert_eq!(
+        left_out,
+        [
+            "unconfigured:topic:0",
+            "vision:misnamed:1",
+            "vision:consumer:0",
+            "vision:chained:0"
+        ]
+    );
+    assert!(matches!(
+        registry.reports()[3].finding,
+        DeclarationFinding::Refused(SourceFailure::UnheldDependency(_))
+    ));
+    assert_eq!(
+        registry
+            .resolved_sources(&["vision:healthy:0".into()])
+            .unwrap()[0]
+            .source_relative_path
+            .0,
+        "healthy/0.md"
+    );
+    assert!(
+        registry
+            .resolved_sources(&["vision:chained:0".into()])
+            .is_err()
+    );
+}
+
 #[test]
 fn dependencies_naming_the_actual_point_are_cycles() {
     for (versions, identity, path) in [
@@ -627,12 +696,11 @@ fn dependencies_naming_the_actual_point_are_cycles() {
             &format!("[ {{ {{ Vision topic {versions} }} «{path}» }} ]\n"),
         );
         assert_eq!(
-            SkillRegistry::from_context_repositories(
+            support::refused(SkillRegistry::from_context_repositories(
                 &r,
                 &revisions(),
                 &support::kind_configuration()
-            )
-            .unwrap_err(),
+            )),
             SourceFailure::DependencyCycle(identity.module_identity(&support::kinds()).unwrap())
         );
     }

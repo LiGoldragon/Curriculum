@@ -277,7 +277,8 @@ mod tests {
             Admission::Refused(Refusal::Invalid)
         ));
         assert_eq!(fs::read_dir(storage.path()).unwrap().count(), 0);
-        let before = format!("PublicationReceived.{{ {{ sample/belief refs/heads/main }} {old} {new} }}\n");
+        let before =
+            format!("PublicationReceived.{{ {{ sample/belief refs/heads/main }} {old} {new} }}\n");
         assert!(matches!(
             listener.admit(before.as_bytes()),
             Admission::Refused(Refusal::Invalid)
