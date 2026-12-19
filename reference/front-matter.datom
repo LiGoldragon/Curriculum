@@ -13,7 +13,7 @@ FrontMatter.[
   { topic SingleLine AnyValue }
   { type SingleLine AnyValue }
   { name SingleLine AnyValue }
-  { edition SingleLine AnyValue }
+  { edition SingleLine Edition }
   { version SingleLine AnyValue }
   { roles Continued AnyValue }
   { status SingleLine AnyValue }

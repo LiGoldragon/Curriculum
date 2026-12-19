@@ -50,11 +50,40 @@ pub(crate) fn instructions<'source>(
             .filter(|rule| match &rule.front_matter_value {
                 FrontMatterValue::AnyValue => true,
                 FrontMatterValue::OneOf(values) => values.iter().any(|kept| kept == value.trim()),
+                FrontMatterValue::Edition => typed_edition(value),
             })
             .ok_or_else(|| FrontmatterFault::UnsupportedKey(FrontmatterKey(key.to_owned())))?;
         continuation = rule.front_matter_lines == FrontMatterLines::Continued;
     }
     Ok(body)
+}
+
+/// Edition is a Datom carried in a YAML string scalar. A release without the
+/// Datom codec cannot read this value (or a source's Datom declarations).
+#[cfg(not(feature = "datom"))]
+fn typed_edition(_: &str) -> bool {
+    false
+}
+
+#[cfg(feature = "datom")]
+fn typed_edition(raw: &str) -> bool {
+    use crate::{client::BudgetedActualizing, generated::Edition};
+    use datom_codec::{Datomizable, Potential};
+    use protos::{Protos, Protosizable};
+
+    let Ok(FrontMatterScalar::Quoted(value)) = FrontMatterScalar::parse(raw) else {
+        return false;
+    };
+    let Ok(limit) = i64::try_from(value.len()) else {
+        return false;
+    };
+    let name = |value: String| {
+        !value.chars().any(char::is_control)
+            && matches!(value.datomize(vec![]).protosize(), Protos::Bare { .. })
+    };
+    Potential::<Edition>::from(value.as_str())
+        .actualize_with_limit(limit)
+        .is_ok_and(|edition| name(edition.project.0) && name(edition.branch_name.0))
 }
 
 /// Empty means the source leaves placement to its explicit consumer contract.
@@ -70,22 +99,22 @@ pub(crate) fn declared_placement(source: &str) -> &str {
         .unwrap_or("")
 }
 
-/// The bounded scalar forms used by authored description frontmatter.
+/// The bounded scalar forms used by authored frontmatter.
 /// Quoted scalars occupy one line; plain continuation lines fold with spaces.
-/// Block scalars are decoded separately, preserving their line structure.
-enum DescriptionScalar {
+/// Description block scalars are decoded separately to preserve their lines.
+enum FrontMatterScalar {
     Plain(String),
     Quoted(String),
 }
 
-trait DescriptionScalarDecoding: Sized {
+trait FrontMatterScalarDecoding: Sized {
     fn parse(raw: &str) -> Result<Self, DescriptionFault>;
     fn plain_fragment(value: &str) -> &str;
     fn continue_with(&mut self, line: &str) -> Result<(), DescriptionFault>;
     fn into_text(self) -> String;
 }
 
-impl DescriptionScalarDecoding for DescriptionScalar {
+impl FrontMatterScalarDecoding for FrontMatterScalar {
     fn parse(raw: &str) -> Result<Self, DescriptionFault> {
         let value = raw.trim();
         let Some(quote) = value.chars().next().filter(|c| matches!(c, '\'' | '"')) else {
@@ -205,7 +234,7 @@ impl DescriptionScalarDecoding for DescriptionScalar {
 pub(crate) fn description(source: &str) -> Result<String, ModuleFault> {
     let (header, _) = framed_source(source).map_err(ModuleFault::Frontmatter)?;
     let mut owner = None;
-    let mut found: Option<DescriptionScalar> = None;
+    let mut found: Option<FrontMatterScalar> = None;
     let mut lines = header.split('\n').peekable();
     while let Some(line) = lines.next() {
         let trimmed = line.trim();
@@ -245,13 +274,56 @@ pub(crate) fn description(source: &str) -> Result<String, ModuleFault> {
             ));
         }
         found = Some(if raw.trim_start().starts_with(['>', '|']) {
-            DescriptionScalar::Quoted(
+            FrontMatterScalar::Quoted(
                 crate::description_block::decode(raw, &mut lines)
                     .map_err(ModuleFault::Description)?,
             )
         } else {
-            DescriptionScalar::parse(raw).map_err(ModuleFault::Description)?
+            FrontMatterScalar::parse(raw).map_err(ModuleFault::Description)?
         });
     }
-    Ok(found.map(DescriptionScalar::into_text).unwrap_or_default())
+    Ok(found.map(FrontMatterScalar::into_text).unwrap_or_default())
+}
+
+#[cfg(all(test, feature = "datom"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edition_front_matter_is_optional_but_its_value_must_be_a_typed_edition() {
+        let rules = [FrontMatterRule {
+            front_matter_key: meta_signal_curriculum_nexus::FrontMatterKey("edition".into()),
+            front_matter_lines: FrontMatterLines::SingleLine,
+            front_matter_value: FrontMatterValue::Edition,
+        }];
+        assert_eq!(instructions("body\n", &rules), Ok("body\n"));
+        for value in [
+            r#""{ Nexus First Main }""#,
+            "'{ Étoile Ninth branch-name }' # comment",
+        ] {
+            let source = format!("---\nedition: {value}\n---\nbody\n");
+            assert_eq!(instructions(&source, &rules), Ok("body\n"), "{value}");
+        }
+        for value in [
+            "",
+            "Nexus",
+            "None",
+            r#""{ Nexus Tenth Main }""#,
+            r#""{ Nexus Main }""#,
+            r#""{ Nexus First Main Extra }""#,
+            r#""[ Nexus First Main ]""#,
+            r#""{ «» First Main }""#,
+            r#""{ Nexus First «my branch» }""#,
+            "{ Nexus First Main }",
+        ] {
+            let source = format!("---\nedition: {value}\n---\nbody\n");
+            assert_eq!(
+                instructions(&source, &rules),
+                Err(FrontmatterFault::UnsupportedKey(FrontmatterKey(
+                    "edition".into()
+                ))),
+                "{value}"
+            );
+        }
+    }
 }

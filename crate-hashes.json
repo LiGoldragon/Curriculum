@@ -4,7 +4,7 @@
   "git+https://github.com/LiGoldragon/ethos-zero?rev=e6081fccf52a60b8facd8f66b79f733f5e093689#36.0.0": "1y2d0jm5gmblnh9k1r2bpbz2fkjimd47vyk781npwv2gzrd9yd60",
   "git+https://github.com/LiGoldragon/matrix-engine?rev=5cae50a#0.20.1": "1rqz9z78zr27p4bl638kajf9b2vpgm1zj290x6ylx9f4masw12p3",
   "git+https://github.com/LiGoldragon/matrix.git?rev=403422674d4dfe6e1f5a20a5b1f327dd3ea53535#matrix@0.2.0": "1gp4ywsgd5q415symigbg290imbm1lwcdlv20r5ljiyzjfb73624",
-  "git+https://github.com/LiGoldragon/meta-signal-curriculum-nexus?rev=06500a684715912f0ce6d3c1e6168653f9c10a14#0.2.5": "11gbdw9l3xsfarjp15jp2ciazbr2k7l8n41hpjwqn3wbl4i3cvii",
+  "git+https://github.com/LiGoldragon/meta-signal-curriculum-nexus?rev=c62b4dc1453e773bf81beefb0031d29610f35b5c#0.2.6": "1ba980dn1bjar8kgrh7dz1mhpqvvqhlr7n6q0sfjc58ypfnxz59c",
   "git+https://github.com/LiGoldragon/nexus?rev=aaf194984f5132a55a599288bc042687cd6b708d#0.15.0": "0zdjs9s3ffymc5x2la7fqmm21p7q4sgzhvrz4fkrwzsx25ixhvh5",
   "git+https://github.com/LiGoldragon/nexus?rev=aaf194984f5132a55a599288bc042687cd6b708d#nexus-exchange@0.9.0": "0zdjs9s3ffymc5x2la7fqmm21p7q4sgzhvrz4fkrwzsx25ixhvh5",
   "git+https://github.com/LiGoldragon/nexus?rev=aaf194984f5132a55a599288bc042687cd6b708d#nexus-querying@0.9.0": "0zdjs9s3ffymc5x2la7fqmm21p7q4sgzhvrz4fkrwzsx25ixhvh5",

@@ -44,6 +44,11 @@ Omit the key or write `dependencies: []` when there are none. The old
 inline list of selectors (e.g. `[intent:context-kinds:1]`) still reads
 while existing modules are migrated.
 
+A module in an edition writes `edition: "{ Nexus First Main }"`: a project
+name, an ordinal from First through Ninth, and a branch name. Omit the
+field for a module with no edition. Curriculum validates the field but
+does not use it to select modules.
+
 Every refusal is typed: `Rejected` carries the contract's `Refusal`, built
 from the vocabulary of signal-curriculum-nexus and carrying no message
 string. The `curriculum` CLI prints a refusal as its Datom text, an answer

@@ -21,6 +21,10 @@ Library
                               RepositoryName SourceRevision RoleName Surface ModelId ModelName WorkRole Effort Permission RoleTools RoleCallers
                               ModuleIdentity ModuleSelector SourceRoot SourceRelativePath SourceSha256 Diagnostic Refusal ] ]
 [ DeclaredNumber.[ Single.Version Number.Number ]
+  Project.String
+  Ordinal.[ First Second Third Fourth Fifth Sixth Seventh Eighth Ninth ]
+  BranchName.String
+  Edition.{ Project Ordinal BranchName }
   DeclaredModuleIdentity.{ ModuleKind ModuleSubject DeclaredNumber }
   ModuleDeclaration.{ DeclaredModuleIdentity ModuleFile }
   ModuleDeclarations.⟦ ModuleDeclaration ⟧

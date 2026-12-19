@@ -29,6 +29,22 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.5.0: typed edition metadata
+
+The optional edition front-matter field is a quoted Datom
+`{ Project Ordinal BranchName }`. Project and branch are names. Ordinal
+is First through Ninth. Omit the field where there is no edition; any
+other value is refused. The configured row is `{ edition SingleLine Edition }`.
+Edition is not used for module selection, dependency selection or identity
+in this release.
+
+Use Meta Signal 0.2.6 with the pair. The ordinary Signal remains 0.16.0.
+The added archive variant extends the configuration format; existing
+0.4.24 rows retain their encodings. When opening a 0.4.24 Matrix the old
+settings stand until FrontMatter is replaced over Meta. Seed a new place
+from the three current reference tables. An incumbent 0.4.8 Matrix is not
+a 0.4.24 Matrix and is not opened in place by this upgrade.
+
 ## 0.4.24: workspace candidate watcher
 
 The optional `curriculum-watch` binary projects role packets and skills
