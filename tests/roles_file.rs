@@ -1,5 +1,4 @@
 //! The committed producer role declaration uses the typed 0.2 identity form.
-#![cfg(feature = "datom")]
 
 use curriculum::{generated::Roles, roles};
 use datom_codec::{Actualizing, Budget, Potential};

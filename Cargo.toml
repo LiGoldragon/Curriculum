@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.4.18"
+version = "0.4.20"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -122,6 +122,70 @@ required-features = ["text"]
 [[test]]
 name = "context_export"
 path = "tests/context_export.rs"
+required-features = ["datom"]
+
+# Each test file below needs the `datom` feature in every test it holds, and
+# says so here, once. A file whose tests do not all need it holds the others
+# apart, as its name says.
+
+[[test]]
+name = "current_authored_corpus"
+path = "tests/current_authored_corpus.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "declarations_read"
+path = "tests/declarations_read.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "explicit_role_policy"
+path = "tests/explicit_role_policy.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "layout_v2_read"
+path = "tests/layout_v2_read.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "module_versions_declared"
+path = "tests/module_versions_declared.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "notion_modules_read"
+path = "tests/notion_modules_read.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "offline_kinds"
+path = "tests/offline_kinds.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "prefix_selection"
+path = "tests/prefix_selection.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "roles_file"
+path = "tests/roles_file.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "source_read_declared"
+path = "tests/source_read_declared.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "startup_bundle_read"
+path = "tests/startup_bundle_read.rs"
+required-features = ["datom"]
+
+[[test]]
+name = "state_modules"
+path = "tests/state_modules.rs"
 required-features = ["datom"]
 
 [lints.rust]

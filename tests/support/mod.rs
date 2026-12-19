@@ -4,12 +4,10 @@
 #![allow(dead_code)]
 use curriculum::registry::SkillRegistry;
 use meta_signal_curriculum_nexus::KindDeclaration;
-#[cfg(not(feature = "datom"))]
 use meta_signal_curriculum_nexus::{Placement, Projection};
-#[cfg(not(feature = "datom"))]
 use signal_curriculum_nexus::ModuleKind as ConfiguredKind;
 use signal_curriculum_nexus::SourceFailure;
-use std::{fs, path::Path, path::PathBuf};
+use std::{fs, path::Path};
 
 pub fn identity(text: &str) -> signal_curriculum_nexus::ModuleIdentity {
     let mut fields = text.split(':');
@@ -68,39 +66,33 @@ fn number(version: i64) -> signal_curriculum_nexus::Number {
     }
 }
 
-/// The kind table used to name modules in fixtures.
+/// The kind table used to name modules in fixtures: the reference table's
+/// rows, read as plain text so that no feature is needed to name a module.
 pub fn kinds() -> Vec<KindDeclaration> {
     let table = include_str!("../../reference/kinds.datom");
-    #[cfg(feature = "datom")]
-    {
-        curriculum::registry::offline::read_kinds(table).unwrap()
-    }
-    #[cfg(not(feature = "datom"))]
-    {
-        table
-            .lines()
-            .filter_map(|line| {
-                let row = line.trim().strip_prefix("{ ")?.strip_suffix(" }")?;
-                let mut fields = row.split_whitespace();
-                let kind = fields.next()?;
-                let placement = match fields.next()? {
-                    "System" => Placement::System,
-                    "Prompt" => Placement::Prompt,
-                    _ => return None,
-                };
-                let projection = match fields.next()? {
-                    "LegacyHarness" => Projection::LegacyHarness,
-                    "Never" => Projection::Never,
-                    _ => return None,
-                };
-                Some(KindDeclaration {
-                    module_kind: ConfiguredKind(kind.into()),
-                    placement,
-                    projection,
-                })
+    table
+        .lines()
+        .filter_map(|line| {
+            let row = line.trim().strip_prefix("{ ")?.strip_suffix(" }")?;
+            let mut fields = row.split_whitespace();
+            let kind = fields.next()?;
+            let placement = match fields.next()? {
+                "System" => Placement::System,
+                "Prompt" => Placement::Prompt,
+                _ => return None,
+            };
+            let projection = match fields.next()? {
+                "LegacyHarness" => Projection::LegacyHarness,
+                "Never" => Projection::Never,
+                _ => return None,
+            };
+            Some(KindDeclaration {
+                module_kind: ConfiguredKind(kind.into()),
+                placement,
+                projection,
             })
-            .collect()
-    }
+        })
+        .collect()
 }
 
 /// The kind configuration fixtures are read with: the reference kind table
@@ -112,29 +104,22 @@ pub fn kind_configuration() -> curriculum::registry::KindConfiguration {
     }
 }
 
-/// The reference legacy harness visibility.
+/// The reference legacy harness visibility, read as plain text.
 pub fn legacy_harness_visibility() -> meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {
     let setting = include_str!("../../reference/legacy-harness-visibility.datom");
-    #[cfg(feature = "datom")]
-    {
-        curriculum::registry::offline::read_legacy_harness_visibility(setting).unwrap()
-    }
-    #[cfg(not(feature = "datom"))]
-    {
-        let fields = setting
-            .trim()
-            .strip_prefix("LegacyHarnessVisibility.{")
-            .and_then(|rest| rest.strip_suffix('}'))
-            .expect("the reference legacy harness visibility");
-        let mut fields = fields.split_whitespace();
-        meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {
-            front_matter_key: meta_signal_curriculum_nexus::FrontMatterKey(
-                fields.next().expect("a key").into(),
-            ),
-            front_matter_word: meta_signal_curriculum_nexus::FrontMatterWord(
-                fields.next().expect("a word").into(),
-            ),
-        }
+    let fields = setting
+        .trim()
+        .strip_prefix("LegacyHarnessVisibility.{")
+        .and_then(|rest| rest.strip_suffix('}'))
+        .expect("the reference legacy harness visibility");
+    let mut fields = fields.split_whitespace();
+    meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {
+        front_matter_key: meta_signal_curriculum_nexus::FrontMatterKey(
+            fields.next().expect("a key").into(),
+        ),
+        front_matter_word: meta_signal_curriculum_nexus::FrontMatterWord(
+            fields.next().expect("a word").into(),
+        ),
     }
 }
 
@@ -191,43 +176,6 @@ pub fn refused(registry: Result<SkillRegistry, SourceFailure>) -> SourceFailure 
             _ => None,
         })
         .unwrap_or_else(|| panic!("no module was refused: {:?}", registry.reports()))
-}
-
-/// Declares every fixture file in each root, then reads the registry.
-pub fn registry(
-    roots: &[PathBuf; 3],
-    revisions: &[String; 3],
-) -> Result<SkillRegistry, SourceFailure> {
-    for root in roots {
-        declare(root);
-    }
-    SkillRegistry::from_context_repositories(roots, revisions, &kind_configuration())
-        .map(|registry| registry.with_front_matter(front_matter()))
-}
-
-#[cfg(feature = "datom")]
-pub fn front_matter() -> Vec<meta_signal_curriculum_nexus::FrontMatterRule> {
-    use datom_codec::{Actualizing, Budget, Potential};
-    use meta_signal_curriculum_nexus::Set;
-
-    let Set::FrontMatter(rules) =
-        Potential::from(include_str!("../../reference/front-matter.datom"))
-            .actualize(&mut Budget {
-                remaining: 4096,
-                reader: protos::ReaderBudget::try_from(4096).unwrap(),
-                depth: 0,
-                maximum_depth: 32,
-            })
-            .unwrap()
-    else {
-        panic!("the qualification data holds a FrontMatter setting");
-    };
-    rules
-}
-
-#[cfg(not(feature = "datom"))]
-pub fn front_matter() -> Vec<meta_signal_curriculum_nexus::FrontMatterRule> {
-    unreachable!("the fixture registry requires the datom feature")
 }
 
 /// A roles file of `packets` whose every surface runs `model`, its table

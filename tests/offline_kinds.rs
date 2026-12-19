@@ -1,5 +1,3 @@
-#![cfg(feature = "datom")]
-
 use curriculum::generated::{OfflineContextReply, SkillProjection};
 use datom_codec::{Actualizing, Budget, Potential};
 use std::{fs, process::Command};

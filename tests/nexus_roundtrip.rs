@@ -10,6 +10,7 @@
 //! ending, each within a deadline past which the test fails. Requests are
 //! made one at a time, each answered before the next.
 
+#[path = "support/datom.rs"]
 mod support;
 
 use std::fs::{self, OpenOptions};

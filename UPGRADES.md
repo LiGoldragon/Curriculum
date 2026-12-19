@@ -29,6 +29,42 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.4.20: needs-datom is said once, carried from main 0.4.19
+
+The same change as main's 0.4.19 (`5799095`), on this line's 0.4.18.
+
+The 0.4.18 gate wrote "this test needs `datom`" in 52 places, with
+`#![cfg_attr(not(feature = "datom"), allow(unused_imports, dead_code))]` in
+four files to keep the default build quiet. It is now said once, in
+`Cargo.toml`, as `required-features = ["datom"]` on each test file whose every
+test needs it: `current_authored_corpus`, `explicit_role_policy`,
+`state_modules`, `roles_file`, `prefix_selection` and `offline_kinds`.
+
+Files that held both kinds are split, the tests that need `datom` moved whole
+into a file of their own with the same `[[test]]` entry, the others left in
+place: `declarations` into `declarations_read`, `layout_v2` into
+`layout_v2_read`, `notion_modules` into `notion_modules_read`,
+`startup_bundle` into `startup_bundle_read`, `module_versions` into
+`module_versions_declared` and `source_read` into `source_read_declared`. No
+`#[cfg(feature = "datom")]` and no lint allow for it remain in `tests/`; each
+file imports only what it uses. The fixture helpers are split to match:
+`tests/support/mod.rs` reads the reference tables as plain text and holds
+what no feature is needed for, `support/datom.rs` adds the front matter read
+as datom, `support/registry.rs` adds the registry read from declared
+fixtures, and `support/sources.rs` holds the refresh-program sources the two
+`source_read` files share. A test file takes the one it needs.
+
+The same tests run: the sets listed by `cargo test -- --list` are identical to
+0.4.18's, 20 under default features and 132 under `datom,text`. One test,
+`a_build_without_the_datom_feature_cannot_read_declarations`, asserts what a
+build without `datom` does, so it stays `#[cfg(not(feature = "datom"))]` in
+`source_read`; Cargo has no way to require the absence of a feature.
+
+The 0.4.18 account below is corrected: 53 tests left the default run, not 52.
+
+Nothing breaks: no source, wire, store format, configuration or greeting
+changes.
+
 ## 0.4.18: default-feature tests and the flake gate, carried from main 0.4.17
 
 The same change as main's 0.4.17 (`d8f2e93`), on this line's 0.4.16. The tests gated are those that fail here under default features.
@@ -39,7 +75,11 @@ registry test builds are read from declarations. Fifty-two tests, among them
 `current_authored_corpus`, were not gated on the feature they need, so
 `cargo test` under default features failed. Each, or its whole file, now
 carries `#[cfg(feature = "datom")]`, as `roles_file`, `prefix_selection` and
-`offline_kinds` already did; no assertion changed. One bare URL in
+`offline_kinds` already did. No assertion changed, but 53 tests left the
+default run, not 52: the 52 that failed there, and one that passed there
+vacuously, `literal_flat_current_manifests_remain_an_explicit_compatibility_boundary`,
+which asserts only `is_err()`, and every declaration read is
+`DeclarationsUnsupported` without `datom`. One bare URL in
 `src/description_block.rs` made `RUSTDOCFLAGS='-D warnings' cargo doc` fail;
 it is now an autolink.
 
