@@ -314,6 +314,8 @@ mod tests {
             r#""[ Nexus First Main ]""#,
             r#""{ «» First Main }""#,
             r#""{ Nexus First «my branch» }""#,
+            r#""{ «Ne\u0001xus» First Main }""#,
+            r#""{ Nexus First «Ma\u007fin» }""#,
             "{ Nexus First Main }",
         ] {
             let source = format!("---\nedition: {value}\n---\nbody\n");

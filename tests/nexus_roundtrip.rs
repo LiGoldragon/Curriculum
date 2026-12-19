@@ -975,6 +975,59 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
 }
 
 #[test]
+fn a_meta_0_2_5_matrix_keeps_front_matter_and_accepts_the_typed_row() {
+    let scratch = Scratch::made();
+    written(
+        scratch.matrix(),
+        include_bytes!("fixtures/meta-0.2.5/curriculum.matrix"),
+    );
+    let sockets = scratch.sockets();
+    let arrived = [
+        &*sockets.meta,
+        &*sockets.translator,
+        &*sockets.meta_translator,
+    ];
+    let pair = Pair::started(&scratch, &arrived);
+    let prior: meta::Set = decoded(
+        "FrontMatter.[ { edition SingleLine AnyValue } { visibility SingleLine OneOf.[ start legacy-harness ] } ]",
+    );
+    let old = scratch.observed();
+    assert_eq!(old.configuration_revision, meta::ConfigurationRevision(1));
+    assert_eq!(old.set_vector, [prior]);
+    assert_eq!(
+        old.readiness,
+        meta::Readiness::Awaiting(vec![
+            meta::SettingName::PsycheRepository,
+            meta::SettingName::MindContext,
+            meta::SettingName::FieldContext,
+            meta::SettingName::RefreshProgram,
+            meta::SettingName::RecordsDirectory,
+            meta::SettingName::Kinds,
+            meta::SettingName::LegacyHarnessVisibility,
+        ])
+    );
+    let next: meta::Set = decoded(
+        "FrontMatter.[ { edition SingleLine Edition } { visibility SingleLine OneOf.[ start legacy-harness ] } ]",
+    );
+    assert!(matches!(
+        scratch.configured(Some(1), next.clone()),
+        meta::Output::Configured(meta::ConfiguredState {
+            configuration_revision: meta::ConfigurationRevision(2),
+            ..
+        })
+    ));
+    pair.stopped();
+    let _restarted = Pair::started(&scratch, &arrived);
+    let current = scratch.observed();
+    assert_eq!(
+        current.configuration_revision,
+        meta::ConfigurationRevision(2)
+    );
+    assert_eq!(current.set_vector, [next]);
+    assert_eq!(current.readiness, old.readiness);
+}
+
+#[test]
 fn a_kept_configuration_outlasts_a_restart_and_a_changed_deployment() {
     let scratch = Scratch::made();
     scratch.deployed(&scratch.settings());

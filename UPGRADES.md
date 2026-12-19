@@ -29,6 +29,12 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.5.2: edition upgrade compatibility coverage
+
+Tests cover control characters in edition names, opening the 0.4.24 Matrix
+with Meta 0.2.6, and retaining a newly configured edition rule on restart.
+No change to either Signal, the Matrix format, or edition admission.
+
 ## 0.5.1: complete, cohort-named watcher candidates
 
 `curriculum-watch` now takes a Git executable and the tagged `Psyche`, `Mind`
@@ -52,9 +58,15 @@ in this release.
 Use Meta Signal 0.2.6 with the pair. The ordinary Signal remains 0.16.0.
 The added archive variant extends the configuration format; existing
 0.4.24 rows retain their encodings. When opening a 0.4.24 Matrix the old
-settings stand until FrontMatter is replaced over Meta. Seed a new place
-from the three current reference tables. An incumbent 0.4.8 Matrix is not
-a 0.4.24 Matrix and is not opened in place by this upgrade.
+settings stand until FrontMatter is replaced over Meta. Once a rule with
+the `Edition` variant has been stored, 0.4.24 cannot reopen that Matrix;
+roll back to the old binary with its untouched pre-upgrade Matrix.
+
+A direct open of a Matrix written by 0.4.8 was tested and refused by 0.5.0
+with `MatrixUnread`/`RkyvDecode`; the 0.4.24 compatibility does not cover
+0.4.8. To replace that incumbent without modifying its state, seed a
+separate place from the three current reference tables and the deployment's
+path and role settings. Keep the old executable and state selection for rollback.
 
 ## 0.4.24: workspace candidate watcher
 
