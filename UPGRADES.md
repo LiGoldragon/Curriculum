@@ -29,6 +29,33 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.6.5: bootstrap ikue from Home's verified seed
+
+This supersedes the hand-compiled deployment step in 0.6.4. Integrate ikue
+after 63em, not in the cut. Preserve Curriculum main's 0.5.3/0.5.4 watcher
+changes and Meta main's 0.2.8 changes.
+
+1. Observe the incumbent's held settings over its Meta socket. Before the
+   switch, compare the settings that Home's
+   `flow-agent-stack-curriculum.nix` compiles into the candidate seed.
+   Prove that they are exactly the held settings plus
+   `EditionMainBranch.Main` from `reference/edition-main-branch.datom`.
+   If they differ, the held values win: correct Home's authored settings
+   in the same rollout, rebuild its seed, and verify equality before
+   proceeding.
+2. Select a separate candidate state directory with no Matrix and no
+   hand-placed `curriculum.deployment`. The candidate unit's
+   `seed-curriculum-main-deployment` helper places its own symlink to
+   Home's compiled deployment there. The seed and store-root helpers
+   must use the same state selection as the candidate, which boots a
+   fresh Matrix from that seed.
+3. Switch Curriculum's package and state selection with the Flow caller
+   repinned to ordinary Curriculum Signal 0.20.0 in the same matched
+   switch. Observe `Ready` over matching Meta 0.2.10 before relying on
+   the public socket. Leave the incumbent package and Matrix untouched;
+   rollback reselects them and their matching Flow caller. Do not
+   Configure the kept live Matrix in place.
+
 ## 0.6.4: land ikue by selecting a fresh Matrix
 
 This procedure supersedes the in-place Configure instructions in 0.6.2

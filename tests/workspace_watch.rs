@@ -245,8 +245,18 @@ impl Fixture {
 }
 
 #[test]
-fn competing_main_editions_are_reported_without_silencing_other_skills() {
+fn the_watcher_uses_configured_trunk_for_skills_and_edition_conflicts() {
     let fixture = Fixture::new();
+    write(
+        fixture.scratch.path(),
+        "edition-main-branch",
+        "EditionMainBranch.Trunk\n",
+    );
+    write(
+        &fixture.mind,
+        BRIEFING,
+        "---\ndescription: Briefing\nvisibility: legacy-harness\nedition: \"{ Nexus First Trunk }\"\n---\nTRUNK_COMMITTED\n",
+    );
     let contested = "{ { Knowledge contested Single.0 } knowledge/contested/0.md }";
     for (root, ordinal) in [(&fixture.mind, "First"), (&fixture.field, "Second")] {
         let existing = fs::read_to_string(root.join("modules.datom")).unwrap();
@@ -260,7 +270,7 @@ fn competing_main_editions_are_reported_without_silencing_other_skills() {
             root,
             "knowledge/contested/0.md",
             &format!(
-                "---\ndescription: Contested\nvisibility: legacy-harness\nedition: \"{{ Nexus {ordinal} Main }}\"\n---\nContested bytes.\n"
+                "---\ndescription: Contested\nvisibility: legacy-harness\nedition: \"{{ Nexus {ordinal} Trunk }}\"\n---\nContested bytes.\n"
             ),
         );
     }
@@ -276,7 +286,11 @@ fn competing_main_editions_are_reported_without_silencing_other_skills() {
     drop(watch);
 
     let candidate = PathBuf::from(event.candidate_directory.0);
-    assert!(candidate.join(SKILL).is_file());
+    assert!(
+        fs::read_to_string(candidate.join(SKILL))
+            .unwrap()
+            .contains("TRUNK_COMMITTED")
+    );
     assert!(candidate.join(PACKET).is_file());
     assert!(
         !candidate
