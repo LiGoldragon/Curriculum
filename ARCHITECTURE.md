@@ -26,11 +26,14 @@ each written selection beside its concrete identity and source locator.
 Curriculum is a Nexus on nexus-serving, started beside its translator by
 `curriculum-pair` in one place. Its configuration is set over its meta socket
 by meta-signal-curriculum-nexus: the three repository directories, the
-refresh program and the records directory make it Ready, and the roles file
+refresh program, the records directory, the FrontMatter and Kinds tables,
+LegacyHarnessVisibility and EditionMainBranch make it Ready. The roles file
 is optional. The configuration is kept in its Matrix, `curriculum.matrix` in
 the place's state, as matrix.ethos declares; at a place's first use, when the
-Matrix keeps none, the place's deployment, `curriculum.deployment`, is taken
-whole or, when it cannot be read, reported and nothing kept. The Nexus and
+Matrix keeps none, the place's deployment, `curriculum.deployment`, seeds
+the configuration. Invalid settings in a decoded seed are reported and
+skipped; the accepted ones are kept together. An unreadable or undecodable
+deployment is reported and nothing kept. The Nexus and
 its translator read nothing from the environment; the CLIs find their place
 through `$XDG_CONFIG_HOME` and `$XDG_RUNTIME_DIR`. Curriculum reads the checked-out commit from each Git
 root for provenance, then rechecks source bytes and canonical addresses

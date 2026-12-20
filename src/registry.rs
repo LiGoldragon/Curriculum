@@ -1073,10 +1073,10 @@ fn uniquely_ranked<'a>(
             number: version_order(&identity.number),
             legacy_identity: identity.edition_option.is_none(),
         };
-        match &mut best {
-            Some((prior, _)) if rank < *prior => {}
-            Some((prior, winner)) if rank == *prior => *winner = None,
-            _ => best = Some((rank, Some(entry))),
+        // Admission has already refused duplicate identities. Within the
+        // visible candidates, equal rank would require equal identity.
+        if best.as_ref().is_none_or(|(prior, _)| rank > *prior) {
+            best = Some((rank, entry));
         }
     }
     if best.is_none() && uneditioned_available {
@@ -1084,7 +1084,7 @@ fn uniquely_ranked<'a>(
             EditionSelectionFailure::UneditionedModule(requested.clone()),
         ));
     }
-    Ok(best.and_then(|(_, winner)| winner))
+    Ok(best.map(|(_, winner)| winner))
 }
 
 impl SkillRegistry {
@@ -1117,13 +1117,6 @@ impl SkillRegistry {
             .module_reference(&self.kinds)
             .map_err(Refusal::InvalidRequest)?;
         self.resolve_held(&requested)
-    }
-
-    /// The newest held module the reference selects, or none.
-    pub(crate) fn resolve_reference(&self, requested: &ModuleReference) -> Option<&SkillEntry> {
-        self.resolve_in(self.uneditioned_scope(), requested)
-            .ok()
-            .flatten()
     }
 
     fn resolve_in(

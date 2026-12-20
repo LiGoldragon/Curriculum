@@ -218,27 +218,25 @@ impl Starting for Store {
         {
             return Ok(configuration);
         }
-        let seed = place
-            .deployment()
-            .sets()
-            .map_err(|fault| fault.to_string())
-            .and_then(|sets| {
-                sets.unwrap_or_default().into_iter().try_fold(
-                    StoredConfiguration::unset(),
-                    |configuration, set| {
-                        configuration
-                            .configured(None, set)
-                            .map_err(|fault| format!("{fault:?}"))
-                    },
-                )
-            });
-        let first = match seed {
-            Ok(configuration) => configuration,
+        let deployment = place.deployment();
+        let settings = match deployment.sets() {
+            Ok(settings) => settings.unwrap_or_default(),
             Err(fault) => {
                 eprintln!("Curriculum keeps no configuration: {fault}");
                 return Ok(StoredConfiguration::unset());
             }
         };
+        let mut first = StoredConfiguration::unset();
+        for set in settings {
+            let name = set.setting_name();
+            match first.configured(None, set) {
+                Ok(configuration) => first = configuration,
+                Err(fault) => eprintln!(
+                    "Curriculum skips deployment setting {name:?} from {}: {fault:?}",
+                    deployment.0.display()
+                ),
+            }
+        }
         self.keep(&first)
             .map_err(|error| StartFailure::MatrixUnwritten(matrix, error))?;
         Ok(first)

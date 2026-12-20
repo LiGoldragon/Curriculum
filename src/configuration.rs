@@ -1,10 +1,10 @@
 //! Curriculum's configuration: the revision it is at and each setting that
 //! is set, one `Set` each in `SettingName` order, as its Matrix keeps it.
 //! A Configure sets one value under the revision. The three context
-//! repositories, the refresh program, records directory, both tables and the
-//! legacy harness visibility make it Ready; the roles file is optional, and `RolesFile.None` clears it. A
-//! path is kept as it was given: a value that cannot be used is reported
-//! where it is used.
+//! repositories, the refresh program, records directory, both tables,
+//! legacy harness visibility and edition Main branch make it Ready. The
+//! roles file is optional, and `RolesFile.None` clears it. A path is kept
+//! as it was given: a value that cannot be used is reported where it is used.
 
 use std::path::PathBuf;
 
@@ -19,7 +19,7 @@ use crate::naming::bare_name;
 use crate::registry::{KindConfiguration, RegistryConfiguration, SourceConfiguration};
 
 /// The settings a Ready configuration holds, in `SettingName` order.
-const REQUIRED: [SettingName; 8] = [
+const REQUIRED: [SettingName; 9] = [
     SettingName::PsycheRepository,
     SettingName::MindContext,
     SettingName::FieldContext,
@@ -28,6 +28,7 @@ const REQUIRED: [SettingName; 8] = [
     SettingName::FrontMatter,
     SettingName::Kinds,
     SettingName::LegacyHarnessVisibility,
+    SettingName::EditionMainBranch,
 ];
 
 /// The name of the setting a value sets.
@@ -252,6 +253,7 @@ impl PathNaming for Path {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use signal_curriculum_nexus::BranchName;
 
     fn path(text: &str) -> Path {
         Path(text.into())
@@ -300,12 +302,13 @@ mod tests {
                 SettingName::FrontMatter,
                 SettingName::Kinds,
                 SettingName::LegacyHarnessVisibility,
+                SettingName::EditionMainBranch,
             ])
         );
     }
 
     #[test]
-    fn eight_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
+    fn nine_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
         let configuration = configured(vec![
             Set::PsycheRepository(path("/psyche")),
             Set::MindContext(path("/mind")),
@@ -316,6 +319,7 @@ mod tests {
             Set::FrontMatter(vec![]),
             Set::Kinds(vec![]),
             Set::LegacyHarnessVisibility(visibility()),
+            Set::EditionMainBranch(BranchName("Main".into())),
         ]);
         assert_eq!(configuration.readiness(), Readiness::Ready);
         assert_eq!(configuration.roles_file(), Some(PathBuf::from("/roles")));
@@ -325,7 +329,7 @@ mod tests {
                 roots: ["/psyche", "/mind", "/field"].map(PathBuf::from),
                 refresh_program: RefreshProgram("/refresh".into()),
                 registry_configuration: RegistryConfiguration {
-                    edition_main_branch: None,
+                    edition_main_branch: Some(BranchName("Main".into())),
                     front_matter: vec![],
                     kinds: KindConfiguration {
                         kinds: vec![],
@@ -342,9 +346,9 @@ mod tests {
             .configured(None, Set::RolesFile(None))
             .unwrap();
         assert_eq!(cleared.roles_file(), None);
-        assert_eq!(cleared.set_vector.len(), 8);
+        assert_eq!(cleared.set_vector.len(), 9);
         assert_eq!(cleared.readiness(), Readiness::Ready);
-        assert_eq!(cleared.configuration_revision, ConfigurationRevision(10));
+        assert_eq!(cleared.configuration_revision, ConfigurationRevision(11));
     }
 
     #[test]

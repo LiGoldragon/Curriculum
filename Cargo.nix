@@ -459,7 +459,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.6.1";
+        version = "0.6.2";
         edition = "2024";
         crateBin = [
           {
@@ -518,7 +518,6 @@ rec {
           {
             name = "datom-codec";
             packageId = "datom-codec";
-            optional = true;
             features = [ "rkyv" ];
           }
           {
@@ -649,7 +648,7 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "signal-curriculum-nexus/datom" "meta-signal-curriculum-nexus/datom" ];
+          "datom" = [ "signal-curriculum-nexus/datom" "meta-signal-curriculum-nexus/datom" ];
           "text" = [ "datom" "dep:translator-client" "dep:translator-serving" "dep:translator-contract" "translator-client/datom" "translator-serving/text" "shared-translator/text" "signal-curriculum-nexus/translating" "meta-signal-curriculum-nexus/translating" ];
           "watch" = [ "datom" "dep:notify" "dep:tempfile" ];
         };

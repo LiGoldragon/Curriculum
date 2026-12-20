@@ -292,6 +292,7 @@ pub struct ModelsUnreadable_Data {
 )]
 pub enum ModelFinding {
     TableNotHeld(ModelRolesModule),
+    TableUnresolved(signal_curriculum_nexus::Refusal),
     TableFences(TableFences_Data),
     TableUndecodable(TableUndecodable_Data),
     HeldTwice(HeldTwice_Data),

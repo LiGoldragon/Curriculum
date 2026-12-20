@@ -47,6 +47,7 @@ Library
   ConfiguredModels.⟦ ConfigureModel ⟧
   FenceCount.Integer
   ModelFinding.[ TableNotHeld.ModelRolesModule
+                 TableUnresolved.Refusal
                  TableFences.{ ModelRolesModule FenceCount }
                  TableUndecodable.{ ModelRolesModule Diagnostic }
                  HeldTwice.{ WorkRole ⟦ ModelName ⟧ }

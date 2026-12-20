@@ -176,8 +176,11 @@ trait ReadsModelRoles {
 impl ReadsModelRoles for ModelRolesModule {
     fn table(&self, registry: &SkillRegistry) -> Result<ModelRolesTable, ModelFinding> {
         let module = registry
-            .resolve_reference(&self.0)
-            .ok_or_else(|| ModelFinding::TableNotHeld(self.clone()))?;
+            .resolve_held(&self.0)
+            .map_err(|refusal| match refusal {
+                Refusal::UnknownModule(_) => ModelFinding::TableNotHeld(self.clone()),
+                refusal => ModelFinding::TableUnresolved(refusal),
+            })?;
         match DatomFences::from(module.body.as_str()).0.as_slice() {
             [fence] => decoding::decoded::<ModelRolesTable>(fence).map_err(|diagnostic| {
                 ModelFinding::TableUndecodable(crate::generated::TableUndecodable_Data {

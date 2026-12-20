@@ -22,12 +22,32 @@ The deployer writes the place's settings as a datom vector of
 meta-signal-curriculum-nexus `Set`s, compiles it with
 `curriculum-compile-deployment < settings.datom > <state>/curriculum.deployment`,
 and starts the pair. The settings are `PsycheRepository`, `MindContext`,
-`FieldContext`, `RefreshProgram`, `RecordsDirectory`, `FrontMatter`, `Kinds`
-and `LegacyHarnessVisibility`,
+`FieldContext`, `RefreshProgram`, `RecordsDirectory`, `FrontMatter`, `Kinds`,
+`LegacyHarnessVisibility`, and `EditionMainBranch`,
 which make the configuration Ready, and the optional `RolesFile`.
 
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
+
+## 0.6.2: Main branch required for public readiness
+
+Use ordinary Signal 0.19.0 and Meta Signal 0.2.9, unchanged from
+0.6.1. The Matrix format has not changed. In a decoded deployment,
+Curriculum reports and skips each invalid setting and keeps the valid
+settings together. If the resulting configuration lacks
+`EditionMainBranch`, Meta still serves while the public socket stays
+unpublished. A model-role table lookup reports the resolver's typed
+refusal; only an unknown module is reported as not held.
+
+Integrate ikue only after the live cut (63em); do not add this setting to
+the cut. When integrating ikue, preserve Curriculum main's 0.5.3/0.5.4
+watcher changes and Meta main's 0.2.8 changes. In the same rollout, add
+the `EditionMainBranch.Main` setting from
+`reference/edition-main-branch.datom` to the Curriculum deployment seed in
+CriomOS-home's `flow-agent-stack-curriculum.nix`. An existing Matrix ignores
+that seed: apply
+`EditionMainBranch.Main` explicitly via Configure over the matching Meta
+before expecting the public socket to publish.
 
 ## 0.6.1: configured admission and edition selection refusals
 

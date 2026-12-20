@@ -3,6 +3,27 @@ use datom_codec::{Actualizing, Budget, Potential};
 use std::{fs, path::Path, process::Command};
 
 #[test]
+fn the_offline_main_branch_reader_refuses_names_the_datom_writer_would_quote() {
+    use curriculum::registry::offline::read_edition_main_branch;
+    use signal_curriculum_nexus::BranchName;
+
+    assert_eq!(
+        read_edition_main_branch("EditionMainBranch.Trunk"),
+        Ok(BranchName("Trunk".into()))
+    );
+    assert_eq!(
+        read_edition_main_branch("EditionMainBranch.«a:b»"),
+        Ok(BranchName("a:b".into()))
+    );
+    for branch in ["a;b", "Project default", " Main", "Main "] {
+        assert_eq!(
+            read_edition_main_branch(&format!("EditionMainBranch.«{branch}»")),
+            Err(format!("invalid EditionMainBranch: {branch:?}")),
+        );
+    }
+}
+
+#[test]
 fn offline_requests_use_the_supplied_kind_name_and_projection() {
     let temp = tempfile::tempdir().unwrap();
     let kinds = temp.path().join("kinds.datom");

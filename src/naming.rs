@@ -5,15 +5,17 @@
 //! `$XDG_CONFIG_HOME/nexus/curriculum.datom`, or
 //! `~/.config/nexus/curriculum.datom` when that variable is unset.
 
+use datom_codec::Datomizable;
 use nexus_exchange::{ComponentName, ComponentTitle, Named};
-use protos::DelimiterGlyph;
+use protos::{Protos, Protosizable};
 
 /// A nonempty Datom bare string without control characters, as edition names require.
 pub(crate) fn bare_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.chars().any(|character| {
-            character.is_control() || character.is_whitespace() || character.is_protos_delimiter()
-        })
+    !name.chars().any(char::is_control)
+        && matches!(
+            name.to_owned().datomize(Vec::new()).protosize(),
+            Protos::Bare { .. }
+        )
 }
 
 /// The Curriculum Nexus, as the shared serving names it.

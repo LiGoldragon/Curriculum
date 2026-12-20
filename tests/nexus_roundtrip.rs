@@ -21,8 +21,11 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
+use curriculum::generated::ModelFinding;
 use curriculum::naming::CurriculumNexus;
-use curriculum::registry::IdentityText as _;
+use curriculum::registry::{IdentityText as _, SkillRegistry};
+use curriculum::roles::HeldRoles;
+use curriculum::service::Curriculum;
 use meta_signal_curriculum_nexus as meta;
 use nexus_exchange::{ExchangeError, SocketPaths};
 use nexus_querying::{ExchangeFollowing as _, Patience, Querying as _, QueryingConnection};
@@ -33,8 +36,8 @@ use sha2::{Digest, Sha256};
 use shared_translator::{Place, PlaceName, Runtime, State};
 use signal::FrameCapacity;
 use signal_curriculum_nexus::{
-    BranchName, EditionSelectionFailure, IntegrityFailure, ModuleFault, ModuleSelector, Output,
-    Refusal, RegistryFailure, RequestFault, TemplateFault,
+    Answerable as _, BranchName, EditionSelectionFailure, Input, IntegrityFailure, ModuleFault,
+    ModuleSelector, Output, Refusal, RegistryFailure, RequestFault, TemplateFault,
 };
 use translator_client::{ClientConfiguration, ConfigurationFile, ConfigurationLocating as _};
 use translator_serving::{Budgeting as _, ValidTextBudget};
@@ -225,7 +228,7 @@ impl Scratch {
         ]
     }
 
-    /// The eight settings that make the configuration Ready, in the order
+    /// The settings that make the configuration Ready, in the order
     /// they are set.
     fn required(&self) -> Vec<meta::Set> {
         let [psyche, mind, field] = self.roots().map(|root| meta::Path(text(&root)));
@@ -238,6 +241,7 @@ impl Scratch {
             meta::Set::FrontMatter(support::front_matter()),
             meta::Set::Kinds(support::kinds()),
             meta::Set::LegacyHarnessVisibility(support::legacy_harness_visibility()),
+            decoded(include_str!("../reference/edition-main-branch.datom")),
         ]
     }
 
@@ -248,7 +252,11 @@ impl Scratch {
     /// Every setting the place is deployed with, in `SettingName` order.
     fn settings(&self) -> Vec<meta::Set> {
         let mut settings = self.required();
-        settings.insert(settings.len() - 3, self.roles_file());
+        let front_matter = settings
+            .iter()
+            .position(|set| matches!(set, meta::Set::FrontMatter(_)))
+            .expect("required settings include FrontMatter");
+        settings.insert(front_matter, self.roles_file());
         settings
     }
 
@@ -471,7 +479,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     assert_eq!(
         scratch.observed(),
         meta::CurrentConfiguration {
-            configuration_revision: meta::ConfigurationRevision(9),
+            configuration_revision: meta::ConfigurationRevision(10),
             set_vector: scratch.settings(),
             readiness: meta::Readiness::Ready,
         },
@@ -750,6 +758,7 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
         meta::SettingName::FrontMatter,
         meta::SettingName::Kinds,
         meta::SettingName::LegacyHarnessVisibility,
+        meta::SettingName::EditionMainBranch,
     ];
     assert_eq!(
         scratch.observed(),
@@ -832,14 +841,14 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
     let current = scratch.observed();
     assert_eq!(
         current.configuration_revision,
-        meta::ConfigurationRevision(12)
+        meta::ConfigurationRevision(13)
     );
     assert_eq!(
         scratch.configured(Some(4), scratch.roles_file()),
         meta::Output::ConfigureRefused(meta::ConfigurationRefusal::StaleRevision(
             meta::StaleRevision {
                 configuration_revision_option: Some(meta::ConfigurationRevision(4)),
-                configuration_revision: meta::ConfigurationRevision(12),
+                configuration_revision: meta::ConfigurationRevision(13),
             }
         ))
     );
@@ -981,6 +990,7 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
     let scratch = Scratch::made();
     let edition_key = "release-line";
     let mut settings = scratch.settings();
+    settings.retain(|set| !matches!(set, meta::Set::EditionMainBranch(_)));
     let rules = settings
         .iter_mut()
         .find_map(|setting| match setting {
@@ -993,6 +1003,11 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
         .find(|rule| rule.front_matter_value == meta::FrontMatterValue::Edition)
         .expect("the fixture configures the edition row")
         .front_matter_key = meta::FrontMatterKey(edition_key.into());
+    let registry_configuration = curriculum::registry::RegistryConfiguration {
+        edition_main_branch: None,
+        front_matter: rules.clone(),
+        ..support::registry_configuration()
+    };
     scratch.deployed(&settings);
     let [psyche, _, _] = scratch.roots();
     let mut declarations = String::from("[\n");
@@ -1076,6 +1091,30 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
     }
     declarations.push_str("]\n");
     written(psyche.join("modules.datom"), declarations);
+    let curriculum = Curriculum {
+        registry: SkillRegistry::from_context_repositories(
+            &scratch.roots(),
+            &["a", "b", "c"].map(|revision| revision.repeat(40)),
+            &registry_configuration,
+        )
+        .unwrap(),
+        roles: HeldRoles::Undeclared.into(),
+        models: Default::default(),
+        records_root: scratch.path("flows"),
+    };
+    let no_main = Output::Rejected(Refusal::RegistryUnavailable(
+        RegistryFailure::EditionMainBranchUnavailable,
+    ));
+    for request in intent_startups("thread", "None") {
+        assert_eq!(
+            decoded::<Input>(&request).answer(&curriculum),
+            no_main,
+            "{request}"
+        );
+    }
+    let Output::Modules(inventory) = Input::Modules.answer(&curriculum) else {
+        panic!("the three identities are admitted before a branch is configured");
+    };
     let sockets = scratch.sockets();
     let ready = [
         &*sockets.meta,
@@ -1083,7 +1122,10 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
         &*sockets.translator,
         &*sockets.meta_translator,
     ];
-    let pair = Pair::started(&scratch, &ready);
+    let pair = Pair::started(
+        &scratch,
+        &[&sockets.meta, &sockets.translator, &sockets.meta_translator],
+    );
     let matched = |branch| {
         format!(
             "ComposeMatchedStartup.{{ {{ Code Curriculum }} Codex [ {{ intent:thread:1 System }} ] [] Some.{{ Ethos Second {branch} }} }}"
@@ -1091,12 +1133,9 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
     };
     let matched_topic = matched("Topic");
     assert_eq!(
-        scratch.rejected(&matched_topic),
-        Refusal::RegistryUnavailable(RegistryFailure::EditionMainBranchUnavailable)
+        decoded::<Input>(&matched_topic).answer(&curriculum),
+        no_main
     );
-    let Output::Modules(inventory) = scratch.typed("Modules") else {
-        panic!("the three identities are admitted before a branch is configured");
-    };
     let identities: std::collections::HashSet<_> = inventory
         .into_iter()
         .filter(|module| module.module_identity.module_subject.0 == "thread")
@@ -1112,6 +1151,11 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
         std::collections::HashSet::from([None, Some(edition("Trunk")), Some(edition("Topic"))])
     );
     let before = scratch.observed();
+    assert_eq!(
+        before.readiness,
+        meta::Readiness::Awaiting(vec![meta::SettingName::EditionMainBranch])
+    );
+    assert!(!sockets.public.exists());
     let invalid = BranchName("Project default".into());
     assert_eq!(
         scratch.configured(
@@ -1123,13 +1167,18 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
         ))
     );
     assert_eq!(scratch.observed(), before);
+    assert!(!sockets.public.exists());
     assert!(matches!(
         scratch.configured(
             None,
             meta::Set::EditionMainBranch(BranchName("Trunk".into()))
         ),
-        meta::Output::Configured(_)
+        meta::Output::Configured(meta::ConfiguredState {
+            readiness: meta::Readiness::Ready,
+            ..
+        })
     ));
+    assert!(sockets.public.exists());
     pair.stopped();
     let _pair = Pair::started(&scratch, &ready);
     assert!(
@@ -1290,6 +1339,20 @@ fn edition_selection_refuses_ambiguous_main_names_and_uneditioned_dependencies()
             "",
         ),
         (
+            "cross-project",
+            "1 0 0",
+            "cross-nexus/1.0.0.md",
+            Some("Nexus First Main"),
+            "",
+        ),
+        (
+            "cross-project",
+            "1 0 0",
+            "cross-ethos/1.0.0.md",
+            Some("Ethos First Main"),
+            "",
+        ),
+        (
             "ambiguous-context",
             "1 0 0",
             "ambiguous-context/1.0.0.md",
@@ -1308,11 +1371,36 @@ fn edition_selection_refuses_ambiguous_main_names_and_uneditioned_dependencies()
             "{{ {{ Intent {subject} Number.{{ {number} }} }} {path} }}"
         ));
     }
-    let mut settings = scratch.settings();
-    settings.push(decoded(include_str!(
-        "../reference/edition-main-branch.datom"
-    )));
-    scratch.deployed(&settings);
+    let mixed = [
+        (
+            "main-newer",
+            ("1 0 0", "legacy/1.0.0.md"),
+            ("1 1 0", "main/1.1.0.md"),
+        ),
+        (
+            "legacy-newer",
+            ("1 1 0", "legacy/1.1.0.md"),
+            ("1 0 0", "main/1.0.0.md"),
+        ),
+        (
+            "mixed-tie",
+            ("1 0 0", "legacy/1.0.0.md"),
+            ("1 0 0", "main/1.0.0.md"),
+        ),
+    ];
+    for (subject, legacy, main) in mixed {
+        for ((number, suffix), header) in [
+            (legacy, ""),
+            (main, "---\nedition: \"{ Nexus First Main }\"\n---\n"),
+        ] {
+            let path = format!("{subject}/{suffix}");
+            written(psyche.join(&path), format!("{header}{path}\n"));
+            scratch.declared(&format!(
+                "{{ {{ Intent {subject} Number.{{ {number} }} }} {path} }}"
+            ));
+        }
+    }
+    scratch.deployed(&scratch.settings());
     let sockets = scratch.sockets();
     let _pair = Pair::started(
         &scratch,
@@ -1324,14 +1412,23 @@ fn edition_selection_refuses_ambiguous_main_names_and_uneditioned_dependencies()
         ],
     );
 
-    for request in intent_startups("main-only", "None") {
-        let response = scratch.typed(&request);
-        let provenance = match &response {
-            Output::StartupComposed(value) => &value.context_provenance_vector[0],
-            Output::MatchedStartupComposed(value) => &value.system_parts.0[0].context_provenance,
-            other => panic!("the one visible Main edition composes, not {other:?}"),
-        };
-        assert_eq!(provenance.source_relative_path.0, "main/1.0.0.md");
+    for (subject, expected) in [
+        ("main-only", "main/1.0.0.md"),
+        ("main-newer", "main-newer/main/1.1.0.md"),
+        ("legacy-newer", "legacy-newer/legacy/1.1.0.md"),
+        ("mixed-tie", "mixed-tie/legacy/1.0.0.md"),
+    ] {
+        for request in intent_startups(subject, "None") {
+            let response = scratch.typed(&request);
+            let provenance = match &response {
+                Output::StartupComposed(value) => &value.context_provenance_vector[0],
+                Output::MatchedStartupComposed(value) => {
+                    &value.system_parts.0[0].context_provenance
+                }
+                other => panic!("{request} composes, not {other:?}"),
+            };
+            assert_eq!(provenance.source_relative_path.0, expected, "{request}");
+        }
     }
     let topic = "Some.{ Nexus First Topic }";
     for edition in ["None", topic] {
@@ -1353,6 +1450,7 @@ fn edition_selection_refuses_ambiguous_main_names_and_uneditioned_dependencies()
     for (subject, conflicting) in [
         ("same-point", "intent:same-point:1"),
         ("two-points", "intent:two-points:1"),
+        ("cross-project", "intent:cross-project:1"),
         ("ambiguous-context", "intent:two-points:1"),
     ] {
         let refusal = Refusal::EditionSelection(EditionSelectionFailure::ConflictingEditions(
@@ -1371,6 +1469,7 @@ fn a_meta_0_2_5_matrix_keeps_front_matter_and_accepts_the_typed_row() {
         scratch.matrix(),
         include_bytes!("fixtures/meta-0.2.5/curriculum.matrix"),
     );
+    scratch.deployed(&scratch.settings());
     let sockets = scratch.sockets();
     let arrived = [
         &*sockets.meta,
@@ -1394,6 +1493,7 @@ fn a_meta_0_2_5_matrix_keeps_front_matter_and_accepts_the_typed_row() {
             meta::SettingName::RecordsDirectory,
             meta::SettingName::Kinds,
             meta::SettingName::LegacyHarnessVisibility,
+            meta::SettingName::EditionMainBranch,
         ])
     );
     let next: meta::Set = decoded(
@@ -1415,6 +1515,29 @@ fn a_meta_0_2_5_matrix_keeps_front_matter_and_accepts_the_typed_row() {
     );
     assert_eq!(current.set_vector, [next]);
     assert_eq!(current.readiness, old.readiness);
+    let mut required = scratch.required();
+    let main = required.pop().unwrap();
+    for set in required {
+        if !matches!(set, meta::Set::FrontMatter(_)) {
+            assert!(matches!(
+                scratch.configured(None, set),
+                meta::Output::Configured(_)
+            ));
+        }
+    }
+    assert_eq!(
+        scratch.observed().readiness,
+        meta::Readiness::Awaiting(vec![meta::SettingName::EditionMainBranch])
+    );
+    assert!(!sockets.public.exists());
+    assert!(matches!(
+        scratch.configured(None, main),
+        meta::Output::Configured(meta::ConfiguredState {
+            readiness: meta::Readiness::Ready,
+            ..
+        })
+    ));
+    assert!(scratch.answered("Modules").starts_with("Modules."));
 }
 
 #[test]
@@ -1445,6 +1568,56 @@ fn a_kept_configuration_outlasts_a_restart_and_a_changed_deployment() {
             .answered(COMPOSE_STATEBOOK)
             .contains("EXACT_HOSTS_STATE")
     );
+}
+
+#[test]
+fn invalid_decoded_settings_are_reported_and_the_rest_of_the_seed_is_kept() {
+    let scratch = Scratch::made();
+    let mut valid = scratch.settings();
+    assert!(matches!(valid.pop(), Some(meta::Set::EditionMainBranch(_))));
+    let mut seed = valid.clone();
+    let invalid = ["project default", "a;b"];
+    for (position, branch) in invalid.into_iter().enumerate() {
+        seed.insert(
+            position + 1,
+            meta::Set::EditionMainBranch(BranchName(branch.into())),
+        );
+    }
+    scratch.deployed(&seed);
+    let sockets = scratch.sockets();
+    let meta_only = [
+        &*sockets.meta,
+        &*sockets.translator,
+        &*sockets.meta_translator,
+    ];
+    let pair = Pair::started(&scratch, &meta_only);
+    let kept = meta::CurrentConfiguration {
+        configuration_revision: meta::ConfigurationRevision(valid.len().try_into().unwrap()),
+        set_vector: valid,
+        readiness: meta::Readiness::Awaiting(vec![meta::SettingName::EditionMainBranch]),
+    };
+    assert_eq!(scratch.observed(), kept);
+    assert!(!sockets.public.exists());
+    let diagnostics = scratch.reported();
+    for branch in invalid {
+        assert!(
+            diagnostics.lines().any(|line| {
+                line.contains("skips deployment setting EditionMainBranch")
+                    && line.contains("InvalidEditionMainBranch")
+                    && line.contains(branch)
+            }),
+            "{diagnostics}"
+        );
+    }
+    pair.stopped();
+    scratch.deployed(&scratch.settings());
+    let _reopened = Pair::started(&scratch, &meta_only);
+    assert_eq!(
+        scratch.observed(),
+        kept,
+        "the kept settings supersede the new seed"
+    );
+    assert!(!sockets.public.exists());
 }
 
 #[test]
@@ -1480,7 +1653,10 @@ fn an_undecodable_deployment_is_reported_and_nothing_is_kept() {
         ],
     );
     let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(9));
+    assert_eq!(
+        taken.configuration_revision,
+        meta::ConfigurationRevision(10)
+    );
     assert_eq!(taken.readiness, meta::Readiness::Ready);
 }
 
@@ -1522,7 +1698,10 @@ fn a_deployment_linked_to_nothing_is_reported_and_taken_once_its_target_is_there
         ],
     );
     let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(9));
+    assert_eq!(
+        taken.configuration_revision,
+        meta::ConfigurationRevision(10)
+    );
     assert_eq!(taken.readiness, meta::Readiness::Ready);
 }
 
@@ -1638,6 +1817,57 @@ fn the_model_role_table_is_read_at_start_and_when_the_roles_file_is_set() {
         "a standing finding is not repeated"
     );
     assert_eq!(reported("TableFences"), 1);
+}
+
+#[test]
+fn a_conflicting_model_roles_module_is_reported_with_its_typed_refusal() {
+    let scratch = Scratch::made();
+    let [psyche, _, _] = scratch.roots();
+    for (path, project) in [
+        ("vision/model-roles/0.md", "Nexus"),
+        ("vision/model-roles/other/0.md", "Ethos"),
+    ] {
+        written(
+            psyche.join(path),
+            MODEL_ROLES.replacen(
+                "---\n",
+                &format!("---\nedition: \"{{ {project} First Main }}\"\n"),
+                1,
+            ),
+        );
+    }
+    scratch.declared("{ { Vision model-roles Single.0 } vision/model-roles/other/0.md }");
+    scratch.deployed(&scratch.settings());
+    let sockets = scratch.sockets();
+    let _pair = Pair::started(
+        &scratch,
+        &[
+            &sockets.meta,
+            &sockets.public,
+            &sockets.translator,
+            &sockets.meta_translator,
+        ],
+    );
+    assert!(
+        scratch
+            .answered(COMPOSE_STATEBOOK)
+            .contains("claude-sonnet-5-5")
+    );
+    let reported = scratch.reported();
+    let findings = reported
+        .lines()
+        .filter(|line| line.starts_with("TableUnresolved."))
+        .map(decoded::<ModelFinding>)
+        .collect::<Vec<_>>();
+    let reference = support::reference("vision:model-roles:0");
+    assert_eq!(
+        findings,
+        [ModelFinding::TableUnresolved(Refusal::EditionSelection(
+            EditionSelectionFailure::ConflictingEditions(reference),
+        ))],
+        "{reported}"
+    );
+    assert!(!reported.contains("TableNotHeld"), "{reported}");
 }
 
 /// Each packet runs the model the table gives its work role, or the one it
