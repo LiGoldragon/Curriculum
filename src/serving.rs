@@ -346,14 +346,19 @@ impl DaemonStarting for Daemon {
     fn serve(self, runtime: tokio::runtime::Handle) -> Result<Infallible, Box<dyn Error>> {
         {
             let mut held = self.held();
-            if held.configuration.readiness() == Readiness::Ready {
-                let listener = self
-                    .serving
-                    .listeners
-                    .stage_public()
-                    .map_err(StartFailure::PublicUnbound)?;
-                self.serving.listeners.publish_public(listener);
-                held.publication = Publication::Published;
+            match held.configuration.readiness() {
+                Readiness::Ready => {
+                    let listener = self
+                        .serving
+                        .listeners
+                        .stage_public()
+                        .map_err(StartFailure::PublicUnbound)?;
+                    self.serving.listeners.publish_public(listener);
+                    held.publication = Publication::Published;
+                }
+                Readiness::Awaiting(settings) => {
+                    eprintln!("Curriculum awaits settings: {settings:?}");
+                }
             }
         }
         let (failed, failure) = mpsc::channel();

@@ -134,7 +134,7 @@ pub fn registry_configuration(
     Ok(RegistryConfiguration {
         kinds: kind_configuration(kinds, visibility)?,
         front_matter: read_front_matter(front_matter)?,
-        edition_main_branch: Some(read_edition_main_branch(edition_main_branch)?),
+        edition_main_branch: read_edition_main_branch(edition_main_branch)?,
     })
 }
 

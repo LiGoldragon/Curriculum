@@ -127,18 +127,22 @@ pub fn kind_configuration() -> curriculum::registry::KindConfiguration {
 
 /// Fixture admissions use the reference tables together.
 pub fn registry_configuration() -> curriculum::registry::RegistryConfiguration {
+    let main = include_str!("../../reference/edition-main-branch.datom");
     #[cfg(feature = "datom")]
     let (front_matter, edition_main_branch) = (
         front_matter(),
-        Some(
-            curriculum::registry::offline::read_edition_main_branch(include_str!(
-                "../../reference/edition-main-branch.datom"
-            ))
-            .unwrap(),
-        ),
+        curriculum::registry::offline::read_edition_main_branch(main).unwrap(),
     );
     #[cfg(not(feature = "datom"))]
-    let (front_matter, edition_main_branch) = (Vec::new(), None);
+    let (front_matter, edition_main_branch) = (
+        Vec::new(),
+        signal_curriculum_nexus::BranchName(
+            main.trim()
+                .strip_prefix("EditionMainBranch.")
+                .expect("the reference Main branch setting")
+                .into(),
+        ),
+    );
     curriculum::registry::RegistryConfiguration {
         kinds: kind_configuration(),
         front_matter,

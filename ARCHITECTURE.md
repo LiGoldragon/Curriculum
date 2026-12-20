@@ -40,8 +40,10 @@ root for provenance, then rechecks source bytes and canonical addresses
 before composition.
 
 The public socket, `curriculum.sock` in the place's runtime directory, is
-published once the configuration is Ready. A connection is greeted with the
-digest of signal-curriculum-nexus, the wire contract Flow also depends on,
+published once the configuration is Ready. A start that is not Ready
+reports the awaited settings once and still serves Meta. A public connection
+is greeted with the digest of signal-curriculum-nexus, the wire contract Flow
+also depends on,
 then carries one Input and its answer; the Nexus answers an Input with
 `input.answer(&curriculum)`, through the contract's generated Answering, one
 capability per input. The translator serves both sockets as text to the CLIs

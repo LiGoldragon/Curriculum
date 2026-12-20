@@ -99,8 +99,8 @@ pub trait Configuring: Sized {
     /// readiness.
     fn current(&self) -> CurrentConfiguration;
 
-    /// The three context repositories, their refresh program, and the kind
-    /// table with the legacy harness visibility.
+    /// The three context repositories, their refresh program and the
+    /// complete registry configuration.
     fn sources(&self) -> Option<SourceConfiguration>;
 
     /// The directory the remembered flows' records are read from.
@@ -219,7 +219,7 @@ impl Configuring for StoredConfiguration {
                     legacy_harness_visibility: legacy_harness_visibility?,
                 },
                 front_matter: front_matter?,
-                edition_main_branch,
+                edition_main_branch: edition_main_branch?,
             },
         })
     }
@@ -319,8 +319,15 @@ mod tests {
             Set::FrontMatter(vec![]),
             Set::Kinds(vec![]),
             Set::LegacyHarnessVisibility(visibility()),
-            Set::EditionMainBranch(BranchName("Main".into())),
         ]);
+        assert_eq!(
+            configuration.readiness(),
+            Readiness::Awaiting(vec![SettingName::EditionMainBranch])
+        );
+        assert!(configuration.sources().is_none());
+        let configuration = configuration
+            .configured(None, Set::EditionMainBranch(BranchName("Main".into())))
+            .unwrap();
         assert_eq!(configuration.readiness(), Readiness::Ready);
         assert_eq!(configuration.roles_file(), Some(PathBuf::from("/roles")));
         assert_eq!(
@@ -329,7 +336,7 @@ mod tests {
                 roots: ["/psyche", "/mind", "/field"].map(PathBuf::from),
                 refresh_program: RefreshProgram("/refresh".into()),
                 registry_configuration: RegistryConfiguration {
-                    edition_main_branch: Some(BranchName("Main".into())),
+                    edition_main_branch: BranchName("Main".into()),
                     front_matter: vec![],
                     kinds: KindConfiguration {
                         kinds: vec![],

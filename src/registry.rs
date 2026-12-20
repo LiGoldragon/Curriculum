@@ -14,9 +14,9 @@ use signal_curriculum_nexus::{
     BodySha256, BranchName, DeclaredPlacement, Diagnostic, Edition, EditionSelectionFailure,
     FrontmatterFault, IntegrityFailure, Module, ModuleFault, ModuleFile, ModuleIdentity,
     ModuleKind, ModuleReference, ModuleSelector, ModuleSubject, Number, ReferenceVersion, Refusal,
-    RegistryFailure, RepositoryName, RequestFault, ResolvedModule, Revision, SourceFailure,
-    SourceFault, SourcePath, SourceRelativePath, SourceRevision, SourceRoot, SourceSha256,
-    Subversion, SubversionPrefix, Version, markdown::AuthoredModuleName,
+    RepositoryName, RequestFault, ResolvedModule, Revision, SourceFailure, SourceFault, SourcePath,
+    SourceRelativePath, SourceRevision, SourceRoot, SourceSha256, Subversion, SubversionPrefix,
+    Version, markdown::AuthoredModuleName,
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -262,7 +262,7 @@ pub struct SkillRegistry {
     revisions: [String; 3],
     reports: Vec<DeclarationReport>,
     front_matter: Vec<FrontMatterRule>,
-    edition_main_branch: Option<BranchName>,
+    edition_main_branch: BranchName,
     pub(crate) kinds: Vec<KindDeclaration>,
 }
 
@@ -566,7 +566,7 @@ impl KindConfiguration {
 pub struct RegistryConfiguration {
     pub kinds: KindConfiguration,
     pub front_matter: Vec<FrontMatterRule>,
-    pub edition_main_branch: Option<BranchName>,
+    pub edition_main_branch: BranchName,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -878,7 +878,7 @@ impl SkillRegistry {
                 .filter(|(_, entry)| entry.identity.edition_option.is_none())
                 .filter_map(|(index, entry)| {
                     self.visit(
-                        self.uneditioned_scope(),
+                        self.lookup_scope(None),
                         entry,
                         &mut HashSet::new(),
                         &mut HashSet::new(),
@@ -955,14 +955,14 @@ impl SkillRegistry {
 
 enum VisitFailure {
     Closure(SourceFailure),
-    Lookup(LookupFailure),
+    Lookup(EditionSelectionFailure),
 }
 
 impl VisitFailure {
     fn refusal(self) -> Refusal {
         match self {
             Self::Closure(failure) => Refusal::SourceIntegrity(IntegrityFailure::Closure(failure)),
-            Self::Lookup(failure) => failure.refusal(),
+            Self::Lookup(failure) => Refusal::EditionSelection(failure),
         }
     }
 }
@@ -989,12 +989,9 @@ fn version_order(number: &Number) -> (Version, Subversion, Revision) {
 
 /// One scope for a startup and every edge of its dependency walk.
 #[derive(Clone, Copy)]
-pub(crate) enum LookupScope<'a> {
-    Uneditioned(Option<&'a BranchName>),
-    Edition {
-        edition: &'a Edition,
-        main_branch: &'a BranchName,
-    },
+pub(crate) struct LookupScope<'a> {
+    edition: Option<&'a Edition>,
+    main_branch: &'a BranchName,
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -1004,63 +1001,40 @@ struct LookupRank {
     legacy_identity: bool,
 }
 
-enum LookupFailure {
-    MainBranchUnavailable,
-    Edition(EditionSelectionFailure),
-}
-
-impl LookupFailure {
-    fn refusal(self) -> Refusal {
-        match self {
-            Self::MainBranchUnavailable => {
-                Refusal::RegistryUnavailable(RegistryFailure::EditionMainBranchUnavailable)
-            }
-            Self::Edition(failure) => Refusal::EditionSelection(failure),
-        }
-    }
-}
-
 /// Select only from the caller's visible editions. A number ranks releases
 /// within an edition, not rival Main editions for an uneditioned caller.
 fn uniquely_ranked<'a>(
     candidates: impl Iterator<Item = &'a SkillEntry>,
     scope: LookupScope<'_>,
     requested: &ModuleReference,
-) -> Result<Option<&'a SkillEntry>, LookupFailure> {
+) -> Result<Option<&'a SkillEntry>, EditionSelectionFailure> {
     let mut best = None;
     let mut visible_edition = None;
     let mut uneditioned_available = false;
     for entry in candidates {
         let identity = &entry.identity;
-        let thread_branch = match (scope, identity.edition_option.as_ref()) {
-            (LookupScope::Uneditioned(_), None) => false,
-            (LookupScope::Uneditioned(main_branch), Some(actual)) => {
-                let main_branch = main_branch.ok_or(LookupFailure::MainBranchUnavailable)?;
-                if &actual.branch_name != main_branch {
+        let thread_branch = match (scope.edition, identity.edition_option.as_ref()) {
+            (None, None) => false,
+            (None, Some(actual)) => {
+                if &actual.branch_name != scope.main_branch {
                     continue;
                 }
                 if visible_edition.is_some_and(|prior| prior != actual) {
-                    return Err(LookupFailure::Edition(
-                        EditionSelectionFailure::ConflictingEditions(requested.clone()),
+                    return Err(EditionSelectionFailure::ConflictingEditions(
+                        requested.clone(),
                     ));
                 }
                 visible_edition = Some(actual);
                 false
             }
-            (LookupScope::Edition { .. }, None) => {
+            (Some(_), None) => {
                 uneditioned_available = true;
                 continue;
             }
-            (
-                LookupScope::Edition {
-                    edition,
-                    main_branch,
-                },
-                Some(actual),
-            ) => {
+            (Some(edition), Some(actual)) => {
                 if actual.project != edition.project
                     || actual.ordinal != edition.ordinal
-                    || (&actual.branch_name != main_branch
+                    || (&actual.branch_name != scope.main_branch
                         && actual.branch_name != edition.branch_name)
                 {
                     continue;
@@ -1080,35 +1054,19 @@ fn uniquely_ranked<'a>(
         }
     }
     if best.is_none() && uneditioned_available {
-        return Err(LookupFailure::Edition(
-            EditionSelectionFailure::UneditionedModule(requested.clone()),
+        return Err(EditionSelectionFailure::UneditionedModule(
+            requested.clone(),
         ));
     }
     Ok(best.map(|(_, winner)| winner))
 }
 
 impl SkillRegistry {
-    fn uneditioned_scope(&self) -> LookupScope<'_> {
-        LookupScope::Uneditioned(self.edition_main_branch.as_ref())
-    }
-
-    pub(crate) fn startup_scope<'a>(
-        &'a self,
-        edition: Option<&'a Edition>,
-    ) -> Result<LookupScope<'a>, Refusal> {
-        let Some(edition) = edition else {
-            return Ok(self.uneditioned_scope());
-        };
-        let main_branch = self
-            .edition_main_branch
-            .as_ref()
-            .ok_or(Refusal::RegistryUnavailable(
-                RegistryFailure::EditionMainBranchUnavailable,
-            ))?;
-        Ok(LookupScope::Edition {
+    pub(crate) fn lookup_scope<'a>(&'a self, edition: Option<&'a Edition>) -> LookupScope<'a> {
+        LookupScope {
             edition,
-            main_branch,
-        })
+            main_branch: &self.edition_main_branch,
+        }
     }
 
     /// The held module a written ID names: an invalid selector, or a module not held, refuses.
@@ -1123,7 +1081,7 @@ impl SkillRegistry {
         &self,
         scope: LookupScope<'_>,
         requested: &ModuleReference,
-    ) -> Result<Option<&SkillEntry>, LookupFailure> {
+    ) -> Result<Option<&SkillEntry>, EditionSelectionFailure> {
         uniquely_ranked(
             self.entries.iter().filter(|module| {
                 let actual = &module.identity;
@@ -1138,7 +1096,7 @@ impl SkillRegistry {
 
     /// The newest held module the reference selects; a module not held is an unknown module.
     pub(crate) fn resolve_held(&self, requested: &ModuleReference) -> Result<&SkillEntry, Refusal> {
-        self.resolve_held_in(self.uneditioned_scope(), requested)
+        self.resolve_held_in(self.lookup_scope(None), requested)
     }
 
     pub(crate) fn resolve_held_in(
@@ -1147,7 +1105,7 @@ impl SkillRegistry {
         requested: &ModuleReference,
     ) -> Result<&SkillEntry, Refusal> {
         self.resolve_in(scope, requested)
-            .map_err(LookupFailure::refusal)?
+            .map_err(Refusal::EditionSelection)?
             .ok_or_else(|| Refusal::UnknownModule(requested.clone()))
     }
 
@@ -1168,7 +1126,7 @@ impl SkillRegistry {
         &self,
         bindings: impl IntoIterator<Item = &'a SkillEntry>,
     ) -> Result<Vec<ResolvedSkill>, Refusal> {
-        self.expand_in(self.uneditioned_scope(), bindings)
+        self.expand_in(self.lookup_scope(None), bindings)
     }
 
     pub(crate) fn expand_in<'a>(
@@ -1235,8 +1193,8 @@ impl ExpandsSkills for SkillRegistry {
 /// second skill repository or follows generated symlinks.
 pub mod workspace {
     use super::{
-        Diagnosing, LookupFailure, ModuleReferenceConversion, NamesSourcePath, ResolvedSkill,
-        SkillRegistry, sha256, uniquely_ranked,
+        Diagnosing, ModuleReferenceConversion, NamesSourcePath, ResolvedSkill, SkillRegistry,
+        sha256, uniquely_ranked,
     };
     use crate::generated::{
         DeploymentDestination, ProjectionCandidate, PublishedContentDigest,
@@ -1452,10 +1410,10 @@ pub mod workspace {
                     .and_then(|reference| {
                         uniquely_ranked(
                             entries.iter().filter(|skill| skill.projectable),
-                            registry.uneditioned_scope(),
+                            registry.lookup_scope(None),
                             &reference,
                         )
-                        .map_err(LookupFailure::refusal)
+                        .map_err(Refusal::EditionSelection)
                     });
                 match selection {
                     Ok(Some(skill)) => skills.push(skill.clone()),

@@ -23,9 +23,7 @@ use std::time::Duration;
 
 use curriculum::generated::ModelFinding;
 use curriculum::naming::CurriculumNexus;
-use curriculum::registry::{IdentityText as _, SkillRegistry};
-use curriculum::roles::HeldRoles;
-use curriculum::service::Curriculum;
+use curriculum::registry::IdentityText as _;
 use meta_signal_curriculum_nexus as meta;
 use nexus_exchange::{ExchangeError, SocketPaths};
 use nexus_querying::{ExchangeFollowing as _, Patience, Querying as _, QueryingConnection};
@@ -36,8 +34,8 @@ use sha2::{Digest, Sha256};
 use shared_translator::{Place, PlaceName, Runtime, State};
 use signal::FrameCapacity;
 use signal_curriculum_nexus::{
-    Answerable as _, BranchName, EditionSelectionFailure, Input, IntegrityFailure, ModuleFault,
-    ModuleSelector, Output, Refusal, RegistryFailure, RequestFault, TemplateFault,
+    BranchName, EditionSelectionFailure, IntegrityFailure, ModuleFault, ModuleSelector, Output,
+    Refusal, RegistryFailure, RequestFault, TemplateFault,
 };
 use translator_client::{ClientConfiguration, ConfigurationFile, ConfigurationLocating as _};
 use translator_serving::{Budgeting as _, ValidTextBudget};
@@ -289,6 +287,18 @@ impl Scratch {
     /// translator's reports among it.
     fn reported(&self) -> String {
         fs::read_to_string(self.path("pair.stderr")).unwrap_or_default()
+    }
+
+    fn assert_awaited_at_start(&self, settings: &[meta::SettingName]) {
+        let stderr = self.reported();
+        let notices: Vec<_> = stderr
+            .lines()
+            .filter(|line| line.starts_with("Curriculum awaits settings:"))
+            .collect();
+        assert_eq!(
+            notices,
+            [format!("Curriculum awaits settings: {settings:?}")]
+        );
     }
 
     /// A CLI run on its one datom, in the scratch place.
@@ -873,6 +883,7 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
         current,
         "the Matrix keeps the configuration"
     );
+    scratch.assert_awaited_at_start(&names);
     assert_eq!(
         scratch.rejected(COMPOSE_STATEBOOK),
         Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
@@ -1003,11 +1014,6 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
         .find(|rule| rule.front_matter_value == meta::FrontMatterValue::Edition)
         .expect("the fixture configures the edition row")
         .front_matter_key = meta::FrontMatterKey(edition_key.into());
-    let registry_configuration = curriculum::registry::RegistryConfiguration {
-        edition_main_branch: None,
-        front_matter: rules.clone(),
-        ..support::registry_configuration()
-    };
     scratch.deployed(&settings);
     let [psyche, _, _] = scratch.roots();
     let mut declarations = String::from("[\n");
@@ -1091,30 +1097,6 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
     }
     declarations.push_str("]\n");
     written(psyche.join("modules.datom"), declarations);
-    let curriculum = Curriculum {
-        registry: SkillRegistry::from_context_repositories(
-            &scratch.roots(),
-            &["a", "b", "c"].map(|revision| revision.repeat(40)),
-            &registry_configuration,
-        )
-        .unwrap(),
-        roles: HeldRoles::Undeclared.into(),
-        models: Default::default(),
-        records_root: scratch.path("flows"),
-    };
-    let no_main = Output::Rejected(Refusal::RegistryUnavailable(
-        RegistryFailure::EditionMainBranchUnavailable,
-    ));
-    for request in intent_startups("thread", "None") {
-        assert_eq!(
-            decoded::<Input>(&request).answer(&curriculum),
-            no_main,
-            "{request}"
-        );
-    }
-    let Output::Modules(inventory) = Input::Modules.answer(&curriculum) else {
-        panic!("the three identities are admitted before a branch is configured");
-    };
     let sockets = scratch.sockets();
     let ready = [
         &*sockets.meta,
@@ -1132,24 +1114,11 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
         )
     };
     let matched_topic = matched("Topic");
-    assert_eq!(
-        decoded::<Input>(&matched_topic).answer(&curriculum),
-        no_main
-    );
-    let identities: std::collections::HashSet<_> = inventory
-        .into_iter()
-        .filter(|module| module.module_identity.module_subject.0 == "thread")
-        .map(|module| module.module_identity.edition_option)
-        .collect();
     let edition = |branch: &str| Edition {
         project: Project("Ethos".into()),
         ordinal: Ordinal::Second,
         branch_name: BranchName(branch.into()),
     };
-    assert_eq!(
-        identities,
-        std::collections::HashSet::from([None, Some(edition("Trunk")), Some(edition("Topic"))])
-    );
     let before = scratch.observed();
     assert_eq!(
         before.readiness,
@@ -1186,6 +1155,19 @@ fn edition_startup_keeps_one_scope_through_a_main_fallback_and_restart() {
             .observed()
             .set_vector
             .contains(&meta::Set::EditionMainBranch(BranchName("Trunk".into())))
+    );
+    scratch.assert_awaited_at_start(&[meta::SettingName::EditionMainBranch]);
+    let Output::Modules(inventory) = scratch.typed("Modules") else {
+        panic!("the three identities are admitted once the branch is configured");
+    };
+    let identities: std::collections::HashSet<_> = inventory
+        .into_iter()
+        .filter(|module| module.module_identity.module_subject.0 == "thread")
+        .map(|module| module.module_identity.edition_option)
+        .collect();
+    assert_eq!(
+        identities,
+        std::collections::HashSet::from([None, Some(edition("Trunk")), Some(edition("Topic"))])
     );
 
     let Output::MatchedStartupComposed(topic) = scratch.typed(&matched_topic) else {

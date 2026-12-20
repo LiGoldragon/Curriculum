@@ -63,7 +63,7 @@ pub fn compose(
     if selection.declared_selector_vector.is_empty() {
         return Err(Refusal::InvalidRequest(RequestFault::NothingSelected));
     }
-    let scope = registry.startup_scope(selection.edition_option.as_ref())?;
+    let scope = registry.lookup_scope(selection.edition_option.as_ref());
 
     let mut seen = HashSet::new();
     let explicit = selection

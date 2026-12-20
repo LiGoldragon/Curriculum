@@ -22,7 +22,7 @@ pub fn compose(
     if !selection.caller_faculty.is_valid_name() {
         return Err(invalid_request(RequestFault::InvalidCallerFaculty));
     }
-    let scope = registry.startup_scope(selection.edition_option.as_ref())?;
+    let scope = registry.lookup_scope(selection.edition_option.as_ref());
     let mut explicit = BTreeSet::new();
     let mut roots = Vec::new();
     for (references, placement) in [

@@ -29,6 +29,28 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.6.3: land ikue by configuring the kept live Matrix
+
+Use ordinary Signal 0.20.0 and Meta 0.2.10 together. The ordinary greeting
+changes: the public Main-branch refusal is gone, since a registry requires
+the branch. The Matrix format is unchanged. On a start with missing
+settings, Curriculum reports the awaited settings once on stderr and
+serves Meta without publishing the public socket.
+
+Integrate ikue after 63em, not in the cut. Preserve Curriculum main's
+0.5.3/0.5.4 watcher changes and Meta main's 0.2.8 changes. In that rollout,
+add the `EditionMainBranch.Main` setting from
+`reference/edition-main-branch.datom` to CriomOS-home's
+`flow-agent-stack-curriculum.nix` deployment seed for new places.
+
+The step that lands ikue on the live place is to set the same value in
+its **kept Matrix**, following 63em's treatment of Kinds and
+LegacyHarnessVisibility. Over matching Meta, Observe
+the revision and apply
+`Configure.{ Some.<observed-revision> EditionMainBranch.Main }`.
+Observe the setting and `Ready` before relying on the public socket. A
+kept Matrix ignores the seed; this step does not reseed or replace it.
+
 ## 0.6.2: Main branch required for public readiness
 
 Use ordinary Signal 0.19.0 and Meta Signal 0.2.9, unchanged from
@@ -39,15 +61,8 @@ settings together. If the resulting configuration lacks
 unpublished. A model-role table lookup reports the resolver's typed
 refusal; only an unknown module is reported as not held.
 
-Integrate ikue only after the live cut (63em); do not add this setting to
-the cut. When integrating ikue, preserve Curriculum main's 0.5.3/0.5.4
-watcher changes and Meta main's 0.2.8 changes. In the same rollout, add
-the `EditionMainBranch.Main` setting from
-`reference/edition-main-branch.datom` to the Curriculum deployment seed in
-CriomOS-home's `flow-agent-stack-curriculum.nix`. An existing Matrix ignores
-that seed: apply
-`EditionMainBranch.Main` explicitly via Configure over the matching Meta
-before expecting the public socket to publish.
+See the 0.6.3 ikue landing procedure above; this setting is not part of
+the live cut.
 
 ## 0.6.1: configured admission and edition selection refusals
 
