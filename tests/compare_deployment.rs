@@ -93,11 +93,12 @@ impl ComparisonFixture {
     }
 }
 
-fn assert_input_refusal(result: Output, path: &Path) {
+fn assert_input_refusal(result: Output, path: &Path) -> String {
     assert_eq!(result.status.code(), Some(2), "{result:?}");
     assert!(result.stdout.is_empty(), "{result:?}");
     let fault = String::from_utf8(result.stderr).unwrap();
     assert!(fault.contains(path.to_str().unwrap()), "{fault}");
+    fault
 }
 
 #[test]
@@ -227,6 +228,40 @@ fn an_undecodable_or_unwrapped_held_read_refuses_and_names_the_file() {
         fixture.compile_seed(SEED);
         assert_input_refusal(fixture.compare(), &fixture.held);
     }
+}
+
+#[test]
+fn a_configured_held_reply_refuses_and_names_the_file() {
+    let fixture = ComparisonFixture::new("Configured.{ RolesFile.None 10 Ready }", REFERENCE);
+    fixture.compile_seed(SEED);
+    let fault = assert_input_refusal(fixture.compare(), &fixture.held);
+    assert!(
+        fault.ends_with(": expected a Meta Observed reply\n"),
+        "{fault}"
+    );
+}
+
+#[test]
+fn a_missing_held_read_refuses_and_names_the_file() {
+    let fixture = ComparisonFixture::new(HELD, REFERENCE);
+    fixture.compile_seed(SEED);
+    fs::remove_file(&fixture.held).unwrap();
+    assert_input_refusal(fixture.compare(), &fixture.held);
+}
+
+#[test]
+fn a_missing_or_wrong_reference_refuses_and_names_the_file() {
+    let fixture = ComparisonFixture::new(HELD, REFERENCE);
+    fixture.compile_seed(SEED);
+    fs::remove_file(&fixture.reference).unwrap();
+    assert_input_refusal(fixture.compare(), &fixture.reference);
+
+    fs::write(&fixture.reference, "FrontMatter.[]").unwrap();
+    let fault = assert_input_refusal(fixture.compare(), &fixture.reference);
+    assert!(
+        fault.ends_with(": expected the EditionMainBranch setting\n"),
+        "{fault}"
+    );
 }
 
 #[test]

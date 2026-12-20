@@ -29,6 +29,11 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.6.8: cover held reply and reference refusals
+
+Tests cover a non-Observe reply, a missing held read, and a missing or
+wrong reference setting. The ikue preflight behavior is unchanged.
+
 ## 0.6.7: prove derived settings are present before landing ikue
 
 Run the 0.6.6 preflight with the candidate Home generation's compiled
@@ -38,15 +43,16 @@ stand-in qualifies. Home's candidate template must carry `Kinds`,
 `LegacyHarnessVisibility`, and `EditionMainBranch` before the comparer
 can pass. Build the generation without activating it.
 
-Presence is part of the proof. If the held read has `RefreshProgram` or
-`RolesFile` but the candidate seed lacks it, the comparer names the
-setting as `MissingDerived.<SettingName>` and exits 1, as for an authored
-difference. Fix the candidate Home template or closure and rerun the
+The following exit rule supersedes the 0.6.6 exit rule. If a derived
+setting is held but the candidate seed lacks it, the comparer reports
+`MissingDerived.<SettingName>` and exits 1, as for an authored difference.
+This applies to both the required `RefreshProgram` and the optional
+`RolesFile`. Fix the candidate Home template or closure and rerun the
 proof; do not copy an old store path. If the setting is only in the seed
 or its value changes, it is listed as `Derived.<SettingName>` and does not
-block. Exit 2 still means the inputs could not be compared. The
-matched switch, separate state and Ready check are unchanged. Ikue
-remains outside the 63em cut.
+block. Exit 2 still means the inputs could not be compared. The matched
+switch, separate state and Ready check are unchanged. Ikue remains
+outside the 63em cut.
 
 ## 0.6.6: compare Home's compiled seed before landing ikue
 
