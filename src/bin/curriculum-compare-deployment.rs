@@ -22,6 +22,20 @@ use translator_serving::{Budgeting as _, ValidTextBudget};
 enum Difference {
     Authored(SettingName),
     Derived(SettingName),
+    MissingDerived(SettingName),
+}
+
+impl Difference {
+    fn missing_from_seed(name: SettingName) -> Self {
+        match Self::from(name) {
+            Self::Derived(name) => Self::MissingDerived(name),
+            authored => authored,
+        }
+    }
+
+    fn blocks_switch(&self) -> bool {
+        matches!(self, Self::Authored(_) | Self::MissingDerived(_))
+    }
 }
 
 impl From<SettingName> for Difference {
@@ -78,15 +92,16 @@ impl ComparisonFiles {
             .map_err(|error| error.to_string())?
             .ok_or_else(|| format!("{}: deployment is absent", self.home_seed.0.display()))?;
         let mut candidate = named_settings(sets, "Home seed")?;
-        let changed = expected
-            .into_iter()
-            .filter_map(|(name, held)| (candidate.remove(&name) != Some(held)).then_some(name))
-            .collect::<Vec<_>>();
-        let mut differences = changed
-            .into_iter()
-            .chain(candidate.into_keys())
-            .map(Difference::from)
-            .collect::<Vec<_>>();
+        let mut differences = Vec::new();
+        for (name, held) in expected {
+            let difference = match candidate.remove(&name) {
+                Some(seed) if seed == held => continue,
+                Some(_) => Difference::from(name),
+                None => Difference::missing_from_seed(name),
+            };
+            differences.push(difference);
+        }
+        differences.extend(candidate.into_keys().map(Difference::from));
         differences.sort_by_cached_key(|difference| difference.datom_text());
         Ok(differences)
     }
@@ -127,10 +142,7 @@ fn main() -> ExitCode {
             for difference in &differences {
                 println!("{}", difference.datom_text());
             }
-            if differences
-                .iter()
-                .any(|difference| matches!(difference, Difference::Authored(_)))
-            {
+            if differences.iter().any(Difference::blocks_switch) {
                 ExitCode::FAILURE
             } else {
                 ExitCode::SUCCESS

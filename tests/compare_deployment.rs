@@ -3,8 +3,11 @@
 use std::{
     fs,
     io::Write as _,
+    path::{Path, PathBuf},
     process::{Command, Output, Stdio},
 };
+
+const REFERENCE: &str = include_str!("../reference/edition-main-branch.datom");
 
 const HELD: &str = "Observed.{ 81 [
     PsycheRepository./srv/psyche
@@ -32,41 +35,69 @@ const SEED: &str = "[
 ]";
 
 fn compare(held: &str, seed: &str) -> Output {
-    compare_with_reference(
-        held,
-        seed,
-        include_str!("../reference/edition-main-branch.datom"),
-    )
+    compare_with_reference(held, seed, REFERENCE)
 }
 
 fn compare_with_reference(held: &str, seed: &str, reference: &str) -> Output {
-    let scratch = tempfile::tempdir().unwrap();
-    let held_path = scratch.path().join("observe.datom");
-    let deployment = scratch.path().join("curriculum.deployment");
-    let branch = scratch.path().join("edition-main-branch.datom");
-    fs::write(&held_path, held).unwrap();
-    fs::write(&branch, reference).unwrap();
-    let mut compiler = Command::new(env!("CARGO_BIN_EXE_curriculum-compile-deployment"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    compiler
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(seed.as_bytes())
-        .unwrap();
-    let compiled = compiler.wait_with_output().unwrap();
-    assert!(compiled.status.success(), "{compiled:?}");
-    fs::write(&deployment, compiled.stdout).unwrap();
-    Command::new(env!("CARGO_BIN_EXE_curriculum-compare-deployment"))
-        .arg(held_path)
-        .arg(deployment)
-        .arg(branch)
-        .output()
-        .unwrap()
+    let fixture = ComparisonFixture::new(held, reference);
+    fixture.compile_seed(seed);
+    fixture.compare()
+}
+
+struct ComparisonFixture {
+    _scratch: tempfile::TempDir,
+    held: PathBuf,
+    seed: PathBuf,
+    reference: PathBuf,
+}
+
+impl ComparisonFixture {
+    fn new(held: &str, reference: &str) -> Self {
+        let scratch = tempfile::tempdir().unwrap();
+        let fixture = Self {
+            held: scratch.path().join("observe.datom"),
+            seed: scratch.path().join("curriculum.deployment"),
+            reference: scratch.path().join("edition-main-branch.datom"),
+            _scratch: scratch,
+        };
+        fs::write(&fixture.held, held).unwrap();
+        fs::write(&fixture.reference, reference).unwrap();
+        fixture
+    }
+
+    fn compile_seed(&self, seed: &str) {
+        let mut compiler = Command::new(env!("CARGO_BIN_EXE_curriculum-compile-deployment"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        compiler
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(seed.as_bytes())
+            .unwrap();
+        let compiled = compiler.wait_with_output().unwrap();
+        assert!(compiled.status.success(), "{compiled:?}");
+        fs::write(&self.seed, compiled.stdout).unwrap();
+    }
+
+    fn compare(&self) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_curriculum-compare-deployment"))
+            .arg(&self.held)
+            .arg(&self.seed)
+            .arg(&self.reference)
+            .output()
+            .unwrap()
+    }
+}
+
+fn assert_input_refusal(result: Output, path: &Path) {
+    assert_eq!(result.status.code(), Some(2), "{result:?}");
+    assert!(result.stdout.is_empty(), "{result:?}");
+    let fault = String::from_utf8(result.stderr).unwrap();
+    assert!(fault.contains(path.to_str().unwrap()), "{fault}");
 }
 
 #[test]
@@ -110,6 +141,39 @@ fn changes_to_both_derived_store_paths_are_reported_without_blocking() {
 }
 
 #[test]
+fn a_held_derived_setting_missing_from_the_seed_is_named_and_blocks() {
+    for (line, report) in [
+        (
+            "    RefreshProgram.«/nix/store/old-refresh»\n",
+            "MissingDerived.RefreshProgram\n",
+        ),
+        (
+            "    RolesFile.Some.«/nix/store/old-roles/roles.datom»\n",
+            "MissingDerived.RolesFile\n",
+        ),
+    ] {
+        let result = compare(HELD, &SEED.replace(line, ""));
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert_eq!(result.stdout, report.as_bytes());
+        assert!(result.stderr.is_empty());
+    }
+}
+
+#[test]
+fn derived_settings_only_in_the_seed_are_reported_without_blocking() {
+    let held = HELD
+        .replace("    RefreshProgram./nix/store/old-refresh\n", "")
+        .replace("    RolesFile.Some./nix/store/old-roles/roles.datom\n", "");
+    let result = compare(&held, SEED);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        result.stdout,
+        b"Derived.RefreshProgram\nDerived.RolesFile\n"
+    );
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
 fn all_authored_differences_are_named_and_block_even_beside_a_derived_change() {
     let held = HELD.replace("    Kinds.[ { Intent System Never } ]\n", "");
     let seed = SEED
@@ -127,7 +191,7 @@ fn all_authored_differences_are_named_and_block_even_beside_a_derived_change() {
 }
 
 #[test]
-fn duplicate_settings_cannot_prove_order_independent_equality() {
+fn a_duplicate_seed_setting_refuses_the_comparison() {
     let seed = SEED.replace(
         "    PsycheRepository.«/srv/psyche»",
         "    PsycheRepository.«/somewhere-else»\n    PsycheRepository.«/srv/psyche»",
@@ -139,4 +203,37 @@ fn duplicate_settings_cannot_prove_order_independent_equality() {
         result.stderr,
         b"Home seed: duplicate setting PsycheRepository\n"
     );
+}
+
+#[test]
+fn a_duplicate_held_setting_refuses_the_comparison() {
+    let held = HELD.replace(
+        "    RecordsDirectory./srv/records",
+        "    RecordsDirectory./other/records\n    RecordsDirectory./srv/records",
+    );
+    let result = compare(&held, SEED);
+    assert_eq!(result.status.code(), Some(2), "{result:?}");
+    assert!(result.stdout.is_empty());
+    assert_eq!(
+        result.stderr,
+        b"held settings: duplicate setting RecordsDirectory\n"
+    );
+}
+
+#[test]
+fn an_undecodable_or_unwrapped_held_read_refuses_and_names_the_file() {
+    for held in ["garbage ][", SEED] {
+        let fixture = ComparisonFixture::new(held, REFERENCE);
+        fixture.compile_seed(SEED);
+        assert_input_refusal(fixture.compare(), &fixture.held);
+    }
+}
+
+#[test]
+fn an_absent_or_unreadable_seed_refuses_and_names_the_file() {
+    let fixture = ComparisonFixture::new(HELD, REFERENCE);
+    assert_input_refusal(fixture.compare(), &fixture.seed);
+    // A directory cannot be read as the seed file, even by a privileged user.
+    fs::create_dir(&fixture.seed).unwrap();
+    assert_input_refusal(fixture.compare(), &fixture.seed);
 }
