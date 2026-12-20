@@ -4,10 +4,10 @@ Curriculum owns one registry over the configured psyche-belief, mind-belief
 and field-belief roots. A declaration in `modules.datom` gives one concrete
 `Number.{ Version Subversion Revision }` to one declared source path.
 `Single.N` declares exact `N.0.0` and retains a short declared name.
-The canonical source path is `kind/topic_V.S.R.md`, one directory per kind.
-Legacy root `kind:topic:V.S.R.md` and historical version-only basenames still
-read. The name must agree with the declaration; the path and title do not
-supply the identity.
+The canonical source path is `kind/topic/V.S.R.md`. Legacy root
+`kind:topic:V.S.R.md`, `kind/topic_V.S.R.md`, and historical version-only
+basenames still read. The name must agree with the declaration; the path
+and title do not supply the identity.
 Duplicate concrete points and shared source
 paths refuse admission. A module whose own declaration, source or front
 matter fails, or whose dependencies do not close, is reported `Refused`
@@ -82,8 +82,9 @@ initial deployment can supply the same setting. The baseline is authored
 data in `reference/front-matter.datom`, not a binary default. Unknown keys
 and inadmissible values still refuse. The representation fields `type`,
 `name`, `version` and `roles` are descriptive: identity, selection and
-placement still follow the registry and consumer request. The header is
-not rendered into the body.
+placement still follow the registry and consumer request. The `exists` key
+accepts a single line without interpreting it as a dependency or resolving
+a reference. The header is not rendered into the body.
 
 Target conditionals and raw blocks use the existing renderer syntax. Malformed or unknown directives and unresolved {{variables}} refuse. A variable placeholder is a matched `{{` and `}}` enclosing an ASCII identifier (`[A-Za-z_][A-Za-z0-9_]*`) with optional surrounding whitespace; other brace text, including fenced JSON and incomplete delimiters, is literal; shell ${...} examples remain literal. No caller inline-variable map exists. SourceSha256 covers complete authored bytes, BodySha256 covers the original instruction slice, RenderedSha256 covers target-rendered instruction bytes, and each complete output text has its own SHA-256. No composed prompt, skill, manifest or subagent file is written by the service.
 

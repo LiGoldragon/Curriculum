@@ -1,6 +1,7 @@
 FrontMatter.[
   { description Continued AnyValue }
   { dependencies Continued AnyValue }
+  { exists SingleLine AnyValue }
   { module SingleLine AnyValue }
   { role SingleLine AnyValue }
   { loadedBy SingleLine AnyValue }

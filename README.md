@@ -24,10 +24,11 @@ pass both paths first, in that order, to `curriculum-context-export` for
 both directory export and offline requests.
 
 A concrete module is identified by `kind:topic:V.S.R`. In `modules.datom`,
-declare its source at `kind/topic_V.S.R.md`, in one directory per kind.
-Existing root `kind:topic:V.S.R.md` and historical version-only basenames
-still read. A legacy `Single.N` declaration still names exact `N.0.0`;
-its grouped filename can use `topic_N.md` or `topic_N.0.0.md`.
+declare its source at `kind/topic/V.S.R.md`, with one directory per topic
+inside its kind. A legacy `Single.N` declaration names exact `N.0.0`;
+its filename can be `N.md` or `N.0.0.md`. Existing root
+`kind:topic:V.S.R.md`, `kind/topic_V.S.R.md`, and historical version-only
+basenames still read. Use the nested form for new landings.
 Requests and dependencies with fewer than three
 numbers select the highest numeric point under that prefix. An exact
 request never moves to a different point.
