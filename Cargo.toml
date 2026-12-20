@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.6.5"
+version = "0.6.6"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -56,6 +56,12 @@ required-features = ["text"]
 [[bin]]
 name = "curriculum-compile-deployment"
 path = "src/bin/curriculum-compile-deployment.rs"
+required-features = ["text"]
+
+# Proves the authored settings of a compiled deployment against a Meta read.
+[[bin]]
+name = "curriculum-compare-deployment"
+path = "src/bin/curriculum-compare-deployment.rs"
 required-features = ["text"]
 
 [[bin]]
@@ -125,6 +131,11 @@ notify = "8.2.0"
 [[test]]
 name = "nexus_roundtrip"
 path = "tests/nexus_roundtrip.rs"
+required-features = ["text"]
+
+[[test]]
+name = "compare_deployment"
+path = "tests/compare_deployment.rs"
 required-features = ["text"]
 
 [[test]]

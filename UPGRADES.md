@@ -29,6 +29,39 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.6.6: compare Home's compiled seed before landing ikue
+
+This step refines the 0.6.5 preflight; ikue remains after 63em, not in the
+cut. Save the incumbent's Meta `Observe` reply and build the candidate Home
+generation without activating it. Use the **actual compiled deployment**
+that its seed helper points to, without running the helper. Run the comparer
+from the candidate's text-enabled package, with the matching source's
+reference setting:
+
+```sh
+"$candidate_package/bin/curriculum-compare-deployment" \
+  held-observe.datom "$compiled_home_seed" \
+  "$candidate_source/reference/edition-main-branch.datom"
+```
+
+The comparer adds the reference Main-branch setting where the incumbent
+does not hold it. It compares typed settings by name: top-level order,
+Datom quoting and the Observe wrapper do not count. Each differing setting
+is listed as `Authored.<SettingName>` or `Derived.<SettingName>`. An
+authored difference exits 1; a difference in only derived settings exits
+0. Exit 2 means the inputs could not be compared.
+
+The held values win **only for authored settings**. Correct Home's authored
+settings first in the same rollout, then rebuild Home's seed and rerun the
+comparer. `RefreshProgram` and `RolesFile` are derived: keep the paths
+from Home's current closure, never old store paths copied into the seed.
+Differences in those values are listed but do not block the switch.
+
+Use Home's seed helper in fresh, separate state as in 0.6.5, switch with
+the matching Flow caller, and still observe `Ready` before using the
+public socket. Keep the incumbent package and Matrix untouched for
+rollback. The comparer does not start a pair or open a Matrix.
+
 ## 0.6.5: bootstrap ikue from Home's verified seed
 
 This supersedes the hand-compiled deployment step in 0.6.4. Integrate ikue

@@ -459,12 +459,17 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.6.5";
+        version = "0.6.6";
         edition = "2024";
         crateBin = [
           {
             name = "curriculum";
             path = "src/bin/curriculum.rs";
+            requiredFeatures = [ "text" ];
+          }
+          {
+            name = "curriculum-compare-deployment";
+            path = "src/bin/curriculum-compare-deployment.rs";
             requiredFeatures = [ "text" ];
           }
           {
