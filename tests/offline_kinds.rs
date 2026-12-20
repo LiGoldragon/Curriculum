@@ -24,10 +24,12 @@ fn the_offline_main_branch_reader_refuses_names_the_datom_writer_would_quote() {
 }
 
 #[test]
-fn offline_requests_use_the_supplied_kind_name_and_projection() {
+fn offline_requests_use_the_supplied_kind_projection_and_main_branch() {
     let temp = tempfile::tempdir().unwrap();
     let kinds = temp.path().join("kinds.datom");
     let visibility = temp.path().join("legacy-harness-visibility.datom");
+    let main_branch = temp.path().join("edition-main-branch.datom");
+    fs::write(&main_branch, "EditionMainBranch.Trunk\n").unwrap();
     let snapshots = ["first", "second", "third"].map(|name| {
         let root = temp.path().join(name);
         fs::create_dir(&root).unwrap();
@@ -43,7 +45,7 @@ fn offline_requests_use_the_supplied_kind_name_and_projection() {
     .unwrap();
     fs::write(
         first.join("fieldnote:focus:1.2.3.md"),
-        "---\nvisibility: legacy-harness\n---\nExample.\n",
+        "---\nedition: \"{ Nexus First Trunk }\"\nvisibility: legacy-harness\n---\nExample.\n",
     )
     .unwrap();
     let answer = |projection: &str, selection: &str, request: String| {
@@ -62,7 +64,7 @@ fn offline_requests_use_the_supplied_kind_name_and_projection() {
             .arg(&kinds)
             .arg(&visibility)
             .arg(reference.join("front-matter.datom"))
-            .arg(reference.join("edition-main-branch.datom"))
+            .arg(&main_branch)
             .arg(request)
             .output()
             .unwrap();
@@ -99,7 +101,16 @@ fn offline_requests_use_the_supplied_kind_name_and_projection() {
             panic!("expected a resolution");
         };
         assert_eq!(bindings.len(), 1);
-        bindings[0].admitted_module.skill_projection.clone()
+        let module = &bindings[0].admitted_module;
+        assert_eq!(
+            module
+                .module_identity
+                .edition_option
+                .as_ref()
+                .map(|edition| edition.branch_name.0.as_str()),
+            Some("Trunk")
+        );
+        module.skill_projection.clone()
     };
     assert_eq!(
         resolved("visibility legacy-harness"),

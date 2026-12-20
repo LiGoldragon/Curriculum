@@ -29,6 +29,28 @@ which make the configuration Ready, and the optional `RolesFile`.
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.6.4: land ikue by selecting a fresh Matrix
+
+This procedure supersedes the in-place Configure instructions in 0.6.2
+and 0.6.3. Integrate ikue after 63em, not in the cut. Preserve Curriculum
+main's 0.5.3/0.5.4 watcher changes and Meta main's 0.2.8 changes.
+
+1. Read the incumbent's held settings. Carry them into a new deployment
+   with `EditionMainBranch.Main` from
+   `reference/edition-main-branch.datom`. Compile it with the matching
+   `curriculum-compile-deployment` into a separate state directory with no
+   Matrix, so the candidate boots a fresh Matrix from that deployment.
+   Add the same setting to CriomOS-home's Curriculum seed for fresh
+   places.
+2. As in 63em, switch Curriculum's package and **state selection** to that
+   candidate. In the same matched switch, select the Flow caller repinned
+   to ordinary Curriculum Signal 0.20.0. Observe the candidate over
+   matching Meta 0.2.10 and confirm `Ready` before relying on the public
+   socket.
+3. Keep the incumbent package and its Matrix untouched. Do not Configure
+   the kept live Matrix in place. For rollback, reselect the incumbent
+   package, its original Matrix, and its matching Flow caller.
+
 ## 0.6.3: land ikue by configuring the kept live Matrix
 
 Use ordinary Signal 0.20.0 and Meta 0.2.10 together. The ordinary greeting
@@ -61,8 +83,15 @@ settings together. If the resulting configuration lacks
 unpublished. A model-role table lookup reports the resolver's typed
 refusal; only an unknown module is reported as not held.
 
-See the 0.6.3 ikue landing procedure above; this setting is not part of
-the live cut.
+Integrate ikue only after the live cut (63em); do not add this setting to
+the cut. When integrating ikue, preserve Curriculum main's 0.5.3/0.5.4
+watcher changes and Meta main's 0.2.8 changes. In the same rollout, add
+the `EditionMainBranch.Main` setting from
+`reference/edition-main-branch.datom` to the Curriculum deployment seed in
+CriomOS-home's `flow-agent-stack-curriculum.nix`. An existing Matrix ignores
+that seed: apply
+`EditionMainBranch.Main` explicitly via Configure over the matching Meta
+before expecting the public socket to publish.
 
 ## 0.6.1: configured admission and edition selection refusals
 
