@@ -23,7 +23,18 @@ pub enum ProjectionOutput {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct CurriculumSocket(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for CurriculumSocket {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
@@ -37,28 +48,72 @@ pub struct ExchangeTimeoutMilliseconds(pub i64);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct WorkspaceRoot(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for WorkspaceRoot {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct RoleOutputPath(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for RoleOutputPath {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct RoleOutputSha256(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for RoleOutputSha256 {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct ModuleIdentityText(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for ModuleIdentityText {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -87,21 +142,54 @@ pub struct RoleProjectionConfiguration {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct GitExecutable(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for GitExecutable {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct CheckoutRoot(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for CheckoutRoot {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct LocalBranchRef(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for LocalBranchRef {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -156,42 +244,108 @@ pub struct ContextCheckouts {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct KindsFile(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for KindsFile {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct LegacyHarnessVisibilityFile(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for LegacyHarnessVisibilityFile {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct FrontMatterFile(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for FrontMatterFile {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct RolesFile(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for RolesFile {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct CandidateParent(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for CandidateParent {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct StagingDirectory(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for StagingDirectory {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -215,7 +369,18 @@ pub struct WorkspaceWatchConfiguration {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct CandidateDirectory(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for CandidateDirectory {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -345,10 +510,10 @@ pub enum WatchRefusal {
     SnapshotFailed(WatchSourceFailure),
     Registry(signal_curriculum_nexus::SourceFailure),
     Role(signal_curriculum_nexus::Refusal),
-    RoleOutput(RoleOutputFault),
-    SkillIntegrity(signal_curriculum_nexus::IntegrityFailure),
+    RoleOutputFault(RoleOutputFault),
+    IntegrityFailure(signal_curriculum_nexus::IntegrityFailure),
     SkillTemplate(SkillTemplate_Data),
-    SkillOutput(SkillOutputFault),
+    SkillOutputFault(SkillOutputFault),
     CandidateOutput(FileProblem),
 }
 #[rustfmt::skip]
@@ -360,8 +525,8 @@ pub enum WatchRefusal {
 pub enum WatchEvent {
     Watching,
     StagingLeftover(signal_curriculum_nexus::SourcePath),
-    Projected(CandidateWritten),
-    ReprojectionRefused(WatchRefusal),
+    CandidateWritten(CandidateWritten),
+    WatchRefusal(WatchRefusal),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -411,3 +576,8 @@ pub struct RoleOutputProvenance {
 pub struct GeneratedRoleProvenance {
     pub role_output_provenance_vector: alloc::vec::Vec<RoleOutputProvenance>,
 }
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(-139949209590894670i64),
+    &[::signal_curriculum_nexus::DIGEST],
+);

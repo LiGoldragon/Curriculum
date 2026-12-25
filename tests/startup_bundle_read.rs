@@ -11,7 +11,7 @@ use std::{fs, path::PathBuf};
 use support::reference;
 /// The fault of the held module that a refusal names.
 fn module_fault(refusal: Refusal) -> ModuleFault {
-    let Refusal::SourceIntegrity(IntegrityFailure::HeldModule(held)) = refusal else {
+    let Refusal::IntegrityFailure(IntegrityFailure::HeldModule(held)) = refusal else {
         panic!("expected the fault of a held module, found {refusal:?}");
     };
     held.module_fault
@@ -268,7 +268,7 @@ fn claude_and_codex_modules_start_with_descriptions_and_keep_rendered_body_bytes
             );
             assert_eq!(text.matches(&segment).count(), 1, "{id}");
             assert_eq!(row.rendered_sha256.0, digest(&interior), "{id}");
-            let ContextRendering::Markdown(evidence) = &row.context_rendering else {
+            let ContextRendering::MarkdownSegment(evidence) = &row.context_rendering else {
                 panic!("missing Markdown evidence: {id}");
             };
             assert_eq!(evidence.segment_byte_length.0, segment.len() as i64);
@@ -321,7 +321,7 @@ fn assert_description_interior(
         None => "BODY\n".into(),
     };
     assert_eq!(row.rendered_sha256.0, digest(&interior));
-    let ContextRendering::Markdown(evidence) = &row.context_rendering else {
+    let ContextRendering::MarkdownSegment(evidence) = &row.context_rendering else {
         panic!("missing Markdown evidence: {id}");
     };
     assert_eq!(
@@ -415,7 +415,7 @@ fn descriptions_use_body_target_rendering_and_refusals() {
         ] {
             assert_eq!(
                 module_fault(compose_description_case(raw, target.clone()).unwrap_err()),
-                ModuleFault::Template(fault)
+                ModuleFault::TemplateFault(fault)
             );
         }
         let omitted =
@@ -590,7 +590,7 @@ fn malformed_selected_record_retains_a_typed_failure() {
 
     assert_eq!(
         startup::compose(&registry, &tmp.path().join("flows"), &selection),
-        Err(Refusal::RecordMissing(RecordFailure::Flow(Flow_Data {
+        Err(Refusal::RecordFailure(RecordFailure::Flow(Flow_Data {
             flow_id: FlowId("malformed".into()),
             record_fault: RecordFault::FileNotText,
         })))
@@ -621,7 +621,7 @@ fn startup_deduplicates_prefixes_that_select_the_same_concrete_point() {
     fs::write(
         &manifest,
         format!(
-            "{declarations}\n  {{ {{ Compensation user00 Number.{{ 0 1 0 }} }} «compensation/user00/0.1.0.md» }} ]\n"
+            "{declarations}\n  {{ {{ Compensation user00 Number.{{ 0 1 0 }} }} compensation/user00/0.1.0.md }} ]\n"
         ),
     )
     .unwrap();
@@ -713,15 +713,15 @@ fn inventory_is_independent_while_startup_refuses_duplicate_execution_metadata()
         registry.listed_modules_verbose().unwrap_err(),
         IntegrityFailure::HeldModule(HeldModule_Data {
             module_identity: core.clone(),
-            module_fault: ModuleFault::Frontmatter(FrontmatterFault::DuplicateDescription),
+            module_fault: ModuleFault::FrontmatterFault(FrontmatterFault::DuplicateDescription),
         })
     );
     let error = startup::compose(&registry, &tmp.path().join("flows"), &selection).unwrap_err();
     assert_eq!(
         error,
-        Refusal::SourceIntegrity(IntegrityFailure::HeldModule(HeldModule_Data {
+        Refusal::IntegrityFailure(IntegrityFailure::HeldModule(HeldModule_Data {
             module_identity: core,
-            module_fault: ModuleFault::Frontmatter(FrontmatterFault::DuplicateKey),
+            module_fault: ModuleFault::FrontmatterFault(FrontmatterFault::DuplicateKey),
         }))
     );
 }
@@ -754,7 +754,7 @@ fn startup_caller_is_a_role_and_domain_with_flow_word_spelling() {
         };
         assert_eq!(
             startup::compose(&registry, &records, &selection).unwrap_err(),
-            Refusal::InvalidRequest(RequestFault::InvalidCallerFaculty)
+            Refusal::RequestFault(RequestFault::InvalidCallerFaculty)
         );
     }
 }
@@ -770,7 +770,7 @@ fn a_record_that_cannot_be_read_is_refused_by_the_fault_at_its_flow() {
         startup::compose(&registry, root, selection).unwrap_err()
     };
     let at_flow = |flow: &str, record_fault| {
-        Refusal::RecordMissing(RecordFailure::Flow(Flow_Data {
+        Refusal::RecordFailure(RecordFailure::Flow(Flow_Data {
             flow_id: FlowId(flow.into()),
             record_fault,
         }))
@@ -779,7 +779,7 @@ fn a_record_that_cannot_be_read_is_refused_by_the_fault_at_its_flow() {
     selection.flow_id_vector = vec![];
     assert_eq!(
         refused(&selection, &tmp.path().join("no-records-root")),
-        Refusal::RecordMissing(RecordFailure::RootUnavailable)
+        Refusal::RecordFailure(RecordFailure::RootUnavailable)
     );
 
     selection.flow_id_vector = vec![FlowId("not/a/flow".into())];

@@ -305,8 +305,8 @@ impl Daemon {
                     records_root,
                 })
             }
-            Err(failure) => Output::Rejected(Refusal::RegistryUnavailable(
-                RegistryFailure::Unreadable(failure),
+            Err(failure) => Output::Rejected(Refusal::RegistryFailure(
+                RegistryFailure::SourceFailure(failure),
             )),
         }
     }

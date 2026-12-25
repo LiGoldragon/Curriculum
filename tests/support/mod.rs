@@ -168,7 +168,7 @@ pub fn declare(root: &Path) {
                     continue;
                 };
                 declarations.push(format!(
-                    "{{ {{ {} {} Single.{version} }} «{}» }}",
+                    "{{ {{ {} {} Single.{version} }} {} }}",
                     kind.module_kind.0,
                     topic.file_name().unwrap().to_str().unwrap(),
                     file.strip_prefix(root).unwrap().display()

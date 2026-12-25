@@ -63,7 +63,7 @@ fn removed_and_reference_only_declaration_forms_refuse_even_with_present_files()
         file(&r[0], file_name, "Present.\n");
         declare(
             &r[0],
-            &format!("[ {{ {{ Vision legacy {version} }} «{file_name}» }} ]"),
+            &format!("[ {{ {{ Vision legacy {version} }} {file_name} }} ]"),
         );
         assert!(
             SkillRegistry::from_context_repositories(
@@ -82,7 +82,7 @@ fn a_source_without_readable_declarations_refuses() {
     for declarations in [
         None,
         Some("{ not a vector }\n"),
-        Some("[ { Unknown topic Single.0 «x.md» } ]\n"),
+        Some("[ { Unknown topic Single.0 x.md } ]\n"),
     ] {
         let temp = tempfile::tempdir().unwrap();
         let r = roots(temp.path());

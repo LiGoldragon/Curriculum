@@ -30,9 +30,7 @@ impl Curriculum {
         requested: &[ModuleReference],
     ) -> Result<Vec<ResolvedSkill>, Refusal> {
         for reference in requested {
-            reference
-                .reference_text()
-                .map_err(Refusal::InvalidRequest)?;
+            reference.reference_text().map_err(Refusal::RequestFault)?;
         }
         let selected = requested
             .iter()
@@ -40,7 +38,7 @@ impl Curriculum {
             .collect::<Result<Vec<_>, _>>()?;
         self.registry
             .expand_bindings(selected)
-            .map_err(Refusal::SourceIntegrity)
+            .map_err(Refusal::IntegrityFailure)
     }
 }
 
@@ -48,13 +46,13 @@ impl Answering for Curriculum {
     fn modules(&self) -> Result<Vec<Module>, Output> {
         self.registry
             .listed_modules()
-            .map_err(|failure| Output::Rejected(Refusal::SourceIntegrity(failure)))
+            .map_err(|failure| Output::Rejected(Refusal::IntegrityFailure(failure)))
     }
 
     fn modules_verbose(&self) -> Result<Vec<ModuleDescription>, Output> {
         self.registry
             .listed_modules_verbose()
-            .map_err(|failure| Output::Rejected(Refusal::SourceIntegrity(failure)))
+            .map_err(|failure| Output::Rejected(Refusal::IntegrityFailure(failure)))
     }
 
     fn resolve_skills(
@@ -78,7 +76,7 @@ impl Answering for Curriculum {
             .into_iter()
             .map(|skill| self.registry.describe(&skill))
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|failure| Output::Rejected(Refusal::SourceIntegrity(failure)))
+            .map_err(|failure| Output::Rejected(Refusal::IntegrityFailure(failure)))
     }
 
     fn compose_startup(
@@ -93,7 +91,7 @@ impl Answering for Curriculum {
         let roles = self
             .roles
             .declared()
-            .map_err(|failure| Output::Rejected(Refusal::RegistryUnavailable(failure)))?;
+            .map_err(|failure| Output::Rejected(Refusal::RegistryFailure(failure)))?;
         crate::roles::compose(&self.registry, roles, &self.models, role_selection)
             .map_err(Output::Rejected)
     }
@@ -190,7 +188,7 @@ mod refusals {
         ] {
             assert_eq!(
                 answer,
-                Refusal::InvalidRequest(RequestFault::InvalidReference(negative.clone()))
+                Refusal::RequestFault(RequestFault::InvalidReference(negative.clone()))
             );
         }
         let absent = reference("vision:absent:0");
@@ -216,20 +214,20 @@ mod refusals {
         curriculum.registry.drop_entry("vision:base:0");
         assert_eq!(
             refused(curriculum.resolve_skills(&vec![reference("vision:top:0")])),
-            Refusal::SourceIntegrity(IntegrityFailure::Closure(SourceFailure::UnheldDependency(
-                signal_curriculum_nexus::UnheldDependency_Data {
+            Refusal::IntegrityFailure(IntegrityFailure::SourceFailure(
+                SourceFailure::UnheldDependency(signal_curriculum_nexus::UnheldDependency_Data {
                     module_identity: top.clone(),
                     module_selector: ModuleSelector("vision:base:0".into()),
-                }
-            )))
+                })
+            ))
         );
         let (_tmp, mut curriculum) = self::curriculum(HeldRoles::Undeclared);
         curriculum.registry.depend("vision:base:0", "vision:top:0");
         assert_eq!(
             refused(curriculum.resolve_skills(&vec![reference("vision:top:0")])),
-            Refusal::SourceIntegrity(IntegrityFailure::Closure(SourceFailure::DependencyCycle(
-                top
-            )))
+            Refusal::IntegrityFailure(IntegrityFailure::SourceFailure(
+                SourceFailure::DependencyCycle(top)
+            ))
         );
     }
 
@@ -237,14 +235,14 @@ mod refusals {
     fn a_source_changed_since_admission_refuses_as_the_held_module() {
         let (tmp, curriculum) = curriculum(HeldRoles::Undeclared);
         fs::write(tmp.path().join("psyche/vision/base/0.md"), "Changed.\n").unwrap();
-        let held = Refusal::SourceIntegrity(IntegrityFailure::HeldModule(HeldModule_Data {
+        let held = Refusal::IntegrityFailure(IntegrityFailure::HeldModule(HeldModule_Data {
             module_identity: "vision:base:0"
                 .module_identity(&crate::registry::test_kinds())
                 .unwrap(),
             module_fault: ModuleFault::SourceChanged,
         }));
         assert_eq!(
-            Refusal::SourceIntegrity(curriculum.registry.listed_modules().unwrap_err()),
+            Refusal::IntegrityFailure(curriculum.registry.listed_modules().unwrap_err()),
             held
         );
         assert_eq!(refused(curriculum.modules()), held);
@@ -264,14 +262,14 @@ mod refusals {
         let (_tmp, curriculum) = curriculum(HeldRoles::Undeclared);
         assert_eq!(
             refused(curriculum.compose_role(&selection)),
-            Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
+            Refusal::RegistryFailure(RegistryFailure::RolesUndeclared)
         );
         let unloadable =
-            RegistryFailure::InvalidRoles(signal_curriculum_nexus::RoleFault::EmptyContext);
+            RegistryFailure::RoleFault(signal_curriculum_nexus::RoleFault::EmptyContext);
         let (_tmp, curriculum) = self::curriculum(HeldRoles::Unloadable(unloadable.clone()));
         assert_eq!(
             refused(curriculum.compose_role(&selection)),
-            Refusal::RegistryUnavailable(unloadable)
+            Refusal::RegistryFailure(unloadable)
         );
         let (_tmp, curriculum) = self::curriculum(HeldRoles::Declared(crate::generated::Roles {
             model_roles_module: crate::generated::ModelRolesModule(reference("vision:base:0")),

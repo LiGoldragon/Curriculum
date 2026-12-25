@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.5.4"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -16,8 +16,8 @@ build = "build.rs"
 # translator runs for the Nexus.
 [features]
 default = []
-datom = ["dep:datom-codec", "dep:protos", "signal-curriculum-nexus/datom", "meta-signal-curriculum-nexus/datom"]
-text = ["datom", "dep:translator-client", "dep:translator-serving", "dep:translator-contract", "translator-client/datom", "translator-serving/text", "shared-translator/text", "signal-curriculum-nexus/translating", "meta-signal-curriculum-nexus/translating"]
+datom = ["dep:datom-codec", "dep:protos", "signal-curriculum-nexus/datom", "meta-signal-curriculum-nexus/datom", "translator-contract/datom"]
+text = ["datom", "dep:translator-client", "dep:translator-serving", "translator-contract/process", "translator-client/datom", "translator-serving/text", "shared-translator/text", "signal-curriculum-nexus/translating", "meta-signal-curriculum-nexus/translating"]
 watch = ["datom", "dep:notify", "dep:tempfile"]
 
 # The Nexus: it reads its bootstrap from the pair launcher and serves its
@@ -84,22 +84,22 @@ sha2 = "=0.10.9"
 # reads the module's blocks.
 pulldown-cmark = { version = "0.13", default-features = false }
 # The wire contracts: the ordinary one and the meta one.
-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "ef2f3ac613d1208bfbc685661f5ad6e8071c4b08" }
-meta-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus", rev = "c62b4dc1453e773bf81beefb0031d29610f35b5c" }
-signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461", default-features = false }
-nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }
-nexus-exchange = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }
-nexus-querying = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }
-nexus-serving = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }
+signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "12e7cd0e5730884ee99b182d15523493258e6a6c" }
+meta-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus", rev = "412fa19387fb5d521bc411a7302351c4462c6cda" }
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "96e32521f36ea84992d21f12369a21605502f339", default-features = false }
+nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "ee666a19cf9897391101625e2974cb51cc4938f5", default-features = false }
+nexus-exchange = { git = "https://github.com/LiGoldragon/nexus", rev = "ee666a19cf9897391101625e2974cb51cc4938f5", default-features = false }
+nexus-querying = { git = "https://github.com/LiGoldragon/nexus", rev = "ee666a19cf9897391101625e2974cb51cc4938f5", default-features = false }
+nexus-serving = { git = "https://github.com/LiGoldragon/nexus", rev = "ee666a19cf9897391101625e2974cb51cc4938f5", default-features = false }
 # The root translator crate stays at the commit nexus pins, so one
 # translator crate is in the graph.
-shared-translator = { package = "translator", git = "https://github.com/LiGoldragon/translator", rev = "834a40c484ebb35977ccfcac282afa8b8013a536", default-features = false, features = ["unix"] }
-translator-client = { git = "https://github.com/LiGoldragon/translator", rev = "86999b77d274d47d26775b1cc7ebfcffa5a3ac73", default-features = false, optional = true }
-translator-serving = { git = "https://github.com/LiGoldragon/translator", rev = "86999b77d274d47d26775b1cc7ebfcffa5a3ac73", default-features = false, optional = true }
-translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "86999b77d274d47d26775b1cc7ebfcffa5a3ac73", default-features = false, optional = true }
+shared-translator = { package = "translator", git = "https://github.com/LiGoldragon/translator", rev = "a14353a7a592263e852d9ad4f0af588da82e9b62", default-features = false, features = ["unix"] }
+translator-client = { git = "https://github.com/LiGoldragon/translator", rev = "b12f2e732ad79e92bcd8b08c7f794869d2b6557d", default-features = false, optional = true }
+translator-serving = { git = "https://github.com/LiGoldragon/translator", rev = "b12f2e732ad79e92bcd8b08c7f794869d2b6557d", default-features = false, optional = true }
+translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "b12f2e732ad79e92bcd8b08c7f794869d2b6557d", default-features = false }
 matrix-engine = { git = "https://github.com/LiGoldragon/matrix-engine", rev = "5cae50a" }
-datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c", features = ["rkyv"], optional = true }
-protos = { git = "https://github.com/LiGoldragon/protos", rev = "e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3", features = ["rkyv"], optional = true }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b", features = ["rkyv"], optional = true }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "ad0264ba8929758e43fd0be1cf2d79a893326d4a", features = ["rkyv"], optional = true }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "signal", "time", "macros"] }
@@ -113,7 +113,7 @@ tempfile = { version = "3", optional = true }
 # fails when the committed Rust differs from fresh generation. The rev is the
 # one the contracts write, so one ethos-zero source stands in every graph.
 [build-dependencies]
-ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "e6081fccf52a60b8facd8f66b79f733f5e093689" }
+ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "75fa8a10689914efbead641e12c85e787e719a79" }
 
 [dev-dependencies]
 tempfile = "3"

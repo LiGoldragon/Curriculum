@@ -85,7 +85,7 @@ pub fn compose(
     models: &ModelTable,
     selection: &RoleSelection,
 ) -> Result<RoleComposition, Refusal> {
-    let invalid_roles = |fault| Refusal::RegistryUnavailable(RegistryFailure::InvalidRoles(fault));
+    let invalid_roles = |fault| Refusal::RegistryFailure(RegistryFailure::RoleFault(fault));
     validate(roles).map_err(invalid_roles)?;
     let role: &RoleDefinition = roles
         .role_definition_vector
@@ -112,9 +112,9 @@ pub fn compose(
         .ok_or_else(|| invalid_roles(RoleFault::UnresolvedDescription))?;
     let module = registry
         .describe(&description)
-        .map_err(Refusal::SourceIntegrity)?;
+        .map_err(Refusal::IntegrityFailure)?;
     let description_rendered = RenderedModule::from_entry(&target, &description, &module)
-        .map_err(Refusal::SourceIntegrity)?;
+        .map_err(Refusal::IntegrityFailure)?;
     let description_text = description_rendered.interior();
     let mut provenance = vec![description_rendered.provenance(
         module,
@@ -127,13 +127,13 @@ pub fn compose(
         let declared_name = source.name.clone();
         let module = registry
             .describe(&source)
-            .map_err(Refusal::SourceIntegrity)?;
+            .map_err(Refusal::IntegrityFailure)?;
         let rendered = RenderedModule::from_entry(&target, &source, &module)
-            .map_err(Refusal::SourceIntegrity)?;
+            .map_err(Refusal::IntegrityFailure)?;
         let ordinal = context.len() + 1;
         let rendering = context
             .push(&declared_name, &module, &rendered)
-            .map_err(Refusal::SourceIntegrity)?;
+            .map_err(Refusal::IntegrityFailure)?;
         provenance.push(rendered.provenance(module, StartupPlacement::System, ordinal, rendering));
     }
     let context_text = context.role_text();
@@ -210,18 +210,18 @@ pub fn read(path: &std::path::Path) -> Result<Roles, RegistryFailure> {
     use protos::{Protosizable, Textualizable};
     use signal_curriculum_nexus::{Diagnostic, SourceFault};
     let text = std::fs::read_to_string(path)
-        .map_err(|error| RegistryFailure::Unreadable(unreadable(path)(error)))?;
+        .map_err(|error| RegistryFailure::SourceFailure(unreadable(path)(error)))?;
     let roles = Potential::<Roles>::from(text)
         .actualize(&mut Budget::file())
         .map_err(|error| {
-            RegistryFailure::Unreadable(invalid(
+            RegistryFailure::SourceFailure(invalid(
                 path,
                 SourceFault::DeclarationsUnparsable(Diagnostic(
                     error.datomize(vec![]).protosize().textualize(),
                 )),
             ))
         })?;
-    validate(&roles).map_err(RegistryFailure::InvalidRoles)?;
+    validate(&roles).map_err(RegistryFailure::RoleFault)?;
     Ok(roles)
 }
 
@@ -230,7 +230,7 @@ pub fn read(path: &std::path::Path) -> Result<Roles, RegistryFailure> {
 #[cfg(not(feature = "datom"))]
 pub fn read(path: &std::path::Path) -> Result<Roles, RegistryFailure> {
     use signal_curriculum_nexus::SourceFault;
-    Err(RegistryFailure::Unreadable(crate::registry::invalid(
+    Err(RegistryFailure::SourceFailure(crate::registry::invalid(
         path,
         SourceFault::DeclarationsUnsupported,
     )))

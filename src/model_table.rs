@@ -105,8 +105,8 @@ impl ModelTable {
             surface: packet.surface.clone(),
         };
         let model = match &packet.packet_model {
-            PacketModel::Model(model) => model.clone(),
-            PacketModel::Role(work_role) => {
+            PacketModel::ModelName(model) => model.clone(),
+            PacketModel::WorkRole(work_role) => {
                 self.holders.get(work_role).cloned().ok_or_else(|| {
                     Refusal::Unheld(Unheld_Data {
                         role_selection: selection.clone(),
@@ -259,7 +259,7 @@ mod decoding {
     use crate::{client::PresentsOutput, generated::ModelsVariant, roles::FileBudget};
     use datom_codec::{
         Actualizing, Branchable, Budget, Composable, Composing, DatomForming, Datomizable, Error,
-        ErrorKind, ErrorLayer, Form, Path, Potential,
+        ErrorKind, ErrorLayer, Form, FormVariant, Path, Potential,
     };
     use protos::{BoundedProtosizable, Compactable, Protosizable, Symbol};
     use signal_curriculum_nexus::Diagnostic;
@@ -289,7 +289,10 @@ mod decoding {
         let mut datom = &whole;
         for variant in variants {
             datom = match &datom.form {
-                Form::Variant(Symbol(name), inner) if *name == variant.0 => inner.as_ref(),
+                Form::FormVariant(FormVariant {
+                    symbol: Symbol(name),
+                    datom,
+                }) if *name == variant.0 => datom.as_ref(),
                 _ => return Err(Diagnostic(variant.datom_text())),
             };
         }
@@ -363,11 +366,11 @@ mod tests {
     }
 
     fn work_role(name: &str) -> PacketModel {
-        PacketModel::Role(WorkRole(name.into()))
+        PacketModel::WorkRole(WorkRole(name.into()))
     }
 
     fn named(name: &str) -> PacketModel {
-        PacketModel::Model(ModelName(name.into()))
+        PacketModel::ModelName(ModelName(name.into()))
     }
 
     fn roles(packets: Vec<RoleDefinition>) -> Roles {

@@ -145,7 +145,7 @@ impl WorkspaceWatch {
         let roles = self
             .roles
             .declared()
-            .map_err(|failure| WatchRefusal::Role(Refusal::RegistryUnavailable(failure)))?;
+            .map_err(|failure| WatchRefusal::Role(Refusal::RegistryFailure(failure)))?;
         let staging = self.candidates.stage()?;
         let packet_count = project_roles(staging.path(), &self.projections, |selection| {
             Ok::<_, Infallible>(roles::compose(&registry, roles, &models, selection))
@@ -210,7 +210,7 @@ impl WorkspaceWatch {
         while let Ok(first) = notifications.recv() {
             let wake = paths.wake(
                 std::iter::once(first).chain(notifications.try_iter()),
-                |problem| report(output, WatchEvent::ReprojectionRefused(problem)),
+                |problem| report(output, WatchEvent::WatchRefusal(problem)),
             )?;
             if wake == Wake::None {
                 continue;
@@ -228,7 +228,7 @@ impl WorkspaceWatch {
                         Err(problem) => {
                             layout_ready = false;
                             if location.failure.as_ref() != Some(&problem) {
-                                report(output, WatchEvent::ReprojectionRefused(problem.clone()))?;
+                                report(output, WatchEvent::WatchRefusal(problem.clone()))?;
                                 location.failure = Some(problem);
                             }
                         }
@@ -244,12 +244,12 @@ impl WorkspaceWatch {
                         drop(std::mem::replace(&mut watcher, new_watcher));
                         paths = refreshed;
                         for error in failures {
-                            report(output, WatchEvent::ReprojectionRefused(notification(error)))?;
+                            report(output, WatchEvent::WatchRefusal(notification(error)))?;
                         }
                     }
                     Err(error) => {
                         layout_ready = false;
-                        report(output, WatchEvent::ReprojectionRefused(notification(error)))?;
+                        report(output, WatchEvent::WatchRefusal(notification(error)))?;
                     }
                 }
             }
@@ -265,7 +265,7 @@ impl WorkspaceWatch {
                 Err(problem) => {
                     if last_unavailable.as_ref() != Some(&problem) {
                         last_unavailable = Some(problem.clone());
-                        report(output, WatchEvent::ReprojectionRefused(problem))?;
+                        report(output, WatchEvent::WatchRefusal(problem))?;
                     }
                     continue;
                 }
@@ -276,14 +276,14 @@ impl WorkspaceWatch {
             match self.project(&next) {
                 Ok(candidate) => {
                     handled = Some(next);
-                    report(output, WatchEvent::Projected(candidate))?;
+                    report(output, WatchEvent::CandidateWritten(candidate))?;
                 }
                 Err(problem) => {
                     // A source or role refusal belongs to those committed
                     // inputs. A failed write/read has not settled the cohort:
                     // a later native notice can retry it, but nothing polls.
                     handled = problem.settles_cohort().then_some(next);
-                    report(output, WatchEvent::ReprojectionRefused(problem))?;
+                    report(output, WatchEvent::WatchRefusal(problem))?;
                 }
             }
         }
@@ -312,7 +312,7 @@ fn candidate_problem(path: &Path) -> impl Fn(io::Error) -> WatchRefusal + '_ {
 
 fn role_problem(problem: OutputError) -> WatchRefusal {
     let role_path = |path: &Path| RoleOutputPath(path.to_string_lossy().into_owned());
-    WatchRefusal::RoleOutput(match problem {
+    WatchRefusal::RoleOutputFault(match problem {
         OutputError::Path(path) => RoleOutputFault::Path(role_path(&path)),
         OutputError::Duplicate(path) => RoleOutputFault::Duplicate(role_path(&path)),
         OutputError::Read(path, error) => RoleOutputFault::Read(file_problem(&path, error)),
@@ -325,7 +325,7 @@ fn role_problem(problem: OutputError) -> WatchRefusal {
 
 fn skill_problem(problem: WorkspaceFailure) -> WatchRefusal {
     match problem {
-        WorkspaceFailure::Held(failure) => WatchRefusal::SkillIntegrity(failure),
+        WorkspaceFailure::Held(failure) => WatchRefusal::IntegrityFailure(failure),
         WorkspaceFailure::Template { path, line, fault } => {
             WatchRefusal::SkillTemplate(SkillTemplate_Data {
                 source_path: path,
@@ -334,22 +334,22 @@ fn skill_problem(problem: WorkspaceFailure) -> WatchRefusal {
             })
         }
         WorkspaceFailure::Unwritable(path, diagnostic) => {
-            WatchRefusal::SkillOutput(SkillOutputFault::Unwritable(FileProblem {
+            WatchRefusal::SkillOutputFault(SkillOutputFault::Unwritable(FileProblem {
                 source_path: path,
                 diagnostic,
             }))
         }
         WorkspaceFailure::EscapesRoot(path) => {
-            WatchRefusal::SkillOutput(SkillOutputFault::EscapesRoot(path))
+            WatchRefusal::SkillOutputFault(SkillOutputFault::EscapesRoot(path))
         }
         WorkspaceFailure::CrossesSymlink(path) => {
-            WatchRefusal::SkillOutput(SkillOutputFault::CrossesSymlink(path))
+            WatchRefusal::SkillOutputFault(SkillOutputFault::CrossesSymlink(path))
         }
         WorkspaceFailure::ParentNotDirectory(path) => {
-            WatchRefusal::SkillOutput(SkillOutputFault::ParentNotDirectory(path))
+            WatchRefusal::SkillOutputFault(SkillOutputFault::ParentNotDirectory(path))
         }
         WorkspaceFailure::NoAtomicName(path) => {
-            WatchRefusal::SkillOutput(SkillOutputFault::NoAtomicName(path))
+            WatchRefusal::SkillOutputFault(SkillOutputFault::NoAtomicName(path))
         }
     }
 }
@@ -362,14 +362,14 @@ impl SettlesCohort for WatchRefusal {
     fn settles_cohort(&self) -> bool {
         match self {
             WatchRefusal::Registry(failure) => failure.settles_cohort(),
-            WatchRefusal::Role(Refusal::RegistryUnavailable(RegistryFailure::Unreadable(
+            WatchRefusal::Role(Refusal::RegistryFailure(RegistryFailure::SourceFailure(
                 failure,
             ))) => failure.settles_cohort(),
-            WatchRefusal::Role(Refusal::SourceIntegrity(failure))
-            | WatchRefusal::SkillIntegrity(failure) => failure.settles_cohort(),
-            WatchRefusal::Role(Refusal::RecordMissing(_)) => false,
+            WatchRefusal::Role(Refusal::IntegrityFailure(failure))
+            | WatchRefusal::IntegrityFailure(failure) => failure.settles_cohort(),
+            WatchRefusal::Role(Refusal::RecordFailure(_)) => false,
             WatchRefusal::Role(_) | WatchRefusal::SkillTemplate(_) => true,
-            WatchRefusal::RoleOutput(failure) => match failure {
+            WatchRefusal::RoleOutputFault(failure) => match failure {
                 RoleOutputFault::Path(_)
                 | RoleOutputFault::Duplicate(_)
                 | RoleOutputFault::Identity(_) => true,
@@ -378,7 +378,7 @@ impl SettlesCohort for WatchRefusal {
                 | RoleOutputFault::Different(_)
                 | RoleOutputFault::Inventory(_) => false,
             },
-            WatchRefusal::SkillOutput(failure) => match failure {
+            WatchRefusal::SkillOutputFault(failure) => match failure {
                 SkillOutputFault::EscapesRoot(_)
                 | SkillOutputFault::CrossesSymlink(_)
                 | SkillOutputFault::ParentNotDirectory(_) => true,
@@ -400,7 +400,7 @@ impl SettlesCohort for SourceFailure {
                 | SourceFault::RefreshFailed
                 | SourceFault::RefreshUnstartable(_)
                 | SourceFault::RefreshUnobserved(_) => false,
-                SourceFault::Authored(fault) => fault.settles_cohort(),
+                SourceFault::ModuleFault(fault) => fault.settles_cohort(),
                 _ => true,
             },
             SourceFailure::DuplicateModule(_)
@@ -414,7 +414,7 @@ impl SettlesCohort for IntegrityFailure {
     fn settles_cohort(&self) -> bool {
         match self {
             IntegrityFailure::HeldModule(held) => held.module_fault.settles_cohort(),
-            IntegrityFailure::Closure(failure) => failure.settles_cohort(),
+            IntegrityFailure::SourceFailure(failure) => failure.settles_cohort(),
             IntegrityFailure::TooManyModules | IntegrityFailure::SelectorOmitted(_) => true,
         }
     }
@@ -482,13 +482,13 @@ mod tests {
             io::ErrorKind::PermissionDenied.into(),
         ));
         assert!(
-            matches!(&write, WatchRefusal::RoleOutput(RoleOutputFault::Write(failure)) if failure.source_path == source_path(path))
+            matches!(&write, WatchRefusal::RoleOutputFault(RoleOutputFault::Write(failure)) if failure.source_path == source_path(path))
         );
         assert!(!write.settles_cohort());
         let collision = skill_problem(WorkspaceFailure::ParentNotDirectory(source_path(path)));
         assert_eq!(
             collision,
-            WatchRefusal::SkillOutput(SkillOutputFault::ParentNotDirectory(source_path(path)))
+            WatchRefusal::SkillOutputFault(SkillOutputFault::ParentNotDirectory(source_path(path)))
         );
         assert!(collision.settles_cohort());
     }

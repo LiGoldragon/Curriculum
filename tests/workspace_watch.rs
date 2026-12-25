@@ -13,13 +13,23 @@ use std::{
 #[path = "../src/projection_types.rs"]
 mod projection_types;
 
-use datom_codec::{Actualizing, Budget, Potential};
+use datom_codec::{Actualizing, Budget, Datomizable, Potential};
 use projection_types::{CandidateWritten, WatchEvent, WatchRefusal};
+use protos::{Compactable, Protosizable};
 
 const SKILL: &str = ".agents/skills/knowledge:briefing:0/SKILL.md";
 const PACKET: &str = ".codex/agents/witness.toml";
 const DECLARATIONS: &str = "[ { { Knowledge briefing Single.0 } knowledge/briefing/0.md } ]";
 const BRIEFING: &str = "knowledge/briefing/0.md";
+
+fn datom_path(path: &Path) -> String {
+    path.to_str()
+        .unwrap()
+        .to_owned()
+        .datomize(vec![])
+        .protosize()
+        .compact()
+}
 
 fn write(root: &Path, relative: &str, bytes: &str) {
     let file = root.join(relative);
@@ -121,7 +131,7 @@ impl Watch {
     #[track_caller]
     fn candidate(&self) -> CandidateWritten {
         match self.event() {
-            WatchEvent::Projected(candidate) => candidate,
+            WatchEvent::CandidateWritten(candidate) => candidate,
             other => panic!("expected a completed candidate, got {other:?}"),
         }
     }
@@ -203,8 +213,8 @@ impl Fixture {
             base,
             "roles.datom",
             &format!(
-                "{{ {{ Vision model-roles Single.0 }} {{ «{}/models.datom» [ Configure Models ] }} [ {{ CodexAgent [ Luna ] }} ] [ {{ witness CodexAgent Role.Tester Medium Unrestricted {{ Role witness Single.0 }} [ {{ Knowledge briefing Single.0 }} ] Inherit Any }} ] }}",
-                base.display()
+                "{{ {{ Vision model-roles Single.0 }} {{ {} [ Configure Models ] }} [ {{ CodexAgent [ Luna ] }} ] [ {{ witness CodexAgent WorkRole.Tester Medium Unrestricted {{ Role witness Single.0 }} [ {{ Knowledge briefing Single.0 }} ] Inherit Any }} ] }}",
+                datom_path(&base.join("models.datom"))
             ),
         );
         for (file, text) in [
@@ -236,10 +246,17 @@ impl Fixture {
 
     fn request(&self, program: &Path, mind: &Path, packet: &str) -> String {
         format!(
-            "{{ «{program}» {{ {{ {{ «{p}/psyche» refs/heads/main }} }} {{ {{ «{mind}» refs/heads/main }} }} {{ {{ «{p}/field» refs/heads/main }} }} }} «{p}/kinds» «{p}/visibility» «{p}/front-matter» «{p}/roles.datom» «{p}/candidates» «{p}/staging» [ {{ {{ witness CodexAgent }} {packet} }} ] }}",
-            p = self.scratch.path().display(),
-            mind = mind.display(),
-            program = program.display(),
+            "{{ {program} {{ {{ {{ {psyche} refs/heads/main }} }} {{ {{ {mind} refs/heads/main }} }} {{ {{ {field} refs/heads/main }} }} }} {kinds} {visibility} {front_matter} {roles} {candidates} {staging} [ {{ {{ witness CodexAgent }} {packet} }} ] }}",
+            program = datom_path(program),
+            psyche = datom_path(&self.psyche),
+            mind = datom_path(mind),
+            field = datom_path(&self.field),
+            kinds = datom_path(&self.scratch.path().join("kinds")),
+            visibility = datom_path(&self.scratch.path().join("visibility")),
+            front_matter = datom_path(&self.scratch.path().join("front-matter")),
+            roles = datom_path(&self.scratch.path().join("roles.datom")),
+            candidates = datom_path(&self.target),
+            staging = datom_path(&self.staging),
         )
     }
 
@@ -304,7 +321,7 @@ fn static_role_destinations_are_checked_before_watching() {
         assert!(result.stdout.is_empty(), "{path}");
         let failure = String::from_utf8(result.stderr).unwrap();
         assert!(
-            failure.contains("RoleOutput.Path") && failure.contains(path),
+            failure.contains("RoleOutputFault.Path") && failure.contains(path),
             "{failure}"
         );
     }
@@ -394,7 +411,7 @@ fn the_watcher_reads_committed_bytes_and_reports_missing_roles() {
     git(mind, &["update-ref", "refs/heads/main", &without_briefing]);
     let refusal = watch.event();
     assert!(
-        matches!(&refusal, WatchEvent::ReprojectionRefused(WatchRefusal::Role(
+        matches!(&refusal, WatchEvent::WatchRefusal(WatchRefusal::Role(
             signal_curriculum_nexus::Refusal::UnknownModule(module),
         )) if module.module_subject.0 == "briefing"),
         "{refusal:?}"
@@ -435,7 +452,7 @@ fn a_skill_output_failure_cannot_publish_the_completed_role_output() {
     commit(&fixture.mind);
     let refusal = watch.event();
     assert!(
-        matches!(&refusal, WatchEvent::ReprojectionRefused(WatchRefusal::SkillTemplate(fault))
+        matches!(&refusal, WatchEvent::WatchRefusal(WatchRefusal::SkillTemplate(fault))
             if fault.template_fault == signal_curriculum_nexus::TemplateFault::Unterminated),
         "{refusal:?}"
     );
@@ -454,7 +471,7 @@ fn a_failed_write_can_retry_the_same_cohort_on_a_later_native_notice() {
     let revision = commit(&fixture.mind);
     assert!(matches!(
         watch.event(),
-        WatchEvent::ReprojectionRefused(WatchRefusal::CandidateOutput(_))
+        WatchEvent::WatchRefusal(WatchRefusal::CandidateOutput(_))
     ));
     fs::remove_file(&fixture.target).unwrap();
     fs::create_dir(&fixture.target).unwrap();
@@ -477,7 +494,7 @@ fn a_deleted_ref_and_a_replaced_checkout_are_reported_then_recover() {
     git(&fixture.mind, &["update-ref", "-d", "refs/heads/main"]);
     assert!(matches!(
         watch.event(),
-        WatchEvent::ReprojectionRefused(WatchRefusal::SourceUnavailable(missing))
+        WatchEvent::WatchRefusal(WatchRefusal::SourceUnavailable(missing))
             if missing.local_branch_ref.0 == "refs/heads/main"
                 && Path::new(&missing.checkout_root.0) == fixture.mind
     ));
@@ -485,7 +502,7 @@ fn a_deleted_ref_and_a_replaced_checkout_are_reported_then_recover() {
     fs::rename(&fixture.field, &moved).unwrap();
     assert!(matches!(
         watch.event(),
-        WatchEvent::ReprojectionRefused(WatchRefusal::SourceUnavailable(missing))
+        WatchEvent::WatchRefusal(WatchRefusal::SourceUnavailable(missing))
             if Path::new(&missing.checkout_root.0) == fixture.field
     ));
     // A new clone has different inodes, even for the ref directories.
@@ -518,7 +535,7 @@ fn a_populated_ref_directory_can_return_without_a_child_notice() {
     git(&fixture.mind, &["update-ref", "-d", "refs/heads/main"]);
     assert!(matches!(
         watch.event(),
-        WatchEvent::ReprojectionRefused(WatchRefusal::SourceUnavailable(missing))
+        WatchEvent::WatchRefusal(WatchRefusal::SourceUnavailable(missing))
             if Path::new(&missing.checkout_root.0) == fixture.mind
     ));
 
@@ -549,7 +566,7 @@ fn an_ordinary_ref_wake_retries_a_failed_relocation() {
     fs::rename(&moved, &refs).unwrap();
     let failure = watch.event();
     assert!(matches!(
-        failure, WatchEvent::ReprojectionRefused(WatchRefusal::SourceUnavailable(problem))
+        failure, WatchEvent::WatchRefusal(WatchRefusal::SourceUnavailable(problem))
             if problem.diagnostic.0 == "unable-to-locate"
     ));
     // Drain the wakes caused by the move before clearing the injected fault.

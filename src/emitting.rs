@@ -58,7 +58,7 @@ mod running {
             match Command::new(&self.0).status() {
                 Ok(status) if status.success() => RefreshOutcome::Refreshed,
                 Ok(_) => RefreshOutcome::Failed,
-                Err(error) => RefreshOutcome::Unstarted(error.to_string()),
+                Err(error) => RefreshOutcome::Unstarted(error.into()),
             }
         }
     }
@@ -66,9 +66,9 @@ mod running {
     impl translator_contract::Emittable for Emission {
         type Outcome = Outcome;
 
-        fn emit(&self) -> Outcome {
+        fn emit(&self) -> Result<Outcome, nexus::Unobserved> {
             match self {
-                Emission::RefreshContexts(program) => Outcome::ContextsRefreshed(program.run()),
+                Emission::RefreshContexts(program) => Ok(Outcome::ContextsRefreshed(program.run())),
             }
         }
     }
@@ -96,7 +96,7 @@ mod running {
             );
             assert_eq!(
                 Emission::RefreshContexts(program(directory.path(), "fails", 1)).emit(),
-                Outcome::ContextsRefreshed(RefreshOutcome::Failed)
+                Ok(Outcome::ContextsRefreshed(RefreshOutcome::Failed))
             );
             let absent = RefreshProgram(
                 directory

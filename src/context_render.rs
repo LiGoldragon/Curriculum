@@ -29,9 +29,9 @@ impl RenderedModule {
     }
 
     fn from_source(target: &Target, source: &str, body: &str) -> Result<Self, ModuleFault> {
-        let body = render(target, body).map_err(ModuleFault::Template)?;
+        let body = render(target, body).map_err(ModuleFault::TemplateFault)?;
         let description = render(target, &crate::startup_metadata::description(source)?)
-            .map_err(ModuleFault::Template)?;
+            .map_err(ModuleFault::TemplateFault)?;
         Ok(Self {
             body,
             description: (!description.trim().is_empty())
@@ -112,7 +112,7 @@ impl ModuleContext {
             segment_sha256: SegmentSha256(sha256(text.as_bytes())),
         };
         self.segments.push(Segment { identity, text });
-        Ok(ContextRendering::Markdown(evidence))
+        Ok(ContextRendering::MarkdownSegment(evidence))
     }
 
     pub(crate) fn len(&self) -> i64 {

@@ -101,7 +101,7 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
         .push("state:hosts:0".module_reference(&support::kinds()).unwrap());
     assert_eq!(
         startup::compose(&registry, temporary.path(), &selection).unwrap_err(),
-        Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
+        Refusal::RequestFault(RequestFault::WrongPlacement(ModuleSelector(
             "state:hosts:0".into()
         )))
     );

@@ -12,7 +12,7 @@ Library
   ObjectId.String
   Publication.{ PublicationStream ObjectId ObjectId }
   PublicationDigest.String
-  Admission.[ Accepted.PublicationDigest Refused.Refusal ]
+  Admission.[ Accepted.PublicationDigest Refusal ]
   Refusal.[ Untrusted Invalid Unavailable ] ]
 []
 []

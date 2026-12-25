@@ -33,7 +33,7 @@ fn fixture(base: &std::path::Path) -> (SkillRegistry, Roles, RoleSelection) {
         vec![RoleDefinition {
             role_name: RoleName("illustrator".into()),
             surface: Surface::ClaudeAgent,
-            packet_model: PacketModel::Model(ModelName("Sonnet".into())),
+            packet_model: PacketModel::ModelName(ModelName("Sonnet".into())),
             effort: Effort::Medium,
             permission: Permission::Unrestricted,
             description_module: DescriptionModule(reference("role:illustrator-description:0")),
@@ -185,7 +185,7 @@ fn role_modules_share_description_heads_and_exact_hashes_on_claude_and_codex() {
                     ModuleBody(rendered_body).nested()
                 );
                 assert_eq!(result.context_text.0.matches(&segment).count(), 1, "{id}");
-                let signal_curriculum_nexus::ContextRendering::Markdown(evidence) =
+                let signal_curriculum_nexus::ContextRendering::MarkdownSegment(evidence) =
                     &row.context_rendering
                 else {
                     panic!("missing Markdown evidence: {id}");
@@ -306,10 +306,10 @@ fn role_prefixes_select_one_point_and_keep_the_authored_markers() {
     write_source(roots[2].join("context/1.2.0.md"), "Newer.").unwrap();
     fs::write(
         roots[2].join("modules.datom"),
-        "[ { { Role description Single.0 } «descriptions/0.md» }
-  { { Role description Number.{ 0 2 0 } } «descriptions/0.2.0.md» }
-  { { Role context Single.1 } «context/1.md» }
-  { { Role context Number.{ 1 2 0 } } «context/1.2.0.md» } ]\n",
+        "[ { { Role description Single.0 } descriptions/0.md }
+  { { Role description Number.{ 0 2 0 } } descriptions/0.2.0.md }
+  { { Role context Single.1 } context/1.md }
+  { { Role context Number.{ 1 2 0 } } context/1.2.0.md } ]\n",
     )
     .unwrap();
     let registry = SkillRegistry::from_context_repositories(
@@ -323,7 +323,7 @@ fn role_prefixes_select_one_point_and_keep_the_authored_markers() {
         vec![RoleDefinition {
             role_name: RoleName("witness".into()),
             surface: Surface::CodexAgent,
-            packet_model: PacketModel::Model(ModelName("Luna".into())),
+            packet_model: PacketModel::ModelName(ModelName("Luna".into())),
             effort: Effort::Medium,
             permission: Permission::Unrestricted,
             description_module: DescriptionModule(reference("role:description:0")),
@@ -385,7 +385,7 @@ fn inventory_is_independent_while_role_refuses_duplicate_execution_metadata() {
         registry.listed_modules_verbose().unwrap_err(),
         IntegrityFailure::HeldModule(HeldModule_Data {
             module_identity: description.clone(),
-            module_fault: ModuleFault::Frontmatter(FrontmatterFault::DuplicateDescription),
+            module_fault: ModuleFault::FrontmatterFault(FrontmatterFault::DuplicateDescription),
         })
     );
     let error = roles::compose(
@@ -397,9 +397,9 @@ fn inventory_is_independent_while_role_refuses_duplicate_execution_metadata() {
     .unwrap_err();
     assert_eq!(
         error,
-        Refusal::SourceIntegrity(IntegrityFailure::HeldModule(HeldModule_Data {
+        Refusal::IntegrityFailure(IntegrityFailure::HeldModule(HeldModule_Data {
             module_identity: description,
-            module_fault: ModuleFault::Frontmatter(FrontmatterFault::DuplicateKey),
+            module_fault: ModuleFault::FrontmatterFault(FrontmatterFault::DuplicateKey),
         }))
     );
 }
@@ -446,7 +446,7 @@ fn role_file_rejects_retired_selectors_at_the_datom_boundary() {
     };
     let roles_text = |description: &str, context: &str| {
         format!(
-            "{{ {{ Vision model-roles Single.0 }} {{ models.datom [ Configure Models ] }} [ {{ CodexAgent [ Sol ] }} ] [ {{ worker CodexAgent Model.Sol High Restricted {description} [ {context} ] Inherit Any }} ] }}"
+            "{{ {{ Vision model-roles Single.0 }} {{ models.datom [ Configure Models ] }} [ {{ CodexAgent [ Sol ] }} ] [ {{ worker CodexAgent ModelName.Sol High Restricted {description} [ {context} ] Inherit Any }} ] }}"
         )
     };
     assert!(

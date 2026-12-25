@@ -61,7 +61,7 @@ const STATE_MODULES: [(&str, &str); 4] = [
 /// ids in the scratch's Models list, Claude running Sonnet and Haiku and
 /// Codex running Luna; the book takes the Publisher's model, the state book
 /// names Sonnet, and the tester takes the Tester's model.
-const ROLES: &str = "{ { Vision model-roles Single.0 } { MODELS [ Configure Models ] } [ { ClaudeAgent [ Sonnet Haiku ] } { CodexAgent [ Luna ] } ] [ { book ClaudeAgent Role.Publisher Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { Compensation illustration Single.0 } { Notion role-witness Single.0 } ] Explicit.[ Read Bash Agent Artifact ArtifactComments ] Only.[ { Operation Book } ] } { statebook ClaudeAgent Model.Sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] Explicit.[ Read ] Any } { tester CodexAgent Role.Tester Low Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } ] Inherit Any } ] }";
+const ROLES: &str = "{ { Vision model-roles Single.0 } { MODELS [ Configure Models ] } [ { ClaudeAgent [ Sonnet Haiku ] } { CodexAgent [ Luna ] } ] [ { book ClaudeAgent WorkRole.Publisher Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { Compensation illustration Single.0 } { Notion role-witness Single.0 } ] Explicit.[ Read Bash Agent Artifact ArtifactComments ] Only.[ { Operation Book } ] } { statebook ClaudeAgent ModelName.Sonnet Medium Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] Explicit.[ Read ] Any } { tester CodexAgent WorkRole.Tester Low Unrestricted { Role book-description Single.0 } [ { Spirit core Single.0 } { Intent seat Single.0 } ] Inherit Any } ] }";
 /// The Models list Flow is configured from, as its file holds it.
 const MODELS: &str = "Configure.Models.[ { Haiku claude-haiku-5-5 } { Luna gpt-6-luna } { Sonnet claude-sonnet-5-5 } ]\n";
 /// The model-role table's module: the table is its one datom fence.
@@ -156,8 +156,8 @@ impl Scratch {
             "Earlier wire fixture.\n",
         );
         written(psyche.join("vision/wire/0.3.2.md"), WIRE_SELECTED);
-        self.declared("{ { Vision wire Number.{ 0 3 1 } } «vision/wire/0.3.1.md» }");
-        self.declared("{ { Vision wire Number.{ 0 3 2 } } «vision/wire/0.3.2.md» }");
+        self.declared("{ { Vision wire Number.{ 0 3 1 } } vision/wire/0.3.1.md }");
+        self.declared("{ { Vision wire Number.{ 0 3 2 } } vision/wire/0.3.2.md }");
     }
 
     /// The roles file, its Models list being the scratch's.
@@ -496,7 +496,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         scratch.rejected(
             "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { Rationale representation Single.0 } ] [] [] }"
         ),
-        Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
+        Refusal::RequestFault(RequestFault::WrongPlacement(ModuleSelector(
             "rationale:representation:0".into()
         )))
     );
@@ -530,7 +530,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     ] {
         assert_eq!(
             scratch.rejected(request),
-            Refusal::InvalidRequest(RequestFault::NoSystemModule)
+            Refusal::RequestFault(RequestFault::NoSystemModule)
         );
     }
     let ordinary = scratch.answered(
@@ -553,7 +553,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         scratch.rejected(
             "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] [] [] }",
         ),
-        Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
+        Refusal::RequestFault(RequestFault::WrongPlacement(ModuleSelector(
             "state:hosts:0".into()
         )))
     );
@@ -661,7 +661,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         "RebuildSkills",
         "CheckSkills",
         "EditSkills.{ [] [] [] }",
-        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ «/tmp/arbitrary.md» ] [] }",
+        "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ /tmp/arbitrary.md ] [] }",
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ «inline prompt text» ] [] }",
     ] {
         assert!(
@@ -718,7 +718,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     ] {
         assert_eq!(
             module_fault(scratch.rejected(request)),
-            ModuleFault::Template(TemplateFault::UnresolvedVariable)
+            ModuleFault::TemplateFault(TemplateFault::UnresolvedVariable)
         );
         // The same refusal read from the Nexus's own socket, apart from the
         // translator's text.
@@ -727,7 +727,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         };
         assert_eq!(
             module_fault(refusal),
-            ModuleFault::Template(TemplateFault::UnresolvedVariable)
+            ModuleFault::TemplateFault(TemplateFault::UnresolvedVariable)
         );
     }
 }
@@ -787,7 +787,7 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
     );
     assert_eq!(
         scratch.rejected(COMPOSE_STATEBOOK),
-        Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
+        Refusal::RegistryFailure(RegistryFailure::RolesUndeclared)
     );
 
     assert!(matches!(
@@ -813,7 +813,7 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
     ));
     assert!(matches!(
         scratch.rejected(COMPOSE_STATEBOOK),
-        Refusal::RegistryUnavailable(RegistryFailure::Unreadable(_))
+        Refusal::RegistryFailure(RegistryFailure::SourceFailure(_))
     ));
     written(scratch.path("roles.datom"), scratch.roles());
     assert!(matches!(
@@ -826,7 +826,7 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
     ));
     assert_eq!(
         scratch.rejected(COMPOSE_STATEBOOK),
-        Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
+        Refusal::RegistryFailure(RegistryFailure::RolesUndeclared)
     );
 
     let current = scratch.observed();
@@ -866,7 +866,7 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
     );
     assert_eq!(
         scratch.rejected(COMPOSE_STATEBOOK),
-        Refusal::RegistryUnavailable(RegistryFailure::RolesUndeclared)
+        Refusal::RegistryFailure(RegistryFailure::RolesUndeclared)
     );
 }
 
@@ -894,10 +894,10 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
         "ComposeStartup.{ { Operation Book } Claude [ { Intent seat Single.0 } ] [] [] }";
     let matched =
         "ComposeMatchedStartup.{ { Operation Book } Claude [ { intent:seat:0 System } ] [] }";
-    let refused = Refusal::SourceIntegrity(IntegrityFailure::HeldModule(
+    let refused = Refusal::IntegrityFailure(IntegrityFailure::HeldModule(
         signal_curriculum_nexus::HeldModule_Data {
             module_identity: support::identity("intent:seat:0"),
-            module_fault: ModuleFault::Frontmatter(
+            module_fault: ModuleFault::FrontmatterFault(
                 signal_curriculum_nexus::FrontmatterFault::UnsupportedKey(
                     signal_curriculum_nexus::FrontmatterKey("reviewed-with".into()),
                 ),
@@ -949,7 +949,7 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
     ));
     assert_eq!(
         scratch.rejected(ordinary),
-        Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(
+        Refusal::RequestFault(RequestFault::WrongPlacement(ModuleSelector(
             "intent:seat:0".into()
         )))
     );
@@ -1139,7 +1139,7 @@ fn a_deployment_linked_to_nothing_is_reported_and_taken_once_its_target_is_there
 #[test]
 fn a_declaration_that_places_no_module_is_reported_when_first_read() {
     let scratch = Scratch::made();
-    scratch.declared("{ { Spirit audit Single.0 } «spirit/audit/0.md» }");
+    scratch.declared("{ { Spirit audit Single.0 } spirit/audit/0.md }");
     scratch.deployed(&scratch.settings());
     let sockets = scratch.sockets();
     let _pair = Pair::started(
@@ -1310,7 +1310,7 @@ fn the_model_role_table_gives_each_packet_its_model(scratch: &Scratch) {
 
 /// The fault of the held module that a refusal names.
 fn module_fault(refusal: Refusal) -> ModuleFault {
-    let Refusal::SourceIntegrity(IntegrityFailure::HeldModule(held)) = refusal else {
+    let Refusal::IntegrityFailure(IntegrityFailure::HeldModule(held)) = refusal else {
         panic!("expected the fault of a held module, found {refusal:?}");
     };
     held.module_fault

@@ -23,13 +23,13 @@ fn fixture(base: &Path) -> ([PathBuf; 3], [String; 3]) {
     let revisions = ["a".repeat(40), "a".repeat(40), "c".repeat(40)];
     write(
         roots[0].join("modules.datom"),
-        "[ { { Vision kept Single.0 } «vision/kept/0.md» } ]\n",
+        "[ { { Vision kept Single.0 } vision/kept/0.md } ]\n",
     );
     write(roots[0].join("vision/kept/0.md"), "exact first bytes\n");
     write(roots[0].join("vision/extra/0.md"), "undeclared first\n");
     write(
         roots[1].join("modules.datom"),
-        "[ { { Notion held Single.1 } «notion/held/1.md» } ]\n",
+        "[ { { Notion held Single.1 } notion/held/1.md } ]\n",
     );
     write(roots[1].join("notion/held/1.md"), "exact second bytes\n");
     write(roots[1].join("notion/extra/0.md"), "undeclared second\n");
@@ -39,7 +39,7 @@ fn fixture(base: &Path) -> ([PathBuf; 3], [String; 3]) {
     );
     write(
         roots[2].join("modules.datom"),
-        "[ { { State hosts Single.0 } «state/hosts/0.md» } ]\n",
+        "[ { { State hosts Single.0 } state/hosts/0.md } ]\n",
     );
     write(roots[2].join("state/hosts/0.md"), "exact third bytes\n");
     write(roots[2].join("state/extra/0.md"), "undeclared third\n");
@@ -170,7 +170,7 @@ fn refuses_invalid_names_overlaps_unadmitted_declarations_and_ambiguous_paths_wi
 
     write(
         roots[1].join("modules.datom"),
-        "[ { { Notion other Single.0 } «vision/kept/0.md» } ]\n",
+        "[ { { Notion other Single.0 } vision/kept/0.md } ]\n",
     );
     let ambiguous = temporary.path().join("ambiguous");
     assert!(
@@ -181,7 +181,7 @@ fn refuses_invalid_names_overlaps_unadmitted_declarations_and_ambiguous_paths_wi
     assert!(!ambiguous.exists());
     write(
         roots[1].join("modules.datom"),
-        "[ { { Notion held Single.1 } «notion/held/1.md» } ]\n",
+        "[ { { Notion held Single.1 } notion/held/1.md } ]\n",
     );
 
     fs::remove_file(roots[2].join("state/hosts/0.md")).unwrap();

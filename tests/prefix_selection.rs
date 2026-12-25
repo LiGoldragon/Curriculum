@@ -28,7 +28,7 @@ impl Corpus {
             let source = roots[0].join(path);
             fs::create_dir_all(source.parent().unwrap()).unwrap();
             fs::write(source, body).unwrap();
-            declarations.push_str(&format!(" {{ {{ {fields} }} «{path}» }}"));
+            declarations.push_str(&format!(" {{ {{ {fields} }} {path} }}"));
         }
         declarations.push(']');
         fs::write(roots[0].join("modules.datom"), declarations).unwrap();
@@ -59,7 +59,7 @@ fn names(registry: &SkillRegistry, binding: &str) -> Vec<String> {
 fn unspellable(registry: &SkillRegistry, binding: &str) {
     assert_eq!(
         registry.expand_skills(&[binding.into()]).unwrap_err(),
-        Refusal::InvalidRequest(RequestFault::InvalidSelector(ModuleSelector(
+        Refusal::RequestFault(RequestFault::InvalidSelector(ModuleSelector(
             binding.into()
         )))
     );

@@ -84,7 +84,7 @@ mod declared {
         ] {
             let sources = Sources::empty();
             sources.declare(
-                "[ { { Vision topic Single.0 } «vision/topic/0.md» } ]",
+                "[ { { Vision topic Single.0 } vision/topic/0.md } ]",
                 &[("vision/topic/0.md", source)],
             );
             assert_eq!(
@@ -92,7 +92,7 @@ mod declared {
                     support::refused(sources.refreshed()),
                     Path::new("psyche/vision/topic/0.md")
                 ),
-                SourceFault::Authored(ModuleFault::Frontmatter(fault)),
+                SourceFault::ModuleFault(ModuleFault::FrontmatterFault(fault)),
                 "{source}"
             );
         }

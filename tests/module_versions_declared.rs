@@ -53,11 +53,11 @@ mod declarations_and_startup {
     #[test]
     fn legacy_and_zero_suffix_number_collide_at_admission_in_both_orders() {
         let legacy = (
-            "[ { { Vision flow-nexus Single.2 } «vision/flow-nexus/2.md» } ]",
+            "[ { { Vision flow-nexus Single.2 } vision/flow-nexus/2.md } ]",
             "vision/flow-nexus/2.md",
         );
         let explicit = (
-            "[ { { Vision flow-nexus Number.{ 2 0 0 } } «vision/flow-nexus/2.0.0.md» } ]",
+            "[ { { Vision flow-nexus Number.{ 2 0 0 } } vision/flow-nexus/2.0.0.md } ]",
             "vision/flow-nexus/2.0.0.md",
         );
         for (declarations, duplicate) in [
@@ -124,7 +124,7 @@ mod declarations_and_startup {
             sources.write(
                 0,
                 "modules.datom",
-                &format!("[ {{ {{ Vision flow-nexus {version} }} «{path}» }} ]"),
+                &format!("[ {{ {{ Vision flow-nexus {version} }} {path} }} ]"),
             );
             // A misnamed file refuses its module; a negative version, which
             // cannot be spelled as a name, still refuses the registry.
@@ -154,8 +154,8 @@ mod declarations_and_startup {
         sources.write(
             2,
             "modules.datom",
-            "[ { { State hosts Single.0 } «state/hosts/0.md» }
-               { { State hosts Number.{ 2 3 5 } } «state/hosts/2.3.5.md» } ]",
+            "[ { { State hosts Single.0 } state/hosts/0.md }
+               { { State hosts Number.{ 2 3 5 } } state/hosts/2.3.5.md } ]",
         );
         let registry = sources.read().unwrap();
         let records = sources.directory.path().join("records");
@@ -197,7 +197,7 @@ mod declarations_and_startup {
                 .push(id.module_reference(&support::kinds()).unwrap());
             assert_eq!(
                 curriculum::startup::compose(&registry, &records, &selection).unwrap_err(),
-                Refusal::InvalidRequest(RequestFault::WrongPlacement(ModuleSelector(id.into())))
+                Refusal::RequestFault(RequestFault::WrongPlacement(ModuleSelector(id.into())))
             );
             selection.system_modules.0.pop();
         }
@@ -214,9 +214,9 @@ mod declarations_and_startup {
         sources.write(0, "spirit/core/0.md", "Spirit.\n");
         sources.write(0, "intent/seat/0.md", "Intent.\n");
         sources.write(root, path, "Notes.\n");
-        let base = "{ { Spirit core Single.0 } «spirit/core/0.md» } \
-                    { { Intent seat Single.0 } «intent/seat/0.md» }";
-        let module = format!("{{ {{ Vision notes {declared} }} «{path}» }}");
+        let base = "{ { Spirit core Single.0 } spirit/core/0.md } \
+                    { { Intent seat Single.0 } intent/seat/0.md }";
+        let module = format!("{{ {{ Vision notes {declared} }} {path} }}");
         if root == 0 {
             sources.write(0, "modules.datom", &format!("[ {base} {module} ]"));
         } else {
@@ -448,15 +448,15 @@ mod declarations_and_startup {
     #[test]
     fn a_legacy_alias_and_its_spellings_collide_at_admission() {
         let renamed = (
-            "[ { { Vision notes Single.2 } «vision/notes/2.0.0.md» } ]",
+            "[ { { Vision notes Single.2 } vision/notes/2.0.0.md } ]",
             "vision/notes/2.0.0.md",
         );
         let legacy = (
-            "[ { { Vision notes Single.2 } «vision/notes/2.md» } ]",
+            "[ { { Vision notes Single.2 } vision/notes/2.md } ]",
             "vision/notes/2.md",
         );
         let explicit = (
-            "[ { { Vision notes Number.{ 2 0 0 } } «vision/notes/2.0.0.md» } ]",
+            "[ { { Vision notes Number.{ 2 0 0 } } vision/notes/2.0.0.md } ]",
             "vision/notes/2.0.0.md",
         );
         for (declarations, duplicate) in [
@@ -492,12 +492,12 @@ mod declarations_and_startup {
         sources.write(
             0,
             "modules.datom",
-            "[ { { Spirit core Single.0 } «spirit/core/0.md» }
-               { { Intent seat Single.0 } «intent/seat/0.md» }
-               { { Vision flow-nexus Single.2 } «vision/flow-nexus/2.md» }
-               { { Vision flow-nexus Number.{ 2 3 5 } } «vision/flow-nexus/2.3.5.md» }
-               { { Vision triple-only Number.{ 5 0 0 } } «vision/triple-only/5.0.0.md» }
-               { { Vision entry Single.0 } «vision/entry/0.md» } ]",
+            "[ { { Spirit core Single.0 } spirit/core/0.md }
+               { { Intent seat Single.0 } intent/seat/0.md }
+               { { Vision flow-nexus Single.2 } vision/flow-nexus/2.md }
+               { { Vision flow-nexus Number.{ 2 3 5 } } vision/flow-nexus/2.3.5.md }
+               { { Vision triple-only Number.{ 5 0 0 } } vision/triple-only/5.0.0.md }
+               { { Vision entry Single.0 } vision/entry/0.md } ]",
         );
         for (path, body) in [
             ("spirit/core/0.md", "Spirit.\n"),
@@ -553,7 +553,7 @@ mod declarations_and_startup {
         for id in ["vision:flow-nexus:1-3", "vision:flow-nexus:all"] {
             assert_eq!(
                 registry.expand_skills(&[id.into()]).unwrap_err(),
-                Refusal::InvalidRequest(RequestFault::InvalidSelector(ModuleSelector(id.into())))
+                Refusal::RequestFault(RequestFault::InvalidSelector(ModuleSelector(id.into())))
             );
         }
     }
@@ -622,7 +622,7 @@ mod declarations_and_startup {
         let error = curriculum::startup::compose(&registry, &records, &malformed).unwrap_err();
         assert_eq!(
             error,
-            Refusal::InvalidRequest(RequestFault::InvalidReference(
+            Refusal::RequestFault(RequestFault::InvalidReference(
                 malformed.user_modules.0[1].clone()
             ))
         );
@@ -636,7 +636,7 @@ mod declarations_and_startup {
         let role = Potential::<Roles>::from(
             "{ { Vision model-roles Single.0 } { models.datom [ Configure Models ] }
                 [ { CodexAgent [ Sol ] } ]
-                [ { worker CodexAgent Model.Sol High Restricted
+                [ { worker CodexAgent ModelName.Sol High Restricted
                 { Spirit core Single.0 } [ { Vision flow-nexus Pair.{ 2 3 } } ]
                 Inherit Any } ] }",
         )
@@ -754,7 +754,7 @@ mod declarations_and_startup {
             .enumerate()
         {
             assert_eq!(row.integer, ordinal as i64);
-            let ContextRendering::Markdown(checked) = &row.context_rendering else {
+            let ContextRendering::MarkdownSegment(checked) = &row.context_rendering else {
                 panic!("startup provenance must cover a Markdown segment");
             };
             assert_eq!(

@@ -20,7 +20,7 @@ Library
 [ :signal_curriculum_nexus:[ ModuleReference ModuleSubject ModuleKind Version Number ModuleFile
                               RepositoryName SourceRevision RoleName Surface ModelId ModelName WorkRole Effort Permission RoleTools RoleCallers
                               ModuleIdentity ModuleSelector SourceRoot SourceRelativePath SourceSha256 Diagnostic Refusal ] ]
-[ DeclaredNumber.[ Single.Version Number.Number ]
+[ DeclaredNumber.[ Single.Version Number ]
   Project.String
   Ordinal.[ First Second Third Fourth Fifth Sixth Seventh Eighth Ninth ]
   BranchName.String
@@ -41,7 +41,7 @@ Library
   ModelsFile.String
   ModelsVariant.String
   ModelsSource.{ ModelsFile ⟦ ModelsVariant ⟧ }
-  PacketModel.[ Role.WorkRole Model.ModelName ]
+  PacketModel.[ WorkRole ModelName ]
   SurfaceModels.{ Surface ⟦ ModelName ⟧ }
   RoleDefinition.{ RoleName Surface PacketModel Effort Permission DescriptionModule ContextModules RoleTools RoleCallers }
   Roles.{ ModelRolesModule ModelsSource ⟦ SurfaceModels ⟧ ⟦ RoleDefinition ⟧ }

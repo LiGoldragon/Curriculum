@@ -1,5 +1,6 @@
 use curriculum::generated::{OfflineContextReply, SkillProjection};
-use datom_codec::{Actualizing, Budget, Potential};
+use datom_codec::{Actualizing, Budget, Datomizable, Potential};
+use protos::{Compactable, Protosizable};
 use std::{fs, process::Command};
 
 #[test]
@@ -11,13 +12,20 @@ fn offline_requests_use_the_supplied_kind_name_and_projection() {
         let root = temp.path().join(name);
         fs::create_dir(&root).unwrap();
         fs::write(root.join("modules.datom"), "[]").unwrap();
-        format!("{{ {name} «{}» {} }}", root.display(), "a".repeat(40))
+        let root = root
+            .to_str()
+            .unwrap()
+            .to_owned()
+            .datomize(vec![])
+            .protosize()
+            .compact();
+        format!("{{ {name} {root} {} }}", "a".repeat(40))
     });
     let snapshots = format!("{{ {} }}", snapshots.join(" "));
     let first = temp.path().join("first");
     fs::write(
         first.join("modules.datom"),
-        "[ { { FieldNote focus Number.{ 1 2 3 } } «fieldnote:focus:1.2.3.md» } ]",
+        "[ { { FieldNote focus Number.{ 1 2 3 } } fieldnote:focus:1.2.3.md } ]",
     )
     .unwrap();
     fs::write(
@@ -70,7 +78,7 @@ fn offline_requests_use_the_supplied_kind_name_and_projection() {
         let OfflineContextReply::Resolved(bindings) = answer(
             "LegacyHarness",
             selection,
-            format!("Resolve.{{ {snapshots} [ «fieldnote:focus:1.2» ] }}"),
+            format!("Resolve.{{ {snapshots} [ fieldnote:focus:1.2 ] }}"),
         ) else {
             panic!("expected a resolution");
         };
@@ -103,7 +111,7 @@ fn an_unconfigured_kind_does_not_reserve_a_file_or_refuse_the_registry() {
     }
     fs::write(
         roots[0].join("modules.datom"),
-        "[ { { Retired old Single.0 } «0.md» } { { FieldNote kept Single.0 } «0.md» } ]",
+        "[ { { Retired old Single.0 } 0.md } { { FieldNote kept Single.0 } 0.md } ]",
     )
     .unwrap();
     fs::write(roots[0].join("0.md"), "Still here.\n").unwrap();

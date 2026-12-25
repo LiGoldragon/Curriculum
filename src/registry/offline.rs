@@ -137,7 +137,7 @@ impl OfflineContextRequest {
                 let modules = context
                     .registry
                     .admitted_sources()
-                    .map_err(|failure| OfflineFailure::Refused(Refusal::SourceIntegrity(failure)))?
+                    .map_err(|failure| OfflineFailure::Refused(Refusal::IntegrityFailure(failure)))?
                     .into_iter()
                     .map(|module| context.describe(module))
                     .collect::<Result<_, _>>()?;
@@ -154,7 +154,7 @@ impl OfflineContextRequest {
                             .resolve_binding(&selector.0)
                             .map_err(OfflineFailure::Refused)?;
                         module.verify_source().map_err(|failure| {
-                            OfflineFailure::Refused(Refusal::SourceIntegrity(failure))
+                            OfflineFailure::Refused(Refusal::IntegrityFailure(failure))
                         })?;
                         Ok(ModuleSelection {
                             module_selector: selector,
@@ -221,7 +221,7 @@ impl PinnedContext {
                     .map(|path| (index, path))
             })
             .ok_or_else(|| {
-                OfflineFailure::Refused(Refusal::SourceIntegrity(
+                OfflineFailure::Refused(Refusal::IntegrityFailure(
                     ModuleFault::OutsideRoots.in_module(&module.identity),
                 ))
             })?;

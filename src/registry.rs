@@ -580,7 +580,7 @@ impl SourceConfiguration {
             Ok(RefreshOutcome::Unstarted(error)) => {
                 return Err(invalid(
                     program,
-                    SourceFault::RefreshUnstartable(Diagnostic(error)),
+                    SourceFault::RefreshUnstartable(Diagnostic(format!("{error:?}"))),
                 ));
             }
             Err(unobserved) => {
@@ -759,7 +759,7 @@ impl SkillRegistry {
         let mut bound = Vec::new();
         for id in ids {
             if !seen_bindings.insert(id) {
-                return Err(Refusal::InvalidRequest(RequestFault::Duplicate(
+                return Err(Refusal::RequestFault(RequestFault::Duplicate(
                     ModuleSelector(id.clone()),
                 )));
             }
@@ -770,13 +770,13 @@ impl SkillRegistry {
     pub fn resolved_exact_sources(&self, ids: &[String]) -> Result<Vec<ResolvedModule>, Refusal> {
         self.resolve_exact(ids)?
             .iter()
-            .map(|s| self.describe(s).map_err(Refusal::SourceIntegrity))
+            .map(|s| self.describe(s).map_err(Refusal::IntegrityFailure))
             .collect()
     }
     pub fn resolved_sources(&self, ids: &[String]) -> Result<Vec<ResolvedModule>, Refusal> {
         self.expand_skills(ids)?
             .iter()
-            .map(|s| self.describe(s).map_err(Refusal::SourceIntegrity))
+            .map(|s| self.describe(s).map_err(Refusal::IntegrityFailure))
             .collect()
     }
 
@@ -827,7 +827,7 @@ impl SkillRegistry {
             .position(|r| skill.path.starts_with(r))
             .ok_or_else(|| skill.held(ModuleFault::OutsideRoots))?;
         let text = instructions(&skill.body, &self.front_matter)
-            .map_err(|fault| skill.held(ModuleFault::Frontmatter(fault)))?;
+            .map_err(|fault| skill.held(ModuleFault::FrontmatterFault(fault)))?;
         Ok(ResolvedModule {
             module_identity: skill.identity.clone(),
             repository_name: RepositoryName(
@@ -946,7 +946,7 @@ impl SkillRegistry {
     pub(crate) fn resolve_binding(&self, binding: &str) -> Result<&SkillEntry, Refusal> {
         let requested = binding
             .module_reference(&self.kinds)
-            .map_err(Refusal::InvalidRequest)?;
+            .map_err(Refusal::RequestFault)?;
         self.resolve_held(&requested)
     }
 
@@ -993,7 +993,7 @@ impl SkillRegistry {
         let mut output = Vec::new();
         for actual in bindings {
             self.visit(actual, &mut visiting, &mut seen, &mut output)
-                .map_err(IntegrityFailure::Closure)?;
+                .map_err(IntegrityFailure::SourceFailure)?;
         }
         Ok(output)
     }
@@ -1028,7 +1028,7 @@ impl ExpandsSkills for SkillRegistry {
             .map(|root| self.resolve_binding(root))
             .collect::<Result<Vec<_>, _>>()?;
         self.expand_bindings(bound)
-            .map_err(Refusal::SourceIntegrity)
+            .map_err(Refusal::IntegrityFailure)
     }
     fn skill_names(&self) -> Result<Vec<String>, Refusal> {
         Ok(self.entries.keys().cloned().collect())
@@ -1629,7 +1629,7 @@ fn admit(
     let authored = |fault| {
         invalid(
             &path,
-            SourceFault::Authored(ModuleFault::Frontmatter(fault)),
+            SourceFault::ModuleFault(ModuleFault::FrontmatterFault(fault)),
         )
     };
     let text = fs::read_to_string(&path).map_err(unreadable(&path))?;

@@ -453,7 +453,7 @@ mod tests {
         CurriculumSocket, ExchangeTimeoutMilliseconds, RoleProjection, WorkspaceRoot,
     };
     use nexus_exchange::{EndingFrameReading as _, ValueRestoring as _, ValueWriting as _};
-    use signal::{Conclusion, Contracted as _, Delivery, Dispatch};
+    use signal::{Conclusion, Delivery, Dispatch, Greeting as _};
     use signal_curriculum_nexus::{
         BodySha256, ContextPayloadSha256, ContextProvenance, ContextRendering, ContextText,
         DescriptionPayloadSha256, DescriptionText, ModelId, ModelName, ModuleIdentity, ModuleKind,

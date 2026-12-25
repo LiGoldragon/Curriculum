@@ -21,7 +21,7 @@ use std::{
 };
 
 fn ordinal(index: usize) -> Result<i64, Refusal> {
-    i64::try_from(index).map_err(|_| Refusal::SourceIntegrity(IntegrityFailure::TooManyModules))
+    i64::try_from(index).map_err(|_| Refusal::IntegrityFailure(IntegrityFailure::TooManyModules))
 }
 
 #[derive(Default)]
@@ -58,10 +58,10 @@ pub fn compose(
     selection: MatchedStartupSelection,
 ) -> Result<MatchedStartupComposition, Refusal> {
     if !selection.caller_faculty.is_valid_name() {
-        return Err(Refusal::InvalidRequest(RequestFault::InvalidCallerFaculty));
+        return Err(Refusal::RequestFault(RequestFault::InvalidCallerFaculty));
     }
     if selection.declared_selector_vector.is_empty() {
-        return Err(Refusal::InvalidRequest(RequestFault::NothingSelected));
+        return Err(Refusal::RequestFault(RequestFault::NothingSelected));
     }
 
     let mut seen = HashSet::new();
@@ -74,15 +74,15 @@ pub fn compose(
                 .0
                 .as_str()
                 .module_reference(&registry.kinds)
-                .map_err(Refusal::InvalidRequest)?;
+                .map_err(Refusal::RequestFault)?;
             if !seen.insert(&selector.0) {
-                return Err(Refusal::InvalidRequest(RequestFault::Duplicate(
+                return Err(Refusal::RequestFault(RequestFault::Duplicate(
                     selector.clone(),
                 )));
             }
             let source = registry.resolve_held(&parsed)?;
             if source.placement != declared.startup_placement {
-                return Err(Refusal::InvalidRequest(RequestFault::WrongPlacement(
+                return Err(Refusal::RequestFault(RequestFault::WrongPlacement(
                     selector.clone(),
                 )));
             }
@@ -92,7 +92,7 @@ pub fn compose(
 
     let sources = registry
         .expand_bindings(explicit.iter().copied())
-        .map_err(Refusal::SourceIntegrity)?;
+        .map_err(Refusal::IntegrityFailure)?;
     let mut system = Placement::default();
     let mut user = Placement::default();
     let mut actual = HashMap::new();
@@ -101,9 +101,9 @@ pub fn compose(
         let name = source.name.clone();
         let module = registry
             .describe(&source)
-            .map_err(Refusal::SourceIntegrity)?;
+            .map_err(Refusal::IntegrityFailure)?;
         let rendered = RenderedModule::from_entry(&selection.target, &source, &module)
-            .map_err(Refusal::SourceIntegrity)?;
+            .map_err(Refusal::IntegrityFailure)?;
         let output = match place {
             StartupPlacement::System => &mut system,
             StartupPlacement::User => &mut user,
@@ -112,7 +112,7 @@ pub fn compose(
         let rendering = output
             .context
             .push(&name, &module, &rendered)
-            .map_err(Refusal::SourceIntegrity)?;
+            .map_err(Refusal::IntegrityFailure)?;
         output.evidence.push((
             CompositionOrdinal(ordinal(index)?),
             rendered.provenance(module, place.clone(), part_ordinal, rendering),
@@ -127,7 +127,7 @@ pub fn compose(
         .map(|(index, (source, declared))| {
             let (startup_placement, placement_ordinal) =
                 actual.get(&source.name).ok_or_else(|| {
-                    Refusal::SourceIntegrity(IntegrityFailure::SelectorOmitted(
+                    Refusal::IntegrityFailure(IntegrityFailure::SelectorOmitted(
                         declared.module_selector.clone(),
                     ))
                 })?;
@@ -139,7 +139,7 @@ pub fn compose(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let records_text = startup::records(records_root, &selection.flow_id_vector)
-        .map_err(Refusal::RecordMissing)?;
+        .map_err(Refusal::RecordFailure)?;
     let (system, system_sha) = system.parts();
     let (user, user_sha) = user.parts();
     Ok(MatchedStartupComposition {
@@ -350,7 +350,7 @@ mod tests {
         selection.declared_selector_vector[2].startup_placement = StartupPlacement::System;
         assert_eq!(
             compose(&registry, tmp.path(), selection),
-            Err(Refusal::InvalidRequest(RequestFault::WrongPlacement(
+            Err(Refusal::RequestFault(RequestFault::WrongPlacement(
                 ModuleSelector("vision:notes:2.3".into())
             )))
         );
@@ -358,7 +358,7 @@ mod tests {
         selection.declared_selector_vector[3] = selection.declared_selector_vector[2].clone();
         assert_eq!(
             compose(&registry, tmp.path(), selection),
-            Err(Refusal::InvalidRequest(RequestFault::Duplicate(
+            Err(Refusal::RequestFault(RequestFault::Duplicate(
                 ModuleSelector("vision:notes:2.3".into())
             )))
         );
@@ -386,20 +386,20 @@ mod tests {
         selection.caller_faculty.faculty_role = FacultyRole("design".into());
         assert_eq!(
             refused(selection),
-            Err(Refusal::InvalidRequest(RequestFault::InvalidCallerFaculty))
+            Err(Refusal::RequestFault(RequestFault::InvalidCallerFaculty))
         );
         let mut selection = request();
         selection.declared_selector_vector.clear();
         assert_eq!(
             refused(selection),
-            Err(Refusal::InvalidRequest(RequestFault::NothingSelected))
+            Err(Refusal::RequestFault(RequestFault::NothingSelected))
         );
         let mut selection = request();
         selection.declared_selector_vector[2].module_selector =
             ModuleSelector("vision:notes:2-3".into());
         assert_eq!(
             refused(selection),
-            Err(Refusal::InvalidRequest(RequestFault::InvalidSelector(
+            Err(Refusal::RequestFault(RequestFault::InvalidSelector(
                 ModuleSelector("vision:notes:2-3".into())
             )))
         );
@@ -418,7 +418,7 @@ mod tests {
         selection.declared_selector_vector = selection.declared_selector_vector.split_off(2);
         assert_eq!(
             refused(selection),
-            Err(Refusal::InvalidRequest(RequestFault::NoSystemModule))
+            Err(Refusal::RequestFault(RequestFault::NoSystemModule))
         );
     }
 }

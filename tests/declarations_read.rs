@@ -70,7 +70,7 @@ fn listing_is_unique_typed_and_verbose_is_opt_in() {
     file(&r[0], "authored/0.2.0.md", "Dotted body.\n");
     declare(
         &r[0],
-        "[ { { Vision topic Single.0 } «authored/0.md» } { { Vision topic Number.{ 0 2 0 } } «authored/0.2.0.md» } ]\n",
+        "[ { { Vision topic Single.0 } authored/0.md } { { Vision topic Number.{ 0 2 0 } } authored/0.2.0.md } ]\n",
     );
     let registry = read(&r);
     let listed = registry.listed_modules().unwrap();
@@ -151,7 +151,7 @@ fn verbose_listing_decodes_authored_description_scalars() {
         );
         declare(
             &r[0],
-            "[ { { Vision topic Single.0 } «vision/topic/0.md» } ]\n",
+            "[ { { Vision topic Single.0 } vision/topic/0.md } ]\n",
         );
         let registry = read(&r);
         assert_eq!(registry.listed_modules().unwrap().len(), 1);
@@ -167,8 +167,8 @@ fn verbose_listing_decodes_authored_description_scalars() {
 
 #[test]
 fn verbose_listing_refuses_ambiguous_or_malformed_description_scalars() {
-    let frontmatter = |fault| ModuleFault::Frontmatter(fault);
-    let description = |fault| ModuleFault::Description(fault);
+    let frontmatter = |fault| ModuleFault::FrontmatterFault(fault);
+    let description = |fault| ModuleFault::DescriptionFault(fault);
     for (frontmatter_text, fault) in [
         (
             "description: first\ndescription: second\n",
@@ -253,7 +253,7 @@ fn verbose_listing_refuses_ambiguous_or_malformed_description_scalars() {
         );
         declare(
             &r[0],
-            "[ { { Vision topic Single.0 } «vision/topic/0.md» } ]\n",
+            "[ { { Vision topic Single.0 } vision/topic/0.md } ]\n",
         );
         let registry = read(&r);
         assert!(registry.listed_modules().is_ok());
@@ -280,7 +280,7 @@ fn verbose_decodes_empty_and_populated_block_scalar_indicators_and_modifiers() {
             );
             declare(
                 &r[0],
-                "[ { { Vision topic Single.0 } «vision/topic/0.md» } ]\n",
+                "[ { { Vision topic Single.0 } vision/topic/0.md } ]\n",
             );
             let registry = read(&r);
             let listed = registry.listed_modules().unwrap();
@@ -332,7 +332,7 @@ fn verbose_continuations_follow_the_owning_key_and_preserve_plain_description() 
         );
         declare(
             &r[0],
-            "[ { { Vision topic Single.0 } «vision/topic/0.md» } ]\n",
+            "[ { { Vision topic Single.0 } vision/topic/0.md } ]\n",
         );
         let registry = read(&r);
         assert_eq!(registry.listed_modules().unwrap().len(), 1);
@@ -352,7 +352,7 @@ fn listing_refuses_source_drift_and_read_failure() {
     file(&r[0], "vision/topic/0.md", "Body.\n");
     declare(
         &r[0],
-        "[ { { Vision topic Single.0 } «vision/topic/0.md» } ]\n",
+        "[ { { Vision topic Single.0 } vision/topic/0.md } ]\n",
     );
     let registry = read(&r);
     file(&r[0], "vision/topic/0.md", "Changed.\n");
@@ -378,7 +378,7 @@ fn the_declaration_names_the_module_from_kind_topic_and_version_file_name() {
     let r = roots(temp.path());
     file(&r[0], "anywhere/0.md", "Core.\n");
     file(&r[0], "spirit/core/0.md", "Never declared.\n");
-    declare(&r[0], "[ { { Spirit core Single.0 } «anywhere/0.md» } ]\n");
+    declare(&r[0], "[ { { Spirit core Single.0 } anywhere/0.md } ]\n");
     let registry = read(&r);
     assert_eq!(registry.skill_names().unwrap(), ["spirit:core:0"]);
     let resolved = registry
@@ -398,8 +398,8 @@ fn numeric_binding_selects_one_concrete_source_and_does_not_scan_range_files() {
     file(&r[0], "spans/0-1.md", "Not declared.\n");
     declare(
         &r[0],
-        "[ { { Vision ethos Single.1 } «singles/1.md» }
-             { { Vision ethos Number.{ 1 2 0 } } «dotted/1.2.0.md» } ]",
+        "[ { { Vision ethos Single.1 } singles/1.md }
+             { { Vision ethos Number.{ 1 2 0 } } dotted/1.2.0.md } ]",
     );
     let registry = read(&r);
     let selected = registry
@@ -428,11 +428,11 @@ fn duplicate_identity_refuses_instead_of_keeping_one() {
     file(&r[2], "second/0.1.0.md", "Second.\n");
     declare(
         &r[0],
-        "[ { { Knowledge topic Number.{ 0 1 0 } } «first/0.1.0.md» } ]\n",
+        "[ { { Knowledge topic Number.{ 0 1 0 } } first/0.1.0.md } ]\n",
     );
     declare(
         &r[2],
-        "[ { { Knowledge topic Number.{ 0 1 0 } } «second/0.1.0.md» } ]\n",
+        "[ { { Knowledge topic Number.{ 0 1 0 } } second/0.1.0.md } ]\n",
     );
     assert_eq!(
         SkillRegistry::from_context_repositories(&r, &revisions(), &support::kind_configuration())
@@ -456,11 +456,11 @@ fn declarations_that_cannot_be_placed_are_reported_and_leave_the_rest() {
     std::os::unix::fs::symlink(temp.path().join("0.md"), r[1].join("linked/0.md")).unwrap();
     declare(
         &r[1],
-        "[ { { Knowledge kept Single.0 } «kept/0.md» }
-  { { Knowledge absent Single.0 } «absent/0.md» }
-  { { Knowledge linked Single.0 } «linked/0.md» }
-  { { Knowledge escaping Single.0 } «../0.md» }
-  { { Knowledge Upper Single.0 } «upper/0.md» } ]\n",
+        "[ { { Knowledge kept Single.0 } kept/0.md }
+  { { Knowledge absent Single.0 } absent/0.md }
+  { { Knowledge linked Single.0 } linked/0.md }
+  { { Knowledge escaping Single.0 } ../0.md }
+  { { Knowledge Upper Single.0 } upper/0.md } ]\n",
     );
     let registry = read(&r);
     assert_eq!(registry.skill_names().unwrap(), ["knowledge:kept:0"]);
@@ -496,7 +496,7 @@ fn declaration_version_must_equal_its_file_name() {
     file(&r[0], "range/0.2.0.md", "Range.\n");
     declare(
         &r[0],
-        "[ { { Vision range Number.{ 0 1 0 } } «range/0.2.0.md» } ]\n",
+        "[ { { Vision range Number.{ 0 1 0 } } range/0.2.0.md } ]\n",
     );
     let error = support::refused(SkillRegistry::from_context_repositories(
         &r,
@@ -519,8 +519,8 @@ fn declarations_cannot_share_one_source_file() {
     file(&r[0], "shared/0.md", "Shared.\n");
     declare(
         &r[0],
-        "[ { { Vision first Single.0 } «shared/0.md» }
-  { { Vision second Single.0 } «shared/0.md» } ]\n",
+        "[ { { Vision first Single.0 } shared/0.md }
+  { { Vision second Single.0 } shared/0.md } ]\n",
     );
     let error =
         SkillRegistry::from_context_repositories(&r, &revisions(), &support::kind_configuration())
@@ -556,14 +556,14 @@ fn a_bad_module_is_left_out_and_the_rest_is_held() {
     file(&r[2], "unknown/0.md", "Unknown.\n");
     declare(
         &r[0],
-        "[ { { Vision healthy Single.0 } «healthy/0.md» }
-  { { Vision misnamed Single.1 } «misnamed/0.md» }
-  { { Vision consumer Single.0 } «consumer/0.md» }
-  { { Vision chained Single.0 } «chained/0.md» } ]\n",
+        "[ { { Vision healthy Single.0 } healthy/0.md }
+  { { Vision misnamed Single.1 } misnamed/0.md }
+  { { Vision consumer Single.0 } consumer/0.md }
+  { { Vision chained Single.0 } chained/0.md } ]\n",
     );
     declare(
         &r[2],
-        "[ { { Unconfigured topic Single.0 } «unknown/0.md» } ]\n",
+        "[ { { Unconfigured topic Single.0 } unknown/0.md } ]\n",
     );
     let registry =
         SkillRegistry::from_context_repositories(&r, &revisions(), &support::kind_configuration())
@@ -616,7 +616,7 @@ fn dependencies_naming_the_actual_point_are_cycles() {
         );
         declare(
             &r[0],
-            &format!("[ {{ {{ Vision topic {versions} }} «{path}» }} ]\n"),
+            &format!("[ {{ {{ Vision topic {versions} }} {path} }} ]\n"),
         );
         assert_eq!(
             support::refused(SkillRegistry::from_context_repositories(

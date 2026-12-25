@@ -118,13 +118,13 @@ fn quoted_datoms_and_legacy_lists_share_selector_resolution() {
     );
     fs::write(
         r[0].join("modules.datom"),
-        "[ { { Intent context-kinds Number.{ 1 2 0 } } «intent/context-kinds/1.2.0.md» }
-           { { Intent context-kinds Number.{ 1 3 0 } } «intent/context-kinds/1.3.0.md» } ]",
+        "[ { { Intent context-kinds Number.{ 1 2 0 } } intent/context-kinds/1.2.0.md }
+           { { Intent context-kinds Number.{ 1 3 0 } } intent/context-kinds/1.3.0.md } ]",
     )
     .unwrap();
     fs::write(
         r[1].join("modules.datom"),
-        "[ { { Vision loom Number.{ 2 3 4 } } «vision/loom/2.3.4.md» } ]",
+        "[ { { Vision loom Number.{ 2 3 4 } } vision/loom/2.3.4.md } ]",
     )
     .unwrap();
     support::declare(&r[2]);
@@ -188,7 +188,7 @@ fn malformed_quoted_dependencies_are_typed_source_faults() {
         };
         assert_eq!(
             fault.source_fault,
-            SourceFault::Authored(ModuleFault::Frontmatter(
+            SourceFault::ModuleFault(ModuleFault::FrontmatterFault(
                 FrontmatterFault::InvalidDependency
             )),
             "{value}"

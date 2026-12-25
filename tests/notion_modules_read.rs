@@ -72,7 +72,7 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
     let mut declarations = String::from("[");
     for (kind, topic, versions, path, body) in sources {
         write(&roots[1], path, body);
-        declarations.push_str(&format!(" {{ {{ {kind} {topic} {versions} }} «{path}» }}"));
+        declarations.push_str(&format!(" {{ {{ {kind} {topic} {versions} }} {path} }}"));
     }
     declarations.push_str(" ]");
     fs::write(roots[1].join("modules.datom"), declarations).unwrap();
@@ -170,7 +170,7 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
         role_definition_vector: vec![RoleDefinition {
             role_name: RoleName("witness".into()),
             surface: Surface::CodexAgent,
-            packet_model: PacketModel::Model(ModelName("Test".into())),
+            packet_model: PacketModel::ModelName(ModelName("Test".into())),
             effort: Effort::Medium,
             permission: Permission::Unrestricted,
             description_module: DescriptionModule(reference("vision:flow-nexus:0.0.0")),

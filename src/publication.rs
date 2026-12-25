@@ -125,7 +125,7 @@ impl Listener {
                 .await?;
             self.admit(&text)
         } else {
-            Admission::Refused(Refusal::Untrusted)
+            Admission::Refusal(Refusal::Untrusted)
         };
         let mut response = admission.datom_text();
         response.push('\n');
@@ -135,7 +135,7 @@ impl Listener {
 
     fn admit(&self, text: &[u8]) -> Admission {
         if text.len() > TEXT_BUDGET {
-            return Admission::Refused(Refusal::Invalid);
+            return Admission::Refusal(Refusal::Invalid);
         }
         // The announcement is the publication itself. One that does not read
         // as one, an announcement of the form before 0.4.0 among them, is
@@ -146,14 +146,14 @@ impl Listener {
                 .ok()
         }) else {
             eprintln!("a publication announcement that is not a Publication was refused");
-            return Admission::Refused(Refusal::Invalid);
+            return Admission::Refusal(Refusal::Invalid);
         };
         let Some(digest) = publication.digest() else {
-            return Admission::Refused(Refusal::Invalid);
+            return Admission::Refusal(Refusal::Invalid);
         };
         match record(&self.admissions, &publication, &digest) {
             Ok(()) => Admission::Accepted(digest),
-            Err(_) => Admission::Refused(Refusal::Unavailable),
+            Err(_) => Admission::Refusal(Refusal::Unavailable),
         }
     }
 }
@@ -274,14 +274,14 @@ mod tests {
         };
         assert!(matches!(
             listener.admit(event("refs/heads/main", &"z".repeat(40)).as_bytes()),
-            Admission::Refused(Refusal::Invalid)
+            Admission::Refusal(Refusal::Invalid)
         ));
         assert_eq!(fs::read_dir(storage.path()).unwrap().count(), 0);
         let before =
             format!("PublicationReceived.{{ {{ sample/belief refs/heads/main }} {old} {new} }}\n");
         assert!(matches!(
             listener.admit(before.as_bytes()),
-            Admission::Refused(Refusal::Invalid)
+            Admission::Refusal(Refusal::Invalid)
         ));
         assert_eq!(fs::read_dir(storage.path()).unwrap().count(), 0);
         let request = event("refs/heads/main", &new);
@@ -307,7 +307,7 @@ mod tests {
             assert!(
                 matches!(
                     listener.admit(event(reference, &new).as_bytes()),
-                    Admission::Refused(Refusal::Invalid)
+                    Admission::Refusal(Refusal::Invalid)
                 ),
                 "{reference}"
             );

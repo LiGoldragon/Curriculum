@@ -232,7 +232,7 @@ impl FrontMatterScalarDecoding for FrontMatterScalar {
 /// Reads only the description scalar; other metadata retains its own validation.
 /// Full-line comments and blank lines are ignored, and absent descriptions are empty.
 pub(crate) fn description(source: &str) -> Result<String, ModuleFault> {
-    let (header, _) = framed_source(source).map_err(ModuleFault::Frontmatter)?;
+    let (header, _) = framed_source(source).map_err(ModuleFault::FrontmatterFault)?;
     let mut owner = None;
     let mut found: Option<FrontMatterScalar> = None;
     let mut lines = header.split('\n').peekable();
@@ -247,20 +247,20 @@ pub(crate) fn description(source: &str) -> Result<String, ModuleFault> {
                     if let Some(description) = &mut found {
                         description
                             .continue_with(line)
-                            .map_err(ModuleFault::Description)?;
+                            .map_err(ModuleFault::DescriptionFault)?;
                     }
                     continue;
                 }
                 Some(_) => continue,
                 None => {
-                    return Err(ModuleFault::Frontmatter(
+                    return Err(ModuleFault::FrontmatterFault(
                         FrontmatterFault::OrphanContinuation,
                     ));
                 }
             }
         }
         let Some((key, raw)) = line.split_once(':') else {
-            return Err(ModuleFault::Frontmatter(
+            return Err(ModuleFault::FrontmatterFault(
                 FrontmatterFault::UnsupportedSyntax,
             ));
         };
@@ -269,17 +269,17 @@ pub(crate) fn description(source: &str) -> Result<String, ModuleFault> {
             continue;
         }
         if found.is_some() {
-            return Err(ModuleFault::Frontmatter(
+            return Err(ModuleFault::FrontmatterFault(
                 FrontmatterFault::DuplicateDescription,
             ));
         }
         found = Some(if raw.trim_start().starts_with(['>', '|']) {
             FrontMatterScalar::Quoted(
                 crate::description_block::decode(raw, &mut lines)
-                    .map_err(ModuleFault::Description)?,
+                    .map_err(ModuleFault::DescriptionFault)?,
             )
         } else {
-            FrontMatterScalar::parse(raw).map_err(ModuleFault::Description)?
+            FrontMatterScalar::parse(raw).map_err(ModuleFault::DescriptionFault)?
         });
     }
     Ok(found.map(FrontMatterScalar::into_text).unwrap_or_default())

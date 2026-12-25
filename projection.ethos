@@ -56,15 +56,15 @@ Library
                  SnapshotFailed.WatchSourceFailure
                  Registry.SourceFailure
                  Role.Refusal
-                 RoleOutput.RoleOutputFault
-                 SkillIntegrity.IntegrityFailure
+                 RoleOutputFault
+                 IntegrityFailure
                  SkillTemplate.{ SourcePath SourceLine TemplateFault }
-                 SkillOutput.SkillOutputFault
+                 SkillOutputFault
                  CandidateOutput.FileProblem ]
   WatchEvent.[ Watching
                StagingLeftover.SourcePath
-               Projected.CandidateWritten
-               ReprojectionRefused.WatchRefusal ]
+               CandidateWritten
+               WatchRefusal ]
   GeneratedRoleOutputs.{ ⟦ RoleOutputPath ⟧ }
   RoleSourceProvenance.{ ModuleIdentityText RepositoryName SourceRevision SourceRelativePath SourceSha256 BodySha256 RenderedSha256 }
   RoleOutputProvenance.{ RoleOutputPath RoleName Surface RoleOutputSha256 DescriptionPayloadSha256 ContextPayloadSha256 ⟦ RoleSourceProvenance ⟧ }

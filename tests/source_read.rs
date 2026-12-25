@@ -25,17 +25,19 @@ fn a_refresh_that_failed_did_not_start_or_went_unobserved_refuses_at_the_program
     assert_eq!(
         fault_at(
             sources
-                .read(Ok(RefreshOutcome::Unstarted("absent".into())))
+                .read(Ok(RefreshOutcome::Unstarted(
+                    translator_contract::Unstarted::NotFound
+                )))
                 .err()
                 .unwrap(),
             program
         ),
-        SourceFault::RefreshUnstartable(Diagnostic("absent".into()))
+        SourceFault::RefreshUnstartable(Diagnostic("NotFound".into()))
     );
     for unobserved in [
         Unobserved::Unsubmitted,
-        Unobserved::Rejected(Rejection::Unadmitted),
-        Unobserved::Rejected(Rejection::Undecodable),
+        Unobserved::Rejection(Rejection::Unadmitted),
+        Unobserved::Rejection(Rejection::Undecodable),
         Unobserved::Unanswered,
     ] {
         assert_eq!(

@@ -445,3 +445,15 @@ Ordinary and matched startup require SYSTEM Intent, not Spirit. Spirit is
 still SYSTEM if selected, and Rationale remains USER. A missing SYSTEM
 Intent uses the existing `NoSpiritOrIntent` refusal; the Signal 0.15.2
 contract and the Matrix format are unchanged.
+
+## 0.7.0 — prepared for Flow turnover
+
+Use only with the matched new ordinary and meta Curriculum contracts and the
+turnover Flow. The Number declaration's spelling changes, not the value it
+keeps. Packet, projection, failure and publication heads name their types.
+Git publication reads the new admission heads, and deployment strings that do
+not need guillemets are bare.
+
+The running 0.4.8 Matrix is not this format's predecessor. Seed a separate
+place from the deployment settings and reference tables, and keep the
+running store for return. Do not point this version at that old state.

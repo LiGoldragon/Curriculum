@@ -18,7 +18,7 @@ pub fn compose(
     records_root: &Path,
     selection: &StartupSelection,
 ) -> Result<StartupComposition, Refusal> {
-    let invalid_request = Refusal::InvalidRequest;
+    let invalid_request = Refusal::RequestFault;
     if !selection.caller_faculty.is_valid_name() {
         return Err(invalid_request(RequestFault::InvalidCallerFaculty));
     }
@@ -49,7 +49,7 @@ pub fn compose(
     }
     let snapshot = registry
         .expand_bindings(roots)
-        .map_err(Refusal::SourceIntegrity)?;
+        .map_err(Refusal::IntegrityFailure)?;
     let mut system = ModuleContext::default();
     let mut user = ModuleContext::default();
     let mut provenance = Vec::new();
@@ -57,24 +57,24 @@ pub fn compose(
         let placement = source.placement.clone();
         let module = registry
             .describe(&source)
-            .map_err(Refusal::SourceIntegrity)?;
+            .map_err(Refusal::IntegrityFailure)?;
         let output = match placement {
             StartupPlacement::System => &mut system,
             StartupPlacement::User => &mut user,
         };
         let rendered = RenderedModule::from_entry(&selection.target, &source, &module)
-            .map_err(Refusal::SourceIntegrity)?;
+            .map_err(Refusal::IntegrityFailure)?;
         let ordinal = output.len();
         let rendering = output
             .push(&source.name, &module, &rendered)
-            .map_err(Refusal::SourceIntegrity)?;
+            .map_err(Refusal::IntegrityFailure)?;
         provenance.push(rendered.provenance(module, placement, ordinal, rendering));
     }
     require_system_module(&provenance)?;
     let system_text = system.startup_text();
     let user_text = user.startup_text();
     let records_text =
-        records(records_root, &selection.flow_id_vector).map_err(Refusal::RecordMissing)?;
+        records(records_root, &selection.flow_id_vector).map_err(Refusal::RecordFailure)?;
     Ok(StartupComposition {
         system_payload_sha256: SystemPayloadSha256(sha256(system_text.as_bytes())),
         user_payload_sha256: UserPayloadSha256(sha256(user_text.as_bytes())),
@@ -95,7 +95,7 @@ pub(crate) fn require_system_module<'a>(
     {
         Ok(())
     } else {
-        Err(Refusal::InvalidRequest(RequestFault::NoSystemModule))
+        Err(Refusal::RequestFault(RequestFault::NoSystemModule))
     }
 }
 
