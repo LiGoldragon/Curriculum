@@ -5,9 +5,8 @@
 //! the Models list Flow is configured from, through the variants the roles
 //! file names, and the roles file says which models each surface runs.
 //!
-//! The table and the list are read at start and when the roles file is set,
-//! from the sources as they stand, and with every registry read after its
-//! refresh, so an edit to either reaches the next composition. What keeps a packet from its model
+//! The table and the list are read with every registry read, so an edit to
+//! either reaches the next composition. What keeps a packet from its model
 //! is a finding, and the packet is refused, never given another model.
 
 use std::collections::BTreeMap;

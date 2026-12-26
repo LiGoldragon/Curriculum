@@ -8,14 +8,12 @@
 //! configuration; a deployment that is present but cannot be taken is
 //! reported, nothing is kept, and the meta socket is served alone. The
 //! roles are loaded from the roles file kept, and again whenever the roles
-//! file is set or cleared; each time, the model-role table is read from the
-//! sources as they stand, and what keeps a role packet from its model is
-//! reported.
+//! file is set or cleared.
 //!
-//! Each public input is answered from the registry read for it, after the
-//! refresh program its translator runs; one read at a time, since the
-//! refresh changes the checkouts the read reads. A declaration a read finds
-//! puts no module in the registry is reported when it is first found.
+//! Each public input is answered from the registry read for it, as its
+//! sources stand, and waits on nothing else. What a read leaves out of the
+//! registry, and what keeps a role packet from its model, it writes to
+//! standard error.
 
 use std::convert::Infallible;
 use std::error::Error;
@@ -30,9 +28,9 @@ use meta_signal_curriculum_nexus::{
 };
 use nexus_exchange::{MemoryPlacing as _, Named as _, ValidAdmission};
 use nexus_serving::{
-    ConnectionServing, EmissionLane, Listeners, Listening, MetaAnswering, MetaConnection,
-    MetaServing, NexusBootstrap, PeerAdmitting, PublicConnection, PublicServing, Reply,
-    SubscriptionClosing, TransportBounded,
+    ConnectionServing, Listeners, Listening, MetaAnswering, MetaConnection, MetaServing,
+    NexusBootstrap, PeerAdmitting, PublicConnection, PublicServing, Reply, SubscriptionClosing,
+    TransportBounded,
 };
 use shared_translator::Caller;
 use shared_translator::placement::Place;
@@ -41,11 +39,8 @@ use signal_curriculum_nexus::{Answerable as _, Input, Output, Refusal, RegistryF
 
 use crate::configuration::{Configuring as _, SettingNaming as _, StoredConfiguration};
 use crate::deployment::{Deploying as _, DeploymentFile};
-use crate::emitting::PairedTranslator;
-use crate::generated::ModelFinding;
 use crate::model_table::ModelTable;
 use crate::naming::CurriculumNexus;
-use crate::registry::DeclarationReport;
 use crate::roles::HeldRoles;
 use crate::service::Curriculum;
 use crate::store::{Opening as _, Remembering as _, Store};
@@ -85,56 +80,8 @@ pub struct Held {
 pub struct Serving {
     pub store: Store,
     pub held: Mutex<Held>,
-    /// Taken by one public input at a time, for its refresh and the read
-    /// that follows it.
-    pub reading: Mutex<Reading>,
     pub listeners: Listeners<CurriculumNexus>,
     pub bounds: Arc<Bounds>,
-}
-
-/// What a registry read holds: the translator its refresh is emitted to,
-/// and the findings the reads before it reported: each declaration that put
-/// no module in the registry, and what kept a role packet from its model.
-pub struct Reading {
-    pub translator: PairedTranslator,
-    pub declarations: StandingFindings<DeclarationReport>,
-    pub models: StandingFindings<ModelFinding>,
-}
-
-/// The findings the last read reported, standing until a read no longer
-/// finds them.
-#[derive(Debug)]
-pub struct StandingFindings<Finding> {
-    standing: Vec<Finding>,
-}
-
-impl<Finding> Default for StandingFindings<Finding> {
-    fn default() -> Self {
-        Self {
-            standing: Vec::new(),
-        }
-    }
-}
-
-/// The findings of a read, written to standard error, so they reach the
-/// journal, when a read first observes them; a finding that stands is not
-/// written again.
-trait FindingReporting<Finding> {
-    fn reported(&mut self, findings: &[Finding]);
-}
-
-impl<Finding: Clone + PartialEq + std::fmt::Display> FindingReporting<Finding>
-    for StandingFindings<Finding>
-{
-    fn reported(&mut self, findings: &[Finding]) {
-        for finding in findings
-            .iter()
-            .filter(|finding| !self.standing.contains(finding))
-        {
-            eprintln!("{finding}");
-        }
-        self.standing = findings.to_vec();
-    }
 }
 
 /// The served Curriculum, shared by the accepting threads and every
@@ -246,32 +193,6 @@ impl Daemon {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn reading(&self) -> MutexGuard<'_, Reading> {
-        self.serving
-            .reading
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// What keeps a role packet from its model, read from the sources as
-    /// they stand, with no refresh, and reported when first found: at
-    /// start and when the roles file is set, as every public input's read
-    /// reports it after its refresh. Sources not yet set, or a registry
-    /// that cannot be read, give no table to read. The read waits on any
-    /// refresh, which changes the checkouts it reads.
-    fn models_reported(&self) {
-        let (sources, roles) = {
-            let held = self.held();
-            (held.configuration.sources(), Arc::clone(&held.roles))
-        };
-        let mut reading = self.reading();
-        if let Some(Ok(registry)) = sources.map(|sources| sources.standing()) {
-            reading
-                .models
-                .reported(ModelTable::read(&registry, &roles).findings());
-        }
-    }
-
     /// The answer to one public input, from the registry read for it.
     fn registry_answer(&self, input: Input) -> Output {
         let (sources, records_root, roles, front_matter) = {
@@ -292,12 +213,17 @@ impl Daemon {
                     .to_vec(),
             )
         };
-        let mut reading = self.reading();
-        match sources.read(&reading.translator) {
+        match sources.standing() {
             Ok(registry) => {
-                reading.declarations.reported(registry.reports());
+                for report in registry.reports() {
+                    eprintln!("{report}");
+                }
                 let models = ModelTable::read(&registry, &roles);
-                reading.models.reported(models.findings());
+                if matches!(input, Input::ComposeRole(_)) {
+                    for finding in models.findings() {
+                        eprintln!("{finding}");
+                    }
+                }
                 input.answer(&Curriculum {
                     registry: registry.with_front_matter(front_matter),
                     roles,
@@ -322,8 +248,7 @@ impl DaemonStarting for Daemon {
         let listeners =
             Listeners::<CurriculumNexus>::bind(place, admission, bootstrap.peer_identity.clone())
                 .map_err(StartFailure::MetaUnbound)?;
-        let lane = EmissionLane::from(listeners.paths().translator.clone());
-        let daemon = Self {
+        Ok(Self {
             serving: Arc::new(Serving {
                 store,
                 held: Mutex::new(Held {
@@ -331,17 +256,10 @@ impl DaemonStarting for Daemon {
                     roles: Arc::new(roles),
                     publication: Publication::Unpublished,
                 }),
-                reading: Mutex::new(Reading {
-                    translator: PairedTranslator { lane, admission },
-                    declarations: StandingFindings::default(),
-                    models: StandingFindings::default(),
-                }),
                 listeners,
                 bounds: Arc::new(Bounds { admission }),
             }),
-        };
-        daemon.models_reported();
-        Ok(daemon)
+        })
     }
 
     fn serve(self, runtime: tokio::runtime::Handle) -> Result<Infallible, Box<dyn Error>> {
@@ -424,8 +342,7 @@ impl meta::Answering for Daemon {
             eprintln!("Curriculum's configuration could not be kept: {error}");
             unavailable()
         })?;
-        let roles_set = request.set.setting_name() == SettingName::RolesFile;
-        if roles_set {
+        if request.set.setting_name() == SettingName::RolesFile {
             held.roles = Arc::new(HeldRoles::loaded(next.roles_file().as_deref()));
         }
         held.configuration = next;
@@ -433,16 +350,11 @@ impl meta::Answering for Daemon {
             self.serving.listeners.publish_public(listener);
             held.publication = Publication::Published;
         }
-        let configured = ConfiguredState {
+        Ok(ConfiguredState {
             set: request.set.clone(),
             configuration_revision: held.configuration.configuration_revision,
             readiness: held.configuration.readiness(),
-        };
-        drop(held);
-        if roles_set {
-            self.models_reported();
-        }
-        Ok(configured)
+        })
     }
 
     fn observe(&self) -> Result<CurrentConfiguration, meta::Output> {

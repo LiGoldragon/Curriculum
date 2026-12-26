@@ -26,13 +26,13 @@ mod declared {
     #[test]
     fn declarations_that_are_missing_not_a_file_or_not_datom_are_refused_by_the_file() {
         let sources = Sources::empty();
-        assert!(sources.refreshed().is_ok());
+        assert!(sources.standing().is_ok());
         let declarations = sources.roots[0].join("modules.datom");
 
         fs::remove_file(&declarations).unwrap();
         assert!(matches!(
             fault_at(
-                sources.refreshed().err().unwrap(),
+                sources.standing().err().unwrap(),
                 Path::new("psyche/modules.datom")
             ),
             SourceFault::Unreadable(Diagnostic(_))
@@ -41,7 +41,7 @@ mod declared {
         fs::create_dir(&declarations).unwrap();
         assert_eq!(
             fault_at(
-                sources.refreshed().err().unwrap(),
+                sources.standing().err().unwrap(),
                 Path::new("psyche/modules.datom")
             ),
             SourceFault::DeclarationsNotFile
@@ -51,7 +51,7 @@ mod declared {
         fs::write(&declarations, "{ not a vector }").unwrap();
         assert!(matches!(
             fault_at(
-                sources.refreshed().err().unwrap(),
+                sources.standing().err().unwrap(),
                 Path::new("psyche/modules.datom")
             ),
             SourceFault::DeclarationsUnparsable(Diagnostic(_))
@@ -89,7 +89,7 @@ mod declared {
             );
             assert_eq!(
                 fault_at(
-                    support::refused(sources.refreshed()),
+                    support::refused(sources.standing()),
                     Path::new("psyche/vision/topic/0.md")
                 ),
                 SourceFault::ModuleFault(ModuleFault::FrontmatterFault(fault)),

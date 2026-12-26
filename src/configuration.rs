@@ -1,10 +1,11 @@
 //! Curriculum's configuration: the revision it is at and each setting that
 //! is set, one `Set` each in `SettingName` order, as its Matrix keeps it.
 //! A Configure sets one value under the revision. The three context
-//! repositories, the refresh program, records directory, both tables and the
-//! legacy harness visibility make it Ready; the roles file is optional, and `RolesFile.None` clears it. A
-//! path is kept as it was given: a value that cannot be used is reported
-//! where it is used.
+//! repositories, the records directory, both tables and the legacy harness
+//! visibility make it Ready; the roles file is optional, and `RolesFile.None`
+//! clears it. A path is kept as it was given: a value that cannot be used is
+//! reported where it is used. The meta contract still has a RefreshProgram:
+//! it is kept and observed as it was set, and nothing runs it.
 
 use std::path::PathBuf;
 
@@ -13,16 +14,14 @@ use meta_signal_curriculum_nexus::{
     SettingName, StaleRevision,
 };
 
-use crate::emission::RefreshProgram;
 pub use crate::matrix::StoredConfiguration;
 use crate::registry::{KindConfiguration, SourceConfiguration};
 
 /// The settings a Ready configuration holds, in `SettingName` order.
-const REQUIRED: [SettingName; 8] = [
+const REQUIRED: [SettingName; 7] = [
     SettingName::PsycheRepository,
     SettingName::MindContext,
     SettingName::FieldContext,
-    SettingName::RefreshProgram,
     SettingName::RecordsDirectory,
     SettingName::FrontMatter,
     SettingName::Kinds,
@@ -95,8 +94,8 @@ pub trait Configuring: Sized {
     /// readiness.
     fn current(&self) -> CurrentConfiguration;
 
-    /// The three context repositories, their refresh program, and the kind
-    /// table with the legacy harness visibility.
+    /// The three context repositories, and the kind table with the legacy
+    /// harness visibility.
     fn sources(&self) -> Option<SourceConfiguration>;
 
     /// The directory the remembered flows' records are read from.
@@ -180,7 +179,6 @@ impl Configuring for StoredConfiguration {
         let mut psyche = None;
         let mut mind = None;
         let mut field = None;
-        let mut refresh = None;
         let mut kinds = None;
         let mut legacy_harness_visibility = None;
         for set in &self.set_vector {
@@ -188,19 +186,18 @@ impl Configuring for StoredConfiguration {
                 Set::PsycheRepository(path) => psyche = Some(path.buf()),
                 Set::MindContext(path) => mind = Some(path.buf()),
                 Set::FieldContext(path) => field = Some(path.buf()),
-                Set::RefreshProgram(Path(program)) => {
-                    refresh = Some(RefreshProgram(program.clone()))
-                }
                 Set::Kinds(rows) => kinds = Some(rows.clone()),
                 Set::LegacyHarnessVisibility(selection) => {
                     legacy_harness_visibility = Some(selection.clone())
                 }
-                Set::RecordsDirectory(_) | Set::RolesFile(_) | Set::FrontMatter(_) => {}
+                Set::RefreshProgram(_)
+                | Set::RecordsDirectory(_)
+                | Set::RolesFile(_)
+                | Set::FrontMatter(_) => {}
             }
         }
         Some(SourceConfiguration {
             roots: [psyche?, mind?, field?],
-            refresh_program: refresh?,
             kind_configuration: KindConfiguration {
                 kinds: kinds?,
                 legacy_harness_visibility: legacy_harness_visibility?,
@@ -287,7 +284,6 @@ mod tests {
             Readiness::Awaiting(vec![
                 SettingName::MindContext,
                 SettingName::FieldContext,
-                SettingName::RefreshProgram,
                 SettingName::FrontMatter,
                 SettingName::Kinds,
                 SettingName::LegacyHarnessVisibility,
@@ -296,12 +292,11 @@ mod tests {
     }
 
     #[test]
-    fn eight_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
+    fn seven_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
         let configuration = configured(vec![
             Set::PsycheRepository(path("/psyche")),
             Set::MindContext(path("/mind")),
             Set::FieldContext(path("/field")),
-            Set::RefreshProgram(path("/refresh")),
             Set::RecordsDirectory(path("/records")),
             Set::RolesFile(Some(path("/roles"))),
             Set::FrontMatter(vec![]),
@@ -314,7 +309,6 @@ mod tests {
             configuration.sources(),
             Some(SourceConfiguration {
                 roots: ["/psyche", "/mind", "/field"].map(PathBuf::from),
-                refresh_program: RefreshProgram("/refresh".into()),
                 kind_configuration: KindConfiguration {
                     kinds: vec![],
                     legacy_harness_visibility: visibility(),
@@ -329,9 +323,9 @@ mod tests {
             .configured(None, Set::RolesFile(None))
             .unwrap();
         assert_eq!(cleared.roles_file(), None);
-        assert_eq!(cleared.set_vector.len(), 8);
+        assert_eq!(cleared.set_vector.len(), 7);
         assert_eq!(cleared.readiness(), Readiness::Ready);
-        assert_eq!(cleared.configuration_revision, ConfigurationRevision(10));
+        assert_eq!(cleared.configuration_revision, ConfigurationRevision(9));
     }
 
     #[test]

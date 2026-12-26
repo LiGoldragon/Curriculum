@@ -22,8 +22,8 @@ The deployer writes the place's settings as a datom vector of
 meta-signal-curriculum-nexus `Set`s, compiles it with
 `curriculum-compile-deployment < settings.datom > <state>/curriculum.deployment`,
 and starts the pair. The settings are `PsycheRepository`, `MindContext`,
-`FieldContext`, `RefreshProgram`, `RecordsDirectory`, `FrontMatter`, `Kinds`
-and `LegacyHarnessVisibility`,
+`FieldContext`, `RecordsDirectory`, `FrontMatter`, `Kinds` and
+`LegacyHarnessVisibility`,
 which make the configuration Ready, and the optional `RolesFile`.
 
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
@@ -445,6 +445,16 @@ Ordinary and matched startup require SYSTEM Intent, not Spirit. Spirit is
 still SYSTEM if selected, and Rationale remains USER. A missing SYSTEM
 Intent uses the existing `NoSpiritOrIntent` refusal; the Signal 0.15.2
 contract and the Matrix format are unchanged.
+
+## 0.8.0: a read waits on nothing
+
+No question runs the refresh program any more. Each is answered from the
+three checkouts as they stand. Whoever lands a module runs that program
+afterwards; until then Curriculum answers with the modules before. Both
+Signals and the Matrix format are unchanged: `RefreshProgram` is no longer
+among the settings that make the configuration Ready, and a deployment or a
+Matrix that holds it is still read. The service needs no network and no
+`CURRICULUM_*` variable.
 
 ## 0.7.0 — prepared for Flow turnover
 

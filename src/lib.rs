@@ -3,8 +3,9 @@
 //! The Nexus stands on nexus-serving: a meta socket where its configuration
 //! is set and observed, kept in its Matrix, and a public socket, published
 //! once the configuration is Ready, where modules, startups and roles are
-//! composed. Its translator speaks text for both and runs the refresh
-//! program the Nexus emits before each registry read.
+//! composed. Its translator speaks text for both. The modules are read from
+//! the context repositories as they stand; bringing those up to date is
+//! somebody else's work.
 
 #[cfg(feature = "datom")]
 pub mod client;
@@ -22,11 +23,9 @@ pub mod startup;
 mod startup_metadata;
 
 pub mod context_render;
-pub mod emission;
 
 pub mod configuration;
 pub mod deployment;
-pub mod emitting;
 pub mod matrix;
 pub mod naming;
 pub mod serving;

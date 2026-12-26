@@ -1,6 +1,4 @@
 //! The sole authored module registry: three server-configured repository roots, each holding the modules its modules.datom declares.
-use crate::emission::{RefreshOutcome, RefreshProgram};
-use crate::emitting::Carried;
 #[cfg(feature = "datom")]
 use crate::generated::ModuleDeclarations;
 use crate::generated::{DeclaredNumber, ModuleDeclaration};
@@ -557,37 +555,11 @@ impl KindConfiguration {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceConfiguration {
     pub roots: [PathBuf; 3],
-    pub refresh_program: RefreshProgram,
     pub kind_configuration: KindConfiguration,
 }
-/// The sources a registry is read from: the three context repositories,
-/// brought to their origin mains by the refresh program before each read.
+/// The sources a registry is read from: the three context repositories.
 impl SourceConfiguration {
-    /// The registry as its sources stand once the refresh program has run.
-    /// The refresh is an emission `translator` makes: a program that failed,
-    /// one that could not be started and an emission that went unobserved
-    /// are each their own fault, and no registry is read after any of them.
-    pub fn read<Translator>(&self, translator: &Translator) -> Result<SkillRegistry, SourceFailure>
-    where
-        RefreshProgram: Carried<Translator, Outcome = RefreshOutcome>,
-    {
-        let program = Path::new(&self.refresh_program.0);
-        match self.refresh_program.carried(translator) {
-            Ok(RefreshOutcome::Refreshed) => {}
-            Ok(RefreshOutcome::Failed) => {
-                return Err(invalid(program, SourceFault::RefreshFailed));
-            }
-            Ok(RefreshOutcome::Unstarted(error)) => {
-                return Err(invalid(program, SourceFault::RefreshUnstartable(error)));
-            }
-            Err(unobserved) => {
-                return Err(invalid(program, SourceFault::RefreshUnobserved(unobserved)));
-            }
-        }
-        self.standing()
-    }
-
-    /// The registry as its sources stand, read with no refresh.
+    /// The registry as its sources stand.
     pub fn standing(&self) -> Result<SkillRegistry, SourceFailure> {
         let revisions = self
             .roots

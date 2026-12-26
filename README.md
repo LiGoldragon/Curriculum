@@ -1,6 +1,6 @@
 # Curriculum
 
-A versioned context registry and Nexus for psyche-belief, mind-belief and field-belief. It resolves module IDs and composes startup and role prompts in memory. See ARCHITECTURE.md for the declared roots, wire contract, placement, hashes and guard boundaries; signal-curriculum-nexus is the wire contract, meta-signal-curriculum-nexus the meta contract its configuration is set by, and curriculum.ethos, matrix.ethos and emission.ethos the authoritative schema of Curriculum's own files, what its Matrix keeps and its one external call.
+A versioned context registry and Nexus for psyche-belief, mind-belief and field-belief. It resolves module IDs and composes startup and role prompts in memory. See ARCHITECTURE.md for the declared roots, wire contract, placement, hashes and guard boundaries; signal-curriculum-nexus is the wire contract, meta-signal-curriculum-nexus the meta contract its configuration is set by, and curriculum.ethos and matrix.ethos the authoritative schema of Curriculum's own files and what its Matrix keeps.
 
 ## Running it
 
@@ -12,6 +12,13 @@ that the configuration is the one its Matrix keeps, changed by
 `curriculum-meta 'Observe'`. `curriculum '<Input>'` asks the public socket,
 published once the configuration is Ready. UPGRADES.md has the launcher's
 arguments and the files of a place.
+
+Curriculum answers from the three checkouts as they stand when it is asked.
+It never moves them: whoever lands a module brings the checkouts up to date
+with a program of their own, and sees there how it ended. Until then an
+answer is of the modules before. The `RefreshProgram` setting of the meta
+contract is kept if it is set, and nothing runs it. A declaration that puts
+no module in the registry is written to standard error by each read.
 
 Configure the module kinds with the `Kinds` setting. Each row names the
 kind, its startup placement (`System` or `Prompt`) and whether its modules
@@ -146,12 +153,10 @@ model's id is read from the Models list Flow is configured from, the file the
 roles file names with the variants its list sits under,
 `{ /path/to/models.datom [ Configure Models ] }`. The roles file names the
 models each surface runs, by name; Pi runs none, so its packets are refused.
-The table and the list are read at start and when the roles file is set,
-from the sources as they stand, and with every registry read after its
-refresh. The table is the content of the one fenced code block whose info
+The table and the list are read with every registry read. The table is the content of the one fenced code block whose info
 string is `datom`, as a CommonMark reader finds the blocks; a datom fence
 shown inside another block or an HTML comment is not one. A model listed
-with an empty id has no id. What keeps a packet from its model is reported
-once, as its `ModelFinding` datom, and the packet is refused `Unheld` or
-`Unrunnable`; it is never given another model. A module file the registry
+with an empty id has no id. What keeps a packet from its model is written
+to standard error by each composition of a role, as its `ModelFinding`
+datom, and the packet is refused `Unheld` or `Unrunnable`; it is never given another model. A module file the registry
 cannot read is the registry's own failure, and refuses every input as before.

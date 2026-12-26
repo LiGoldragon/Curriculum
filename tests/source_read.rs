@@ -1,62 +1,19 @@
 //! A registry refused at its sources, each by the fault of the source: the
-//! refresh program, the Git revision, the roots, their declarations and the
-//! modules they declare.
+//! Git revision, the roots, their declarations and the modules they declare.
 #[path = "support/sources.rs"]
 mod sources;
 mod support;
-use curriculum::emission::RefreshOutcome;
 use curriculum::registry::SkillRegistry;
-use nexus::{Rejection, Unobserved};
 use signal_curriculum_nexus::{Diagnostic, SourceFault};
-use sources::{PROGRAM, REVISION, Sources, fault_at};
+use sources::{REVISION, Sources, fault_at};
 use std::{fs, path::Path};
-
-#[test]
-fn a_refresh_that_failed_did_not_start_or_went_unobserved_refuses_at_the_program() {
-    let sources = Sources::empty();
-    let program = Path::new(PROGRAM);
-    assert_eq!(
-        fault_at(
-            sources.read(Ok(RefreshOutcome::Failed)).err().unwrap(),
-            program
-        ),
-        SourceFault::RefreshFailed
-    );
-    assert_eq!(
-        fault_at(
-            sources
-                .read(Ok(RefreshOutcome::Unstarted(
-                    translator_contract::Unstarted::NotFound
-                )))
-                .err()
-                .unwrap(),
-            program
-        ),
-        SourceFault::RefreshUnstartable(translator_contract::Unstarted::NotFound)
-    );
-    for unobserved in [
-        Unobserved::Unsubmitted,
-        Unobserved::Rejection(Rejection::Unadmitted),
-        Unobserved::Rejection(Rejection::Undecodable),
-        Unobserved::Unanswered,
-    ] {
-        assert_eq!(
-            fault_at(
-                sources.read(Err(unobserved.clone())).err().unwrap(),
-                program
-            ),
-            SourceFault::RefreshUnobserved(unobserved)
-        );
-    }
-}
 
 #[test]
 fn a_git_revision_that_cannot_be_read_names_the_fault_of_the_repository() {
     let sources = Sources::empty();
     let root = &sources.roots[0];
     let head = root.join(".git/HEAD");
-    let refuse =
-        |sources: &Sources, path: &Path| fault_at(sources.refreshed().err().unwrap(), path);
+    let refuse = |sources: &Sources, path: &Path| fault_at(sources.standing().err().unwrap(), path);
 
     fs::remove_file(&head).unwrap();
     assert!(matches!(
@@ -163,7 +120,7 @@ fn a_build_without_the_datom_feature_cannot_read_declarations() {
     let sources = Sources::empty();
     assert_eq!(
         fault_at(
-            sources.refreshed().err().unwrap(),
+            sources.standing().err().unwrap(),
             Path::new("psyche/modules.datom")
         ),
         SourceFault::DeclarationsUnsupported

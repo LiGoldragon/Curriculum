@@ -14,7 +14,6 @@
 mod support;
 
 use std::fs::{self, OpenOptions};
-use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -81,8 +80,7 @@ where
 
 /// The test's own directory: the place's runtime and state, the private home
 /// the processes see, the configuration home whose file names the place to
-/// the CLIs, the three belief sources, the records, the refresh program and
-/// the roles file.
+/// the CLIs, the three belief sources, the records and the roles file.
 struct Scratch {
     directory: tempfile::TempDir,
 }
@@ -112,10 +110,6 @@ impl Scratch {
                 place_name: PlaceName(PLACE_NAME.into()),
             }),
         );
-        let refresh = scratch.path("refresh-contexts");
-        written(&refresh, "#!/bin/sh\nexit 0\n");
-        fs::set_permissions(&refresh, fs::Permissions::from_mode(0o700))
-            .expect("the refresh program is executable");
         written(scratch.path("models.datom"), MODELS);
         written(scratch.path("roles.datom"), scratch.roles());
         scratch.sourced();
@@ -225,7 +219,7 @@ impl Scratch {
         ]
     }
 
-    /// The eight settings that make the configuration Ready, in the order
+    /// The seven settings that make the configuration Ready, in the order
     /// they are set.
     fn required(&self) -> Vec<meta::Set> {
         let [psyche, mind, field] = self.roots().map(|root| meta::Path(text(&root)));
@@ -233,7 +227,6 @@ impl Scratch {
             meta::Set::PsycheRepository(psyche),
             meta::Set::MindContext(mind),
             meta::Set::FieldContext(field),
-            meta::Set::RefreshProgram(meta::Path(self.text("refresh-contexts"))),
             meta::Set::RecordsDirectory(meta::Path(self.text("flows"))),
             meta::Set::FrontMatter(support::front_matter()),
             meta::Set::Kinds(support::kinds()),
@@ -471,7 +464,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     assert_eq!(
         scratch.observed(),
         meta::CurrentConfiguration {
-            configuration_revision: meta::ConfigurationRevision(9),
+            configuration_revision: meta::ConfigurationRevision(8),
             set_vector: scratch.settings(),
             readiness: meta::Readiness::Ready,
         },
@@ -745,7 +738,6 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
         meta::SettingName::PsycheRepository,
         meta::SettingName::MindContext,
         meta::SettingName::FieldContext,
-        meta::SettingName::RefreshProgram,
         meta::SettingName::RecordsDirectory,
         meta::SettingName::FrontMatter,
         meta::SettingName::Kinds,
@@ -832,14 +824,14 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
     let current = scratch.observed();
     assert_eq!(
         current.configuration_revision,
-        meta::ConfigurationRevision(12)
+        meta::ConfigurationRevision(11)
     );
     assert_eq!(
         scratch.configured(Some(4), scratch.roles_file()),
         meta::Output::ConfigureRefused(meta::ConfigurationRefusal::StaleRevision(
             meta::StaleRevision {
                 configuration_revision_option: Some(meta::ConfigurationRevision(4)),
-                configuration_revision: meta::ConfigurationRevision(12),
+                configuration_revision: meta::ConfigurationRevision(11),
             }
         ))
     );
@@ -1000,7 +992,6 @@ fn a_meta_0_2_5_matrix_keeps_front_matter_and_accepts_the_typed_row() {
             meta::SettingName::PsycheRepository,
             meta::SettingName::MindContext,
             meta::SettingName::FieldContext,
-            meta::SettingName::RefreshProgram,
             meta::SettingName::RecordsDirectory,
             meta::SettingName::Kinds,
             meta::SettingName::LegacyHarnessVisibility,
@@ -1090,7 +1081,7 @@ fn an_undecodable_deployment_is_reported_and_nothing_is_kept() {
         ],
     );
     let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(9));
+    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(8));
     assert_eq!(taken.readiness, meta::Readiness::Ready);
 }
 
@@ -1132,12 +1123,12 @@ fn a_deployment_linked_to_nothing_is_reported_and_taken_once_its_target_is_there
         ],
     );
     let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(9));
+    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(8));
     assert_eq!(taken.readiness, meta::Readiness::Ready);
 }
 
 #[test]
-fn a_declaration_that_places_no_module_is_reported_when_first_read() {
+fn a_declaration_that_places_no_module_is_reported_by_each_read() {
     let scratch = Scratch::made();
     scratch.declared("{ { Spirit audit Single.0 } spirit/audit/0.md }");
     scratch.deployed(&scratch.settings());
@@ -1151,25 +1142,23 @@ fn a_declaration_that_places_no_module_is_reported_when_first_read() {
             &sockets.meta_translator,
         ],
     );
-    let finding = "spirit/audit/0.md";
-    for _ in 0..2 {
+    for read in 1..=2 {
         let modules = scratch.answered("ModulesVerbose");
         assert!(modules.starts_with("ModulesVerbose."));
         assert!(!modules.contains("audit"));
+        assert_eq!(
+            scratch.reported().matches("spirit/audit/0.md").count(),
+            read,
+            "each read says what it left out:\n{}",
+            scratch.reported()
+        );
     }
-    assert_eq!(
-        scratch.reported().matches(finding).count(),
-        1,
-        "the finding is reported once while it stands:\n{}",
-        scratch.reported()
-    );
 }
 
-/// The model-role table is read at start and when the roles file is set,
-/// before any public input, and each read's finding is reported once while
-/// it stands; a packet that names its model is composed all the while.
+/// A table that cannot be read is a finding of the composition that wanted
+/// it; a packet that names its model is composed all the while.
 #[test]
-fn the_model_role_table_is_read_at_start_and_when_the_roles_file_is_set() {
+fn the_model_role_table_is_read_by_each_composition_of_a_role() {
     let scratch = Scratch::made();
     let [psyche, _, _] = scratch.roots();
     written(
@@ -1188,45 +1177,14 @@ fn the_model_role_table_is_read_at_start_and_when_the_roles_file_is_set() {
         ],
     );
     let reported = |finding: &str| scratch.reported().matches(finding).count();
-    scratch.observed();
-    assert_eq!(
-        reported("TableFences"),
-        1,
-        "the table is read at start:\n{}",
-        scratch.reported()
-    );
+    scratch.answered("Modules");
+    assert_eq!(reported("TableFences"), 0, "no role was asked for");
     assert!(
         scratch
             .answered(COMPOSE_STATEBOOK)
             .contains("claude-sonnet-5-5")
     );
-    assert_eq!(
-        reported("TableFences"),
-        1,
-        "a standing finding is not repeated"
-    );
-
-    let elsewhere = scratch.path("elsewhere-roles.datom");
-    written(
-        &elsewhere,
-        scratch.roles().replace(
-            "{ Vision model-roles Single.0 }",
-            "{ Vision absent-roles Single.0 }",
-        ),
-    );
-    assert!(matches!(
-        scratch.configured(
-            None,
-            meta::Set::RolesFile(Some(meta::Path(text(&elsewhere))))
-        ),
-        meta::Output::Configured(_)
-    ));
-    assert_eq!(
-        reported("TableNotHeld"),
-        1,
-        "the table is read when the roles file is set:\n{}",
-        scratch.reported()
-    );
+    assert_eq!(reported("TableFences"), 1, "{}", scratch.reported());
     assert_eq!(
         scratch.rejected(COMPOSE_BOOK),
         Refusal::Unheld(signal_curriculum_nexus::Unheld_Data {
@@ -1237,17 +1195,8 @@ fn the_model_role_table_is_read_at_start_and_when_the_roles_file_is_set() {
             work_role: signal_curriculum_nexus::WorkRole("Publisher".into()),
         })
     );
-    assert!(
-        scratch
-            .answered(COMPOSE_STATEBOOK)
-            .contains("claude-sonnet-5-5")
-    );
-    assert_eq!(
-        reported("TableNotHeld"),
-        1,
-        "a standing finding is not repeated"
-    );
-    assert_eq!(reported("TableFences"), 1);
+    written(psyche.join("vision/model-roles/0.md"), MODEL_ROLES);
+    assert!(scratch.answered(COMPOSE_BOOK).contains("claude-haiku-5-5"));
 }
 
 /// Each packet runs the model the table gives its work role, or the one it

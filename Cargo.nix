@@ -459,7 +459,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.7.0";
+        version = "0.8.0";
         edition = "2024";
         crateBin = [
           {
@@ -618,6 +618,7 @@ rec {
           {
             name = "translator-contract";
             packageId = "translator-contract";
+            optional = true;
             usesDefaultFeatures = false;
           }
           {
@@ -649,8 +650,8 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "signal-curriculum-nexus/datom" "meta-signal-curriculum-nexus/datom" "translator-contract/datom" ];
-          "text" = [ "datom" "dep:translator-client" "dep:translator-serving" "translator-contract/process" "translator-client/datom" "translator-serving/text" "shared-translator/text" "signal-curriculum-nexus/translating" "meta-signal-curriculum-nexus/translating" ];
+          "datom" = [ "dep:datom-codec" "dep:protos" "signal-curriculum-nexus/datom" "meta-signal-curriculum-nexus/datom" ];
+          "text" = [ "datom" "dep:translator-client" "dep:translator-contract" "dep:translator-serving" "translator-client/datom" "translator-serving/text" "shared-translator/text" "signal-curriculum-nexus/translating" "meta-signal-curriculum-nexus/translating" ];
           "watch" = [ "datom" "dep:notify" "dep:tempfile" ];
         };
         resolvedDefaultFeatures = [ "datom" "default" "text" "watch" ];
@@ -3511,12 +3512,6 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "nix";
-            packageId = "nix";
-            optional = true;
-            features = [ "fs" "poll" "process" "signal" ];
-          }
-          {
             name = "protos";
             packageId = "protos";
             optional = true;
@@ -3528,12 +3523,6 @@ rec {
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
           }
           {
-            name = "rustix";
-            packageId = "rustix";
-            optional = true;
-            features = [ "process" ];
-          }
-          {
             name = "signal";
             packageId = "signal";
             usesDefaultFeatures = false;
@@ -3543,7 +3532,7 @@ rec {
           "datom" = [ "dep:datom-codec" "dep:protos" ];
           "process" = [ "dep:nix" "dep:rustix" ];
         };
-        resolvedDefaultFeatures = [ "datom" "default" "process" ];
+        resolvedDefaultFeatures = [ "datom" "default" ];
       };
       "translator-serving" = rec {
         crateName = "translator-serving";

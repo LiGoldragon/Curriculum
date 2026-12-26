@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -12,12 +12,11 @@ build = "build.rs"
 # `datom` reads and writes Curriculum's own files as datom: its sources'
 # declarations, its roles file and the offline tools' requests. `text` is
 # its translator's: the shared serving's text lanes, the pair launcher, the
-# two CLIs and the deployment compiler, and the refresh program the
-# translator runs for the Nexus.
+# two CLIs and the deployment compiler.
 [features]
 default = []
-datom = ["dep:datom-codec", "dep:protos", "signal-curriculum-nexus/datom", "meta-signal-curriculum-nexus/datom", "translator-contract/datom"]
-text = ["datom", "dep:translator-client", "dep:translator-serving", "translator-contract/process", "translator-client/datom", "translator-serving/text", "shared-translator/text", "signal-curriculum-nexus/translating", "meta-signal-curriculum-nexus/translating"]
+datom = ["dep:datom-codec", "dep:protos", "signal-curriculum-nexus/datom", "meta-signal-curriculum-nexus/datom"]
+text = ["datom", "dep:translator-client", "dep:translator-contract", "dep:translator-serving", "translator-client/datom", "translator-serving/text", "shared-translator/text", "signal-curriculum-nexus/translating", "meta-signal-curriculum-nexus/translating"]
 watch = ["datom", "dep:notify", "dep:tempfile"]
 
 # The Nexus: it reads its bootstrap from the pair launcher and serves its
@@ -96,7 +95,7 @@ nexus-serving = { git = "https://github.com/LiGoldragon/nexus", rev = "ee666a19c
 shared-translator = { package = "translator", git = "https://github.com/LiGoldragon/translator", rev = "a14353a7a592263e852d9ad4f0af588da82e9b62", default-features = false, features = ["unix"] }
 translator-client = { git = "https://github.com/LiGoldragon/translator", rev = "b12f2e732ad79e92bcd8b08c7f794869d2b6557d", default-features = false, optional = true }
 translator-serving = { git = "https://github.com/LiGoldragon/translator", rev = "b12f2e732ad79e92bcd8b08c7f794869d2b6557d", default-features = false, optional = true }
-translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "b12f2e732ad79e92bcd8b08c7f794869d2b6557d", default-features = false }
+translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "b12f2e732ad79e92bcd8b08c7f794869d2b6557d", default-features = false, optional = true }
 matrix-engine = { git = "https://github.com/LiGoldragon/matrix-engine", rev = "5cae50a" }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b", features = ["rkyv"], optional = true }
 protos = { git = "https://github.com/LiGoldragon/protos", rev = "ad0264ba8929758e43fd0be1cf2d79a893326d4a", features = ["rkyv"], optional = true }
@@ -108,8 +107,7 @@ mio = "1"
 notify = { version = "8.2.0", optional = true }
 tempfile = { version = "3", optional = true }
 
-# curriculum.ethos, emission.ethos, matrix.ethos, publication.ethos and
-# projection.ethos are generated into src/ by ethos-zero; the build script
+# curriculum.ethos, matrix.ethos, publication.ethos and projection.ethos are generated into src/ by ethos-zero; the build script
 # fails when the committed Rust differs from fresh generation. The rev is the
 # one the contracts write, so one ethos-zero source stands in every graph.
 [build-dependencies]
