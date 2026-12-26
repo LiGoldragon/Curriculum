@@ -18,8 +18,11 @@ fn place() -> Place {
             "mind/vision/loom/0.1.0.md",
             "---\ndescription: |\n---\nLoom.\n",
         ),
-        ("mind/vision/loom/0.2.0.md", "Loom, without an end of line"),
-        ("mind/vision/notes/0.1.0.md", "Notes.\n"),
+        (
+            "mind/vision/loom/0.2.0.md",
+            "---\n---\nLoom, without an end of line",
+        ),
+        ("mind/vision/notes/0.1.0.md", "---\n---\nNotes.\n"),
     ])
 }
 
@@ -142,6 +145,33 @@ fn a_startup_is_the_text_of_its_modules_and_of_all_they_depend_on() {
         provenance[2].rendered_sha256.0,
         digest("What it is.\n\n\nSpirit.\n")
     );
+}
+
+#[test]
+fn a_module_s_own_headings_stand_from_level_three_down_and_nothing_else_moves() {
+    let startup = |text: &str| {
+        let place = Place::holding(&[("psyche/spirit/core/0.1.0.md", text)]);
+        let startup = startup(&place, &["spirit:core:0"], &[]).unwrap();
+        let (_, segment) = startup
+            .system_text
+            .0
+            .split_once("# { Spirit core 0.1.0 }\n\n")
+            .unwrap();
+        segment.to_owned()
+    };
+    for (written, placed) in [
+        (
+            "# First\n\n- ```sh\n  # a comment\n  ```\n\n  ## Indented\n\n~~~\n# code\n~~~\n\n###### Deepest\n",
+            "### First\n\n- ```sh\n  # a comment\n  ```\n\n  #### Indented\n\n~~~\n# code\n~~~\n\n###### Deepest\n",
+        ),
+        (
+            "<!--\n# no heading\n-->\n\n## Second\n\n#hash\n",
+            "<!--\n# no heading\n-->\n\n### Second\n\n#hash\n",
+        ),
+        ("### Third\n\n#### Fourth\n", "### Third\n\n#### Fourth\n"),
+    ] {
+        assert_eq!(startup(&format!("---\n---\n{written}")), placed);
+    }
 }
 
 #[test]
@@ -286,7 +316,8 @@ fn a_record_that_cannot_be_read_is_refused_at_its_flow() {
     assert_eq!(fault("beta"), RecordFault::FileUnreadable);
     fs::remove_dir_all(place.path("flows")).unwrap();
     assert_eq!(
-        records(&place, &[]),
+        records(&place, &["alpha"]),
         Err(Refusal::RecordFailure(RecordFailure::RootUnavailable))
     );
+    assert_eq!(records(&place, &[]).unwrap(), "");
 }

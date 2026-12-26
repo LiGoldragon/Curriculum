@@ -197,7 +197,7 @@ fn write(path: &Path, text: &str) -> Result<(), Error> {
 
 /// A role as the file its harness reads.
 fn render(role: &RoleComposition) -> String {
-    let name = &role.role_name.0;
+    let name = quoted(&role.role_name.0);
     let model = &role.model_id.0;
     let description = quoted(&role.description_text.0);
     let context = &role.context_text.0;
@@ -219,8 +219,7 @@ fn render(role: &RoleComposition) -> String {
             )
         }
         Surface::CodexAgent => format!(
-            "name = {}\ndescription = {description}\nmodel = {}\nmodel_reasoning_effort = {}\ndeveloper_instructions = {}\n",
-            quoted(name),
+            "name = {name}\ndescription = {description}\nmodel = {}\nmodel_reasoning_effort = {}\ndeveloper_instructions = {}\n",
             quoted(model),
             quoted(effort),
             quoted(context.trim_end())
@@ -285,7 +284,7 @@ mod tests {
         assert_eq!(
             text(Surface::ClaudeAgent),
             format!(
-                "---\nname: reader\ndescription: {description}\nmodel: \"model\"\neffort: medium\ntools: [Read, Grep]\n---\n\ncontext\n"
+                "---\nname: \"reader\"\ndescription: {description}\nmodel: \"model\"\neffort: medium\ntools: [Read, Grep]\n---\n\ncontext\n"
             )
         );
         assert_eq!(
@@ -297,7 +296,7 @@ mod tests {
         assert_eq!(
             text(Surface::PiAgent),
             format!(
-                "---\nname: reader\ndescription: {description}\nmodel: 'model'\nthinking: medium\nprojectRoleIdentity: reader\nprojectRoleDispatchKind: leaf\ndisallowed_tools: 'edit, write'\n---\n\ncontext\n"
+                "---\nname: \"reader\"\ndescription: {description}\nmodel: 'model'\nthinking: medium\nprojectRoleIdentity: \"reader\"\nprojectRoleDispatchKind: leaf\ndisallowed_tools: 'edit, write'\n---\n\ncontext\n"
             )
         );
     }

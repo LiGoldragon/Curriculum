@@ -42,8 +42,8 @@ fn furnished() -> Place {
             "field/role/drawing-description/0.md",
             "---\ndescription: Role selection description.\n---\n\nDraw a figure.\n",
         ),
-        ("field/role/drawing/0.md", "DRAWING\n"),
-        ("field/role/unnamed/0.md", "UNNAMED\n"),
+        ("field/role/drawing/0.md", "---\n---\nDRAWING\n"),
+        ("field/role/unnamed/0.md", "---\n---\nUNNAMED\n"),
         (
             "mind/compensation/illustration/0.md",
             "---\ndescription: Illustration.\ndependencies: [ role:unnamed:0 ]\n---\n\n## Rules\n",
@@ -199,9 +199,9 @@ fn a_file_that_cannot_be_read_is_the_answer() {
     let unparsable = |fault| matches!(fault, SourceFault::DeclarationsUnparsable(_));
     let place = furnished();
     for table in [
-        "No fence.\n",
-        "```datom\n[]\n```\n\n```datom\n[]\n```\n",
-        "```datom\n[ { Sonnet Tester } ]\n```\n",
+        "---\n---\nNo fence.\n",
+        "---\n---\n```datom\n[]\n```\n\n```datom\n[]\n```\n",
+        "---\n---\n```datom\n[ { Sonnet Tester } ]\n```\n",
     ] {
         place.write("psyche/vision/model-roles/0.md", table);
         assert!(

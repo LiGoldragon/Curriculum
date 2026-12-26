@@ -51,11 +51,11 @@ fn front_matter_fault(place: &Place, selector: &str) -> FrontmatterFault {
 #[test]
 fn a_reference_gives_the_newest_module_that_has_its_numbers() {
     let place = Place::holding(&[
-        ("psyche/vision/loom/0.9.0.md", "Nine.\n"),
-        ("mind/vision/loom/0.10.0.md", "Ten.\n"),
-        ("mind/vision/loom/0.10.2.md", "Ten, mended.\n"),
-        ("psyche/vision/loom/1.0.0.md", "One.\n"),
-        ("psyche/intent/loom/0.11.0.md", "Another kind.\n"),
+        ("psyche/vision/loom/0.9.0.md", "---\n---\nNine.\n"),
+        ("mind/vision/loom/0.10.0.md", "---\n---\nTen.\n"),
+        ("mind/vision/loom/0.10.2.md", "---\n---\nTen, mended.\n"),
+        ("psyche/vision/loom/1.0.0.md", "---\n---\nOne.\n"),
+        ("psyche/intent/loom/0.11.0.md", "---\n---\nAnother kind.\n"),
     ]);
     for (selector, name) in [
         ("vision:loom:0", "vision:loom:0.10.2"),
@@ -81,7 +81,7 @@ fn each_module_is_listed_with_its_file_and_its_description() {
             "psyche/vision/loom/0.1.0.md",
             "---\ndescription: \"How it is \\\"woven\\\".\"\n---\n\nWeave.\n",
         ),
-        ("field/state/hosts/0.1.0.md", "Hosts.\n"),
+        ("field/state/hosts/0.1.0.md", "---\n---\nHosts.\n"),
     ]);
     let modules = place.registry().modules_verbose();
     assert_eq!(
@@ -125,7 +125,7 @@ fn a_module_comes_after_all_it_depends_on() {
             "mind/vision/middle/0.1.0.md",
             "---\ndependencies: [intent:base:0, intent:other:0.1.0 intent:base:0]\n---\nMiddle.\n",
         ),
-        ("psyche/intent/base/0.1.0.md", "Base.\n"),
+        ("psyche/intent/base/0.1.0.md", "---\n---\nBase.\n"),
         (
             "psyche/intent/other/0.1.0.md",
             "---\ndescription: Nothing\n  is under it.\ndependencies:\n  []\n---\nOther.\n",
@@ -159,7 +159,7 @@ fn a_module_whose_dependencies_cannot_be_given_is_left_out() {
             "psyche/vision/two/0.1.0.md",
             "---\ndependencies: [vision:one:0]\n---\nTwo.\n",
         ),
-        ("psyche/vision/well/0.1.0.md", "Well.\n"),
+        ("psyche/vision/well/0.1.0.md", "---\n---\nWell.\n"),
     ]);
     let identity = |name: &str| ModuleIdentity {
         module_kind: ModuleKind("Vision".into()),
@@ -197,9 +197,9 @@ fn a_module_whose_dependencies_cannot_be_given_is_left_out() {
 #[test]
 fn a_file_at_fault_leaves_out_its_module_alone_and_no_older_one_is_given_for_it() {
     let place = Place::holding(&[
-        ("psyche/vision/loom/0.1.0.md", "Loom.\n"),
-        ("psyche/vision/loom/0.2.0.md", "Loom.\n"),
-        ("mind/notion/well/0.1.0.md", "Well.\n"),
+        ("psyche/vision/loom/0.1.0.md", "---\n---\nLoom.\n"),
+        ("psyche/vision/loom/0.2.0.md", "---\n---\nLoom.\n"),
+        ("mind/notion/well/0.1.0.md", "---\n---\nWell.\n"),
     ]);
     let left_out = |file: &str, expected: &str| {
         let (named, fault) = fault(&place, "vision:loom:0");
@@ -213,13 +213,22 @@ fn a_file_at_fault_leaves_out_its_module_alone_and_no_older_one_is_given_for_it(
         fault
     };
     let loom = "psyche/vision/loom/0.2.0.md";
-    place.write(loom, "---\ndescription: open\n");
-    assert_eq!(
-        left_out(loom, "Unterminated"),
-        SourceFault::ModuleFault(ModuleFault::FrontmatterFault(
-            FrontmatterFault::Unterminated
-        ))
-    );
+    for headless in [
+        "---\ndescription: open\n",
+        "Loom.\n",
+        "\n---\ndescription: late\n---\nLoom.\n",
+        "\u{feff}---\ndescription: marked\n---\nLoom.\n",
+        "--- \ndescription: spaced\n---\nLoom.\n",
+    ] {
+        place.write(loom, headless);
+        assert_eq!(
+            left_out(loom, "Unterminated"),
+            SourceFault::ModuleFault(ModuleFault::FrontmatterFault(
+                FrontmatterFault::Unterminated
+            )),
+            "{headless}"
+        );
+    }
     place.write(loom, "---\ndescription: \"open\n---\nLoom.\n");
     assert_eq!(
         left_out(loom, "UnterminatedQuote"),
@@ -246,9 +255,9 @@ fn a_file_at_fault_leaves_out_its_module_alone_and_no_older_one_is_given_for_it(
 #[test]
 fn a_module_declared_twice_is_given_from_neither_place() {
     let place = Place::holding(&[
-        ("psyche/vision/loom/0.1.0.md", "Psyche's.\n"),
-        ("mind/vision/loom/0.1.0.md", "Mind's.\n"),
-        ("mind/vision/well/0.1.0.md", "Well.\n"),
+        ("psyche/vision/loom/0.1.0.md", "---\n---\nPsyche's.\n"),
+        ("mind/vision/loom/0.1.0.md", "---\n---\nMind's.\n"),
+        ("mind/vision/well/0.1.0.md", "---\n---\nWell.\n"),
     ]);
     assert!(matches!(
         given(&place, "vision:loom:0"),
@@ -260,22 +269,31 @@ fn a_module_declared_twice_is_given_from_neither_place() {
 }
 
 #[test]
-fn a_kind_that_is_not_in_the_table_is_left_out_and_said() {
-    let place = Place::holding(&[("psyche/vision/loom/0.1.0.md", "Loom.\n")]);
+fn a_module_of_a_kind_that_is_not_in_the_table_is_refused_by_its_fault() {
+    let place = Place::holding(&[("psyche/vision/loom/0.1.0.md", "---\n---\nLoom.\n")]);
     place.write(
         "mind/modules.datom",
         "[ { { Dream loom Number.{ 0 1 0 } } vision/loom/0.1.0.md } ]",
     );
     assert_eq!(listed(&place), ["vision:loom:0.1.0"]);
+    let dream = ModuleReference {
+        module_kind: ModuleKind("Dream".into()),
+        ..reference("vision:loom:0")
+    };
     assert_eq!(
-        place.registry().left_out(),
-        ["dream:loom:0.1.0 is left out: its kind is not in the kind table"]
+        answer(place.curriculum().resolve_skills(&vec![dream])),
+        Err(Refusal::IntegrityFailure(IntegrityFailure::SourceFailure(
+            SourceFailure::InvalidSource(InvalidSource_Data {
+                source_path: SourcePath(place.path("mind/modules.datom").display().to_string()),
+                source_fault: SourceFault::DeclarationsUnsupported,
+            })
+        )))
     );
 }
 
 #[test]
 fn front_matter_is_what_the_table_says() {
-    let place = Place::holding(&[("psyche/vision/loom/0.1.0.md", "Loom.\n")]);
+    let place = Place::holding(&[("psyche/vision/loom/0.1.0.md", "---\n---\nLoom.\n")]);
     let write = |header: &str| {
         place.write(
             "psyche/vision/loom/0.1.0.md",
@@ -352,7 +370,7 @@ fn front_matter_is_what_the_table_says() {
 
 #[test]
 fn a_description_is_plain_or_quoted_on_one_line() {
-    let place = Place::holding(&[("psyche/vision/loom/0.1.0.md", "Loom.\n")]);
+    let place = Place::holding(&[("psyche/vision/loom/0.1.0.md", "---\n---\nLoom.\n")]);
     for (written, read) in [
         ("plain", Ok("plain")),
         ("'it''s'", Ok("it's")),
@@ -390,7 +408,7 @@ fn a_file_may_be_in_a_directory_of_its_kind_or_named_with_it() {
         "vision/loom_0.1.0.md",
         "vision:loom:0.1.0.md",
     ] {
-        place.write(&format!("psyche/{file}"), "Loom.\n");
+        place.write(&format!("psyche/{file}"), "---\n---\nLoom.\n");
         place.write(
             "psyche/modules.datom",
             &format!("[ {{ {{ Vision loom Number.{{ 0 1 0 }} }} {file} }} ]"),
@@ -439,7 +457,7 @@ fn a_repository_that_cannot_be_read_is_refused_by_its_file() {
 
 #[test]
 fn a_module_says_the_commit_its_repository_stands_at() {
-    let place = Place::holding(&[("mind/vision/loom/0.1.0.md", "Loom.\n")]);
+    let place = Place::holding(&[("mind/vision/loom/0.1.0.md", "---\n---\nLoom.\n")]);
     let revision = || {
         place
             .curriculum()

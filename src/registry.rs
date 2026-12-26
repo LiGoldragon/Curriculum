@@ -10,6 +10,7 @@ use crate::{
     kinds::{Kinds, Selector},
 };
 use meta_signal_curriculum_nexus::FrontMatterRule;
+use pulldown_cmark::{Event, Parser, Tag};
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::{
     BodySha256, ContextProvenance, ContextRendering, DeclaredPlacement, DescriptionText,
@@ -18,7 +19,7 @@ use signal_curriculum_nexus::{
     RenderedDescription, RenderedSha256, RepositoryName, ResolvedModule, Revision,
     SegmentByteLength, SegmentSha256, SourceFailure, SourceFault, SourcePath, SourceRelativePath,
     SourceRevision, SourceRoot, SourceSha256, StartupPlacement, Subversion, UnheldDependency_Data,
-    markdown::{AuthoredModuleName, ModuleBody, Nested},
+    markdown::AuthoredModuleName,
 };
 use std::{
     collections::{BTreeMap, btree_map},
@@ -42,21 +43,16 @@ impl SourceConfiguration {
     /// The registry as its repositories stand.
     pub fn standing(&self) -> Result<Registry, SourceFailure> {
         let mut modules = BTreeMap::new();
-        let mut unplaced = Vec::new();
         for root in &self.roots {
             let revision = revision(root)?;
             let ModuleDeclarations(declarations) = datom::read_file(&root.join(DECLARATIONS_FILE))?;
             for declaration in declarations {
                 let identity = declaration.identity();
                 let name = identity.selector().0;
-                let Some(placement) = self.kinds.placement(&identity.module_kind) else {
-                    unplaced.push(name);
-                    continue;
-                };
                 match modules.entry(name) {
                     btree_map::Entry::Vacant(place) => {
                         place.insert(Declared {
-                            read: self.entry(root, &revision, &declaration, placement),
+                            read: self.entry(root, &revision, &declaration),
                             identity,
                         });
                     }
@@ -69,7 +65,6 @@ impl SourceConfiguration {
         Ok(Registry {
             kinds: self.kinds.clone(),
             modules,
-            unplaced,
         })
     }
 
@@ -79,8 +74,14 @@ impl SourceConfiguration {
         root: &Path,
         revision: &str,
         declaration: &ModuleDeclaration,
-        placement: StartupPlacement,
     ) -> Result<Entry, SourceFailure> {
+        let identity = declaration.identity();
+        let placement = self.kinds.placement(&identity.module_kind).ok_or_else(|| {
+            invalid(
+                &root.join(DECLARATIONS_FILE),
+                SourceFault::DeclarationsUnsupported,
+            )
+        })?;
         let ModuleFile(file) = &declaration.module_file;
         let path = root.join(file);
         let source = fs::read_to_string(&path).map_err(unreadable(&path))?;
@@ -95,13 +96,12 @@ impl SourceConfiguration {
             .map(|description| Some(RenderedDescription(description)))
             .map_err(|fault| faulty(ModuleFault::DescriptionFault(fault)))?
             .filter(|description| !description.0.trim().is_empty());
-        let identity = declaration.identity();
         let opening = identity
             .opening(file, description.as_ref())
             .ok_or_else(|| misnamed(root, &identity, file))?;
         Ok(Entry {
             placement,
-            segment: opening + &ModuleBody(text).nested(),
+            segment: opening + &nested(text),
             module: ResolvedModule {
                 module_identity: identity,
                 repository_name: RepositoryName(
@@ -149,6 +149,26 @@ fn revision(root: &Path) -> Result<String, SourceFailure> {
         .find(|(_, name)| *name == reference)
         .map(|(revision, _)| revision.to_owned())
         .ok_or_else(|| invalid(root, SourceFault::UnbornBranch))
+}
+
+/// A module's text with its headings pushed down together, so that the
+/// shallowest stands at level three, under the title and the description.
+fn nested(text: &str) -> String {
+    let headings: Vec<_> = Parser::new(text)
+        .into_offset_iter()
+        .filter_map(|(event, place)| match event {
+            Event::Start(Tag::Heading { level, .. }) => Some((level as usize, place.start)),
+            _ => None,
+        })
+        .filter(|(_, start)| text[*start..].starts_with('#'))
+        .collect();
+    let shallowest = headings.iter().map(|(level, _)| *level).min();
+    let deeper = shallowest.map_or(0, |level| 3_usize.saturating_sub(level));
+    let mut nested = text.to_owned();
+    for (level, start) in headings.into_iter().rev() {
+        nested.insert_str(start, &"#".repeat(deeper.min(6 - level)));
+    }
+    nested
 }
 
 fn misnamed(root: &Path, identity: &ModuleIdentity, file: &str) -> SourceFailure {
@@ -314,8 +334,6 @@ pub struct Registry {
     pub kinds: Kinds,
     /// Each declared module by its name.
     modules: BTreeMap<String, Declared>,
-    /// The names declared with a kind the table does not hold.
-    unplaced: Vec<String>,
 }
 
 impl Registry {
@@ -415,15 +433,13 @@ impl Registry {
 
     /// Each declared module that `modules` leaves out, and why.
     pub fn left_out(&self) -> Vec<String> {
-        let faulty = self.modules.iter().filter_map(|(name, declared)| {
-            let failure = self.with_dependencies(declared).err()?;
-            Some(format!("{name} is left out: {}", datom::written(&failure)))
-        });
-        let unplaced = self
-            .unplaced
+        self.modules
             .iter()
-            .map(|name| format!("{name} is left out: its kind is not in the kind table"));
-        faulty.chain(unplaced).collect()
+            .filter_map(|(name, declared)| {
+                let failure = self.with_dependencies(declared).err()?;
+                Some(format!("{name} is left out: {}", datom::written(&failure)))
+            })
+            .collect()
     }
 }
 

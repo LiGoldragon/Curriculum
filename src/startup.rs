@@ -188,7 +188,7 @@ fn whole(parts: &[NativePart]) -> String {
 /// its `words` and then of its `notion`, by name, without the archived ones. A
 /// flow without them has none.
 fn records(root: &Path, flows: &[FlowId]) -> Result<String, Refusal> {
-    if !root.is_dir() {
+    if !flows.is_empty() && !root.is_dir() {
         return Err(Refusal::RecordFailure(RecordFailure::RootUnavailable));
     }
     let mut records = String::new();

@@ -12,7 +12,7 @@ use signal_curriculum_nexus::{
 pub struct FrontMatter<'rules>(Vec<(&'rules FrontMatterRule, String)>);
 
 impl<'rules> FrontMatter<'rules> {
-    /// The front matter of a source, and the text under it.
+    /// The front matter a source begins with, and the text under it.
     pub fn read<'source>(
         source: &'source str,
         rules: &'rules [FrontMatterRule],
@@ -20,15 +20,11 @@ impl<'rules> FrontMatter<'rules> {
         if source.contains('\r') {
             return Err(FrontmatterFault::UnsupportedSyntax);
         }
-        let (header, text) = match source.strip_prefix("---\n") {
-            None => ("", source),
-            Some(rest) => match rest.strip_prefix("---\n") {
-                Some(text) => ("", text),
-                None => rest
-                    .split_once("\n---\n")
-                    .ok_or(FrontmatterFault::Unterminated)?,
-            },
-        };
+        let (header, text) = source
+            .strip_prefix("---")
+            .filter(|rest| rest.starts_with('\n'))
+            .and_then(|rest| rest.split_once("\n---\n"))
+            .ok_or(FrontmatterFault::Unterminated)?;
         if text.trim().is_empty() {
             return Err(FrontmatterFault::EmptyBody);
         }

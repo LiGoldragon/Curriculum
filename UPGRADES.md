@@ -26,6 +26,14 @@ and starts the pair. The settings are `PsycheRepository`, `MindContext`,
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.8.6: every module begins with its front matter
+
+A module whose file does not begin with `---` and its front matter is refused
+`Unterminated`; before, a header after an empty line or a byte order mark was
+given as text. A module of a kind that is in no row is refused
+`DeclarationsUnsupported`, where it was `UnknownModule`. In the files for
+Claude and Pi the role's name is quoted. No setting and no wire changes.
+
 ## 0.5.4: watcher ref-directory recovery
 
 The watcher follows the parent directories of each selected loose ref.

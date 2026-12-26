@@ -8,8 +8,9 @@ The canonical source path is `kind/topic/V.S.R.md`. A root
 `kind:topic:V.S.R.md`, `kind/topic_V.S.R.md`, and version-only
 basenames still read. The name must agree with the declaration; the path
 and title do not supply the identity.
-A module that cannot be given is held with what is wrong with it: its file is
-not readable, or not named for it, its front matter is not in the table, a
+A module that cannot be given is held with what is wrong with it: its kind is
+in no row of the kind table, its file is not readable, or not named for it, it
+does not begin with its front matter, its front matter is not in the table, a
 point is declared twice, or a dependency is not held or comes back to it. It
 is left out of `Modules`, each read says it on standard error, and an answer
 that needs it is refused with its own fault. The registry holds the rest.
@@ -56,10 +57,11 @@ SYSTEM module after dependency expansion, else it is refused `NoSystemModule`. B
 per-flow words and notion records in the supplied flow order and exclude
 vision-stage and archived records. A flow with no folder, or with no
 `words/` or `notion/` folder, has no records. Records have their own payload digest.
+The records directory is looked at only when a flow is named.
 
 The required Meta Signal setting `Kinds` gives each authored kind its
-name, placement and projection. A declaration of a kind
-in no row is left out, and each read says it. Selectors spell the configured name in
+name, placement and projection. A module of a kind
+in no row cannot be given, `DeclarationsUnsupported`. Selectors spell the configured name in
 lowercase; wire references and Markdown titles use its authored case.
 System and Prompt place modules in SYSTEM and USER respectively.
 The baseline is `reference/kinds.datom`. The daemon reads the table in
@@ -77,7 +79,7 @@ placement still follow the registry and consumer request. The `exists` key
 accepts a single line without interpreting it as a dependency or resolving
 a reference. The header is not rendered into the body.
 
-A module's text stands in a prompt as it is written: its headings one level deeper under its title, and nothing in it is a template. The `Target` of a startup request changes no text. SourceSha256 covers complete authored bytes, BodySha256 the text under the front matter, RenderedSha256 the description and that text, and each complete output text has its own SHA-256. No composed prompt, skill, manifest or subagent file is written by the service.
+A module's text stands in a prompt as it is written, but for its headings: they are moved down together until the shallowest is at level three, under the title and the description, and never below level six. A heading is what a CommonMark reader finds to be one. Nothing in the text is a template. The `Target` of a startup request changes no text. SourceSha256 covers complete authored bytes, BodySha256 the text under the front matter, RenderedSha256 the description and that text, and each complete output text has its own SHA-256. No composed prompt, skill, manifest or subagent file is written by the service.
 
 The roles file the configuration's RolesFile names is a Roles: the module whose one datom fence is the model-role table (vision:model-roles:0), the Models list Flow is configured from with the variants that lead to it, the models each surface runs by name, and a RoleDefinition for each packet: name, surface, model, effort, permission, description module, context modules, tools and callers. A RoleDefinition's model is `WorkRole.<work role>`, the model the table gives that role, or `ModelName.<model>`; no model id is written in the roles file. ComposeRole reads the roles file, the table and the list as they stand (src/roles.rs, src/model_table.rs) and selects by role name and surface alone; a role defined twice is refused, and what a packet says of tools and callers is answered as it is written. The description is the text of the description module, without its front matter; the context is the modules the packet names, in that order, through the renderer startups use, and none of their dependencies. The reply returns text, policy and hashes, not a native subagent file; caller authentication and tool enforcement are the consumer's.
 

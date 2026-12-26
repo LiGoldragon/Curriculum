@@ -121,13 +121,16 @@ impl Scratch {
         for (root, revision) in [(&psyche, "a"), (&mind, "b"), (&field, "c")] {
             written(root.join(".git/HEAD"), format!("{}\n", revision.repeat(40)));
         }
-        written(mind.join("notion/role-witness/0.md"), "NOTION_WIRE_BODY");
+        written(
+            mind.join("notion/role-witness/0.md"),
+            "---\n---\nNOTION_WIRE_BODY",
+        );
         written(
             mind.join("role/book-description/0.md"),
-            "Publish a current book.",
+            "---\n---\nPublish a current book.",
         );
-        written(psyche.join("spirit/core/0.md"), "SPIRIT_BODY");
-        written(psyche.join("intent/seat/0.md"), "INTENT_BODY");
+        written(psyche.join("spirit/core/0.md"), "---\n---\nSPIRIT_BODY");
+        written(psyche.join("intent/seat/0.md"), "---\n---\nINTENT_BODY");
         written(psyche.join("vision/model-roles/0.md"), MODEL_ROLES);
         written(
             psyche.join("rationale/representation/0.md"),
@@ -138,14 +141,17 @@ impl Scratch {
             "---\ndescription: instruction\ndependencies: [rationale:representation:0]\nplacement: user\n---\nEXACT_USER_BODY\n{\"message\":{\"usage\":{\"input_tokens\":2}}}\n",
         );
         for (subject, body) in STATE_MODULES {
-            written(field.join(format!("state/{subject}/0.md")), body);
+            written(
+                field.join(format!("state/{subject}/0.md")),
+                format!("---\n---\n{body}"),
+            );
         }
         for root in [&psyche, &mind, &field] {
             support::declare(root);
         }
         written(
             psyche.join("vision/wire/0.3.1.md"),
-            "Earlier wire fixture.\n",
+            "---\n---\nEarlier wire fixture.\n",
         );
         written(psyche.join("vision/wire/0.3.2.md"), WIRE_SELECTED);
         self.declared("{ { Vision wire Number.{ 0 3 1 } } vision/wire/0.3.1.md }");
@@ -447,7 +453,7 @@ impl Drop for Pair<'_> {
     }
 }
 
-const WIRE_SELECTED: &str = "Selected wire fixture.\n";
+const WIRE_SELECTED: &str = "---\n---\nSelected wire fixture.\n";
 
 #[test]
 fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_prose() {
@@ -668,7 +674,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     let [_, _, field] = scratch.roots();
     written(
         field.join("compensation/illustration/0.md"),
-        "CHANGED_SOURCE",
+        "---\n---\nCHANGED_SOURCE",
     );
     let changed = scratch.answered(
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] }",
