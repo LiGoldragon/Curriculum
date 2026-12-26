@@ -16,6 +16,6 @@ pub fn registry(
     for root in roots {
         declare(root);
     }
-    SkillRegistry::from_context_repositories(roots, revisions, &kind_configuration())
+    SkillRegistry::from_context_repositories(roots, revisions, &kinds())
         .map(|registry| registry.with_front_matter(front_matter()))
 }

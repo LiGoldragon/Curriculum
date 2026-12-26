@@ -4,8 +4,6 @@
 #![allow(dead_code)]
 use curriculum::registry::SkillRegistry;
 use meta_signal_curriculum_nexus::KindDeclaration;
-use meta_signal_curriculum_nexus::{Placement, Projection};
-use signal_curriculum_nexus::ModuleKind as ConfiguredKind;
 use signal_curriculum_nexus::SourceFailure;
 use std::{fs, path::Path};
 
@@ -66,80 +64,15 @@ fn number(version: i64) -> signal_curriculum_nexus::Number {
     }
 }
 
-/// The kind table used to name modules in fixtures: the reference table's
-/// rows, read as plain text so that no feature is needed to name a module.
-/// A row this reader cannot read fails the test that asked for the table,
-/// never leaves the table short; under `datom`, `reference_tables` holds it to
-/// the crate's own reader.
+/// The kind table fixtures are read with: the reference table.
 pub fn kinds() -> Vec<KindDeclaration> {
-    let table = include_str!("../../reference/kinds.datom");
-    let rows = table
-        .trim()
-        .strip_prefix("Kinds.[")
-        .and_then(|rest| rest.strip_suffix(']'))
-        .expect("the reference kind table is one Kinds.[ … ]");
-    rows.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(|line| {
-            let fields: Vec<&str> = line
-                .strip_prefix("{ ")
-                .and_then(|row| row.strip_suffix(" }"))
-                .unwrap_or_else(|| panic!("a kind row on one line, in braces: {line}"))
-                .split_whitespace()
-                .collect();
-            let [kind, placement, projection] = fields[..] else {
-                panic!("a kind row of three words: {line}");
-            };
-            assert!(
-                kind.chars().all(|glyph| glyph.is_ascii_alphanumeric()),
-                "a kind name of one bare word: {line}"
-            );
-            let placement = match placement {
-                "System" => Placement::System,
-                "Prompt" => Placement::Prompt,
-                other => panic!("a placement this reader knows, not {other}: {line}"),
-            };
-            let projection = match projection {
-                "LegacyHarness" => Projection::LegacyHarness,
-                "Never" => Projection::Never,
-                other => panic!("a projection this reader knows, not {other}: {line}"),
-            };
-            KindDeclaration {
-                module_kind: ConfiguredKind(kind.into()),
-                placement,
-                projection,
-            }
-        })
-        .collect()
-}
-
-/// The kind configuration fixtures are read with: the reference kind table
-/// and the reference legacy harness visibility.
-pub fn kind_configuration() -> curriculum::registry::KindConfiguration {
-    curriculum::registry::KindConfiguration {
-        kinds: kinds(),
-        legacy_harness_visibility: legacy_harness_visibility(),
-    }
-}
-
-/// The reference legacy harness visibility, read as plain text; under
-/// `datom`, `reference_tables` holds it to the crate's own reader.
-pub fn legacy_harness_visibility() -> meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {
-    let setting = include_str!("../../reference/legacy-harness-visibility.datom");
-    let fields = setting
-        .trim()
-        .strip_prefix("LegacyHarnessVisibility.{")
-        .and_then(|rest| rest.strip_suffix('}'))
-        .expect("the reference legacy harness visibility");
-    let fields: Vec<&str> = fields.split_whitespace().collect();
-    let [key, word] = fields[..] else {
-        panic!("the reference legacy harness visibility holds a key and a word: {setting}");
+    use meta_signal_curriculum_nexus::Set;
+    let Ok(Set::Kinds(kinds)) =
+        curriculum::datom::read(include_str!("../../reference/kinds.datom"))
+    else {
+        panic!("the reference kind table is a Kinds setting");
     };
-    meta_signal_curriculum_nexus::LegacyHarnessVisibility_Data {
-        front_matter_key: meta_signal_curriculum_nexus::FrontMatterKey(key.into()),
-        front_matter_word: meta_signal_curriculum_nexus::FrontMatterWord(word.into()),
-    }
+    kinds
 }
 
 /// Writes the root's modules.datom: one declaration per kind/topic/version.md file.
@@ -195,48 +128,4 @@ pub fn refused(registry: Result<SkillRegistry, SourceFailure>) -> SourceFailure 
             _ => None,
         })
         .unwrap_or_else(|| panic!("no module was refused: {:?}", registry.reports()))
-}
-
-/// A roles file of `packets` whose every surface runs `model`, its table
-/// module and models file named but never read.
-pub fn roles(
-    model: &str,
-    packets: Vec<curriculum::generated::RoleDefinition>,
-) -> curriculum::generated::Roles {
-    use curriculum::generated::{ModelRolesModule, ModelsFile, ModelsSource, Roles, SurfaceModels};
-    use signal_curriculum_nexus::{ModelName, Surface};
-    Roles {
-        model_roles_module: ModelRolesModule(reference("vision:model-roles:0")),
-        models_source: ModelsSource {
-            models_file: ModelsFile("models.datom".into()),
-            models_variant_vector: vec![],
-        },
-        surface_models_vector: [Surface::ClaudeAgent, Surface::CodexAgent, Surface::PiAgent]
-            .into_iter()
-            .map(|surface| SurfaceModels {
-                surface,
-                model_name_vector: vec![ModelName(model.into())],
-            })
-            .collect(),
-        role_definition_vector: packets,
-    }
-}
-
-/// The models of `roles` when the table holds no work role and `model`'s
-/// id is `id`.
-pub fn models(
-    roles: &curriculum::generated::Roles,
-    model: &str,
-    id: &str,
-) -> curriculum::model_table::ModelTable {
-    use curriculum::generated::{ConfigureModel, ConfiguredModels, ModelRolesTable};
-    use signal_curriculum_nexus::{ModelId, ModelName};
-    curriculum::model_table::ModelTable::assembled(
-        Ok(ModelRolesTable(vec![])),
-        Ok(ConfiguredModels(vec![ConfigureModel {
-            model_name: ModelName(model.into()),
-            model_id: ModelId(id.into()),
-        }])),
-        roles,
-    )
 }

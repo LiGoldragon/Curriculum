@@ -66,12 +66,7 @@ fn removed_and_reference_only_declaration_forms_refuse_even_with_present_files()
             &format!("[ {{ {{ Vision legacy {version} }} {file_name} }} ]"),
         );
         assert!(
-            SkillRegistry::from_context_repositories(
-                &r,
-                &revisions(),
-                &support::kind_configuration()
-            )
-            .is_err(),
+            SkillRegistry::from_context_repositories(&r, &revisions(), &support::kinds()).is_err(),
             "{version}"
         );
     }
@@ -91,12 +86,7 @@ fn a_source_without_readable_declarations_refuses() {
             Some(text) => declare(&r[2], text),
         }
         assert!(
-            SkillRegistry::from_context_repositories(
-                &r,
-                &revisions(),
-                &support::kind_configuration()
-            )
-            .is_err(),
+            SkillRegistry::from_context_repositories(&r, &revisions(), &support::kinds()).is_err(),
             "{declarations:?}"
         );
     }

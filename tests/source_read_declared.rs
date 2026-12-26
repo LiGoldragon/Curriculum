@@ -39,13 +39,13 @@ mod declared {
         ));
 
         fs::create_dir(&declarations).unwrap();
-        assert_eq!(
+        assert!(matches!(
             fault_at(
                 sources.standing().err().unwrap(),
                 Path::new("psyche/modules.datom")
             ),
-            SourceFault::DeclarationsNotFile
-        );
+            SourceFault::Unreadable(Diagnostic(_))
+        ));
 
         fs::remove_dir(&declarations).unwrap();
         fs::write(&declarations, "{ not a vector }").unwrap();
@@ -68,10 +68,6 @@ mod declared {
             (
                 "---\ndescription: empty\n---\n   \n",
                 FrontmatterFault::EmptyBody,
-            ),
-            (
-                "---\nvisibility: legacy-harness\nvisibility: start\n---\nBody.\n",
-                FrontmatterFault::DuplicateVisibility,
             ),
             (
                 "---\ndependencies: vision:other:0\n---\nBody.\n",

@@ -42,7 +42,7 @@ impl Corpus {
         SkillRegistry::from_context_repositories(
             &self.roots,
             &[revision.repeat(40), "b".repeat(40), "c".repeat(40)],
-            &support::kind_configuration(),
+            &support::kinds(),
         )
     }
 }

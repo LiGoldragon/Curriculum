@@ -58,31 +58,20 @@ pub(crate) fn instructions<'source>(
     Ok(body)
 }
 
-/// Edition is a Datom carried in a YAML string scalar. A release without the
-/// Datom codec cannot read this value (or a source's Datom declarations).
-#[cfg(not(feature = "datom"))]
-fn typed_edition(_: &str) -> bool {
-    false
-}
-
-#[cfg(feature = "datom")]
+/// Edition is a Datom carried in a YAML string scalar.
 fn typed_edition(raw: &str) -> bool {
-    use crate::{client::BudgetedActualizing, generated::Edition};
-    use datom_codec::{Datomizable, Potential};
+    use crate::{datom, generated::Edition};
+    use datom_codec::Datomizable;
     use protos::{Protos, Protosizable};
 
     let Ok(FrontMatterScalar::Quoted(value)) = FrontMatterScalar::parse(raw) else {
-        return false;
-    };
-    let Ok(limit) = i64::try_from(value.len()) else {
         return false;
     };
     let name = |value: String| {
         !value.chars().any(char::is_control)
             && matches!(value.datomize(vec![]).protosize(), Protos::Bare { .. })
     };
-    Potential::<Edition>::from(value.as_str())
-        .actualize_with_limit(limit)
+    datom::read::<Edition>(&value)
         .is_ok_and(|edition| name(edition.project.0) && name(edition.branch_name.0))
 }
 
@@ -285,7 +274,7 @@ pub(crate) fn description(source: &str) -> Result<String, ModuleFault> {
     Ok(found.map(FrontMatterScalar::into_text).unwrap_or_default())
 }
 
-#[cfg(all(test, feature = "datom"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

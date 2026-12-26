@@ -1,26 +1,24 @@
 //! What answers one ordinary input: the registry as its sources stand when
-//! the input arrives, the roles held, the models read with the registry, and
-//! the directory the remembered flows' records are read from.
+//! the input arrives, the roles file, and the directory the remembered
+//! flows' records are read from.
 
 use crate::{
-    model_table::ModelTable,
+    datom,
+    generated::Roles,
     registry::{ReferenceText, ResolvedSkill, SkillRegistry},
-    roles::HeldRoles,
 };
 use signal_curriculum_nexus::{
     Answering, MatchedStartupComposition, MatchedStartupSelection, Module, ModuleDescription,
-    ModuleIdentity, ModuleReference, Output, Refusal, ResolvedModule, RoleComposition,
-    RoleSelection, StartupComposition, StartupSelection,
+    ModuleIdentity, ModuleReference, Output, Refusal, RegistryFailure, ResolvedModule,
+    RoleComposition, RoleSelection, StartupComposition, StartupSelection,
 };
-use std::{path::PathBuf, sync::Arc};
+use std::path::PathBuf;
 
-/// What answers one input: the registry read for it, the roles held when it
-/// arrived, the models read with the registry, and the records directory
-/// configured then.
+/// What answers one input: the registry read for it, and the roles file and
+/// the records directory configured then.
 pub struct Curriculum {
     pub registry: SkillRegistry,
-    pub roles: Arc<HeldRoles>,
-    pub models: ModelTable,
+    pub roles_file: Option<PathBuf>,
     pub records_root: PathBuf,
 }
 
@@ -88,11 +86,14 @@ impl Answering for Curriculum {
     }
 
     fn compose_role(&self, role_selection: &RoleSelection) -> Result<RoleComposition, Output> {
-        let roles = self
-            .roles
-            .declared()
-            .map_err(|failure| Output::Rejected(Refusal::RegistryFailure(failure)))?;
-        crate::roles::compose(&self.registry, roles, &self.models, role_selection)
+        let refused = |failure| Output::Rejected(Refusal::RegistryFailure(failure));
+        let roles_file = self
+            .roles_file
+            .as_deref()
+            .ok_or_else(|| refused(RegistryFailure::RolesUndeclared))?;
+        datom::read_file::<Roles>(roles_file)
+            .map_err(|failure| refused(RegistryFailure::SourceFailure(failure)))?
+            .compose(&self.registry, role_selection)
             .map_err(Output::Rejected)
     }
 
@@ -112,14 +113,14 @@ impl Answering for Curriculum {
 
 /// Each refusal the Nexus answers is the contract's own, built from a fault of the request,
 /// of the sources or of a held module.
-#[cfg(all(test, feature = "datom"))]
+#[cfg(test)]
 mod refusals {
     use super::*;
     use crate::registry::{ModuleIdentityConversion, ModuleReferenceConversion};
     use signal_curriculum_nexus::{
         CallerFaculty, DeclaredSelector, FacultyDomain, FacultyRole, HeldModule_Data,
-        IntegrityFailure, ModuleFault, ModuleSelector, ReferenceVersion, RegistryFailure,
-        RequestFault, RoleName, SourceFailure, Surface, Version,
+        IntegrityFailure, ModuleFault, ModuleSelector, ReferenceVersion, RequestFault,
+        SourceFailure, Version,
     };
     use std::fs;
 
@@ -129,7 +130,7 @@ mod refusals {
     }
 
     /// A registry holding one vision module that names a dependency, and the directory it is read from.
-    fn curriculum(roles: HeldRoles) -> (tempfile::TempDir, Curriculum) {
+    fn curriculum() -> (tempfile::TempDir, Curriculum) {
         let tmp = tempfile::tempdir().unwrap();
         let roots = ["psyche", "mind", "field"].map(|name| tmp.path().join(name));
         for root in &roots {
@@ -152,7 +153,7 @@ mod refusals {
         let registry = SkillRegistry::from_context_repositories(
             &roots,
             &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-            &crate::registry::test_kind_configuration(),
+            &crate::registry::test_kinds(),
         )
         .unwrap();
         let records_root = tmp.path().to_owned();
@@ -160,8 +161,7 @@ mod refusals {
             tmp,
             Curriculum {
                 registry,
-                roles: Arc::new(roles),
-                models: ModelTable::default(),
+                roles_file: None,
                 records_root,
             },
         )
@@ -177,7 +177,7 @@ mod refusals {
     #[test]
     fn a_reference_that_cannot_be_spelled_is_an_invalid_request_and_an_absent_one_an_unknown_module()
      {
-        let (_tmp, curriculum) = curriculum(HeldRoles::Undeclared);
+        let (_tmp, curriculum) = curriculum();
         let negative = ModuleReference {
             reference_version: ReferenceVersion::Single(Version(-1)),
             ..reference("vision:base:0")
@@ -207,7 +207,7 @@ mod refusals {
 
     #[test]
     fn a_dependency_no_longer_held_refuses_the_closure_and_a_cycle_does_too() {
-        let (_tmp, mut curriculum) = curriculum(HeldRoles::Undeclared);
+        let (_tmp, mut curriculum) = curriculum();
         let top = "vision:top:0"
             .module_identity(&crate::registry::test_kinds())
             .unwrap();
@@ -221,7 +221,7 @@ mod refusals {
                 })
             ))
         );
-        let (_tmp, mut curriculum) = self::curriculum(HeldRoles::Undeclared);
+        let (_tmp, mut curriculum) = self::curriculum();
         curriculum.registry.depend("vision:base:0", "vision:top:0");
         assert_eq!(
             refused(curriculum.resolve_skills(&vec![reference("vision:top:0")])),
@@ -233,7 +233,7 @@ mod refusals {
 
     #[test]
     fn a_source_changed_since_admission_refuses_as_the_held_module() {
-        let (tmp, curriculum) = curriculum(HeldRoles::Undeclared);
+        let (tmp, curriculum) = curriculum();
         fs::write(tmp.path().join("psyche/vision/base/0.md"), "Changed.\n").unwrap();
         let held = Refusal::IntegrityFailure(IntegrityFailure::HeldModule(HeldModule_Data {
             module_identity: "vision:base:0"
@@ -254,41 +254,8 @@ mod refusals {
     }
 
     #[test]
-    fn a_role_is_unknown_or_the_roles_are_undeclared_or_unloadable() {
-        let selection = RoleSelection {
-            role_name: RoleName("worker".into()),
-            surface: Surface::PiAgent,
-        };
-        let (_tmp, curriculum) = curriculum(HeldRoles::Undeclared);
-        assert_eq!(
-            refused(curriculum.compose_role(&selection)),
-            Refusal::RegistryFailure(RegistryFailure::RolesUndeclared)
-        );
-        let unloadable =
-            RegistryFailure::RoleFault(signal_curriculum_nexus::RoleFault::EmptyContext);
-        let (_tmp, curriculum) = self::curriculum(HeldRoles::Unloadable(unloadable.clone()));
-        assert_eq!(
-            refused(curriculum.compose_role(&selection)),
-            Refusal::RegistryFailure(unloadable)
-        );
-        let (_tmp, curriculum) = self::curriculum(HeldRoles::Declared(crate::generated::Roles {
-            model_roles_module: crate::generated::ModelRolesModule(reference("vision:base:0")),
-            models_source: crate::generated::ModelsSource {
-                models_file: crate::generated::ModelsFile("models.datom".into()),
-                models_variant_vector: vec![],
-            },
-            surface_models_vector: vec![],
-            role_definition_vector: vec![],
-        }));
-        assert_eq!(
-            refused(curriculum.compose_role(&selection)),
-            Refusal::UnknownRole(selection)
-        );
-    }
-
-    #[test]
     fn a_matched_startup_refused_on_the_ordinary_wire_names_what_was_wrong() {
-        let (tmp, curriculum) = curriculum(HeldRoles::Undeclared);
+        let (tmp, curriculum) = curriculum();
         let selection = MatchedStartupSelection {
             caller_faculty: CallerFaculty {
                 faculty_role: FacultyRole("Code".into()),

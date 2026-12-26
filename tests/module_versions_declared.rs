@@ -13,8 +13,8 @@ mod declarations_and_startup {
     use signal_curriculum_nexus::{
         CallerFaculty, DeclaredSelector, FacultyDomain, FacultyRole, MatchedStartupComposition,
         MatchedStartupSelection, MisnamedFile_Data, ModuleFile, ModuleSelector, ReferenceVersion,
-        Refusal, RequestFault, RoleName, RoleSelection, SourceFailure, SourceFault,
-        StartupPlacement, StartupSelection, Surface, Target,
+        Refusal, RequestFault, SourceFailure, SourceFault, StartupPlacement, StartupSelection,
+        Target,
     };
     use std::{fs, path::PathBuf};
 
@@ -44,7 +44,7 @@ mod declarations_and_startup {
             SkillRegistry::from_context_repositories(
                 &self.roots,
                 &["a", "b", "c"].map(|hex| hex.repeat(40)),
-                &support::kind_configuration(),
+                &support::kinds(),
             )
             .map(|registry| registry.with_front_matter(crate::support::front_matter()))
         }
@@ -625,75 +625,6 @@ mod declarations_and_startup {
             Refusal::RequestFault(RequestFault::InvalidReference(
                 malformed.user_modules.0[1].clone()
             ))
-        );
-    }
-
-    #[test]
-    fn roles_use_the_same_typed_prefix_but_return_concrete_provenance_without_spans() {
-        use curriculum::generated::Roles;
-        let sources = fixture();
-        let registry = sources.read().unwrap();
-        let role = Potential::<Roles>::from(
-            "{ { Vision model-roles Single.0 } { models.datom [ Configure Models ] }
-                [ { CodexAgent [ Sol ] } ]
-                [ { worker CodexAgent ModelName.Sol High Restricted
-                { Spirit core Single.0 } [ { Vision flow-nexus Pair.{ 2 3 } } ]
-                Inherit Any } ] }",
-        )
-        .actualize(&mut Budget {
-            remaining: 8192,
-            reader: ReaderBudget::try_from(8192).unwrap(),
-            depth: 0,
-            maximum_depth: 64,
-        })
-        .unwrap();
-        let models = curriculum::model_table::ModelTable::assembled(
-            Ok(curriculum::generated::ModelRolesTable(vec![])),
-            Ok(curriculum::generated::ConfiguredModels(vec![
-                curriculum::generated::ConfigureModel {
-                    model_name: signal_curriculum_nexus::ModelName("Sol".into()),
-                    model_id: signal_curriculum_nexus::ModelId("sol".into()),
-                },
-            ])),
-            &role,
-        );
-        let result = curriculum::roles::compose(
-            &registry,
-            &role,
-            &models,
-            &RoleSelection {
-                role_name: RoleName("worker".into()),
-                surface: Surface::CodexAgent,
-            },
-        )
-        .unwrap();
-        let [description, context] = result.context_provenance_vector.as_slice() else {
-            panic!("expected exactly the description and the concrete context");
-        };
-        assert_eq!(
-            description.module_identity.identity_text().unwrap(),
-            "spirit:core:0.0.0"
-        );
-        assert_eq!(
-            context.module_identity.identity_text().unwrap(),
-            "vision:flow-nexus:2.3.5"
-        );
-        assert_eq!(context.source_relative_path.0, "vision/flow-nexus/2.3.5.md");
-        assert_eq!(
-            context.source_sha256.0,
-            format!("{:x}", Sha256::digest("Explicit.\n"))
-        );
-        assert!(matches!(
-            description.context_rendering,
-            signal_curriculum_nexus::ContextRendering::SeparateDescription
-        ));
-        assert_eq!(
-            result.context_text.0,
-            concat!(
-                "These are your skills, given here; do not reload them.\n\n",
-                "Module IDs: vision:flow-nexus:2.3.5\n\n",
-                "# { Vision flow-nexus 2.3.5 }\n\nExplicit.\n"
-            )
         );
     }
 

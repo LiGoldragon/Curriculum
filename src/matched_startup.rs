@@ -3,7 +3,6 @@
 
 use crate::{
     context_render::{ModuleContext, RenderedModule},
-    faculty::NamesFaculty,
     registry::{ModuleReferenceConversion, SkillRegistry},
     startup,
     startup_metadata::sha256,
@@ -57,9 +56,6 @@ pub fn compose(
     records_root: &Path,
     selection: MatchedStartupSelection,
 ) -> Result<MatchedStartupComposition, Refusal> {
-    if !selection.caller_faculty.is_valid_name() {
-        return Err(Refusal::RequestFault(RequestFault::InvalidCallerFaculty));
-    }
     if selection.declared_selector_vector.is_empty() {
         return Err(Refusal::RequestFault(RequestFault::NothingSelected));
     }
@@ -154,7 +150,7 @@ pub fn compose(
     })
 }
 
-#[cfg(all(test, feature = "datom"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use signal_curriculum_nexus::{
@@ -207,7 +203,7 @@ mod tests {
         let registry = SkillRegistry::from_context_repositories(
             &roots,
             &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-            &crate::registry::test_kind_configuration(),
+            &crate::registry::test_kinds(),
         )
         .unwrap()
         .with_front_matter(
@@ -382,12 +378,6 @@ mod tests {
     fn a_selection_that_cannot_be_composed_is_refused_by_its_fault() {
         let (tmp, registry) = fixture();
         let refused = |selection| compose(&registry, tmp.path(), selection);
-        let mut selection = request();
-        selection.caller_faculty.faculty_role = FacultyRole("design".into());
-        assert_eq!(
-            refused(selection),
-            Err(Refusal::RequestFault(RequestFault::InvalidCallerFaculty))
-        );
         let mut selection = request();
         selection.declared_selector_vector.clear();
         assert_eq!(

@@ -2,9 +2,8 @@
 #[path = "support/datom.rs"]
 mod support;
 use curriculum::{
-    generated::*,
     registry::{IdentityText, ModuleReferenceConversion, SkillRegistry},
-    roles, startup,
+    startup,
 };
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::*;
@@ -79,7 +78,7 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
     let registry = SkillRegistry::from_context_repositories(
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-        &support::kind_configuration(),
+        &support::kinds(),
     )
     .unwrap()
     .with_front_matter(support::front_matter());
@@ -157,49 +156,4 @@ fn notions_resolve_and_compose_as_knowledge_with_concrete_provenance() {
             )
         );
     }
-    let data = Roles {
-        model_roles_module: ModelRolesModule(reference("vision:model-roles:0")),
-        models_source: ModelsSource {
-            models_file: ModelsFile("models.datom".into()),
-            models_variant_vector: vec![],
-        },
-        surface_models_vector: vec![SurfaceModels {
-            surface: Surface::CodexAgent,
-            model_name_vector: vec![ModelName("Test".into())],
-        }],
-        role_definition_vector: vec![RoleDefinition {
-            role_name: RoleName("witness".into()),
-            surface: Surface::CodexAgent,
-            packet_model: PacketModel::ModelName(ModelName("Test".into())),
-            effort: Effort::Medium,
-            permission: Permission::Unrestricted,
-            description_module: DescriptionModule(reference("vision:flow-nexus:0.0.0")),
-            context_modules: ContextModules(vec![
-                reference("notion:harness-nexus:0"),
-                reference("notion:source-nexus:0"),
-            ]),
-            role_tools: RoleTools::Explicit(vec![]),
-            role_callers: RoleCallers::Any,
-        }],
-    };
-    let models = curriculum::model_table::ModelTable::assembled(
-        Ok(ModelRolesTable(vec![])),
-        Ok(ConfiguredModels(vec![ConfigureModel {
-            model_name: ModelName("Test".into()),
-            model_id: ModelId("test".into()),
-        }])),
-        &data,
-    );
-    let role = roles::compose(
-        &registry,
-        &data,
-        &models,
-        &RoleSelection {
-            role_name: RoleName("witness".into()),
-            surface: Surface::CodexAgent,
-        },
-    )
-    .unwrap();
-    assert_eq!(role.context_text.0.matches("HARNESS_NOTION").count(), 1);
-    assert!(role.context_text.0.contains("SOURCE_NOTION"));
 }

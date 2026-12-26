@@ -1,7 +1,6 @@
 Library
 [ :signal_curriculum_nexus:[ RoleSelection Surface RoleName RepositoryName SourceRevision SourceRelativePath
-                             SourceSha256 BodySha256 RenderedSha256 DescriptionPayloadSha256 ContextPayloadSha256
-                             Diagnostic SourceFailure SourcePath Refusal IntegrityFailure TemplateFault ] ]
+                             SourceSha256 BodySha256 RenderedSha256 DescriptionPayloadSha256 ContextPayloadSha256 ] ]
 [ ProjectionOutput.[ RolesProjected.Integer
                      ProjectionRejected.String ]
   CurriculumSocket.String
@@ -12,59 +11,6 @@ Library
   ModuleIdentityText.String
   RoleProjection.{ RoleSelection RoleOutputPath }
   RoleProjectionConfiguration.{ CurriculumSocket ExchangeTimeoutMilliseconds WorkspaceRoot ⟦ RoleProjection ⟧ }
-  GitExecutable.String
-  CheckoutRoot.String
-  LocalBranchRef.String
-  BeliefCheckout.{ CheckoutRoot LocalBranchRef }
-  PsycheCheckout.{ BeliefCheckout }
-  MindCheckout.{ BeliefCheckout }
-  FieldCheckout.{ BeliefCheckout }
-  ContextCheckouts.{ PsycheCheckout MindCheckout FieldCheckout }
-  KindsFile.String
-  LegacyHarnessVisibilityFile.String
-  FrontMatterFile.String
-  RolesFile.String
-  CandidateParent.String
-  StagingDirectory.String
-  WorkspaceWatchConfiguration.{ GitExecutable ContextCheckouts
-                                 KindsFile LegacyHarnessVisibilityFile FrontMatterFile RolesFile
-                                 CandidateParent StagingDirectory ⟦ RoleProjection ⟧ }
-  CandidateDirectory.String
-  PsycheRevision.SourceRevision
-  MindRevision.SourceRevision
-  FieldRevision.SourceRevision
-  ProjectionCohort.{ PsycheRevision MindRevision FieldRevision }
-  CandidateWritten.{ CandidateDirectory ProjectionCohort RolePacketCount }
-  RolePacketCount.Integer
-  WatchSourceFailure.{ CheckoutRoot LocalBranchRef Diagnostic }
-  SourceLine.Integer
-  FileProblem.{ SourcePath Diagnostic }
-  RoleOutputFault.[ Path.RoleOutputPath
-                    Duplicate.RoleOutputPath
-                    Read.FileProblem
-                    Write.FileProblem
-                    Different.SourcePath
-                    Identity.SourceRelativePath
-                    Inventory.Diagnostic ]
-  SkillOutputFault.[ Unwritable.FileProblem
-                     EscapesRoot.SourcePath
-                     CrossesSymlink.SourcePath
-                     ParentNotDirectory.SourcePath
-                     NoAtomicName.SourcePath ]
-  WatchRefusal.[ Notification.Diagnostic
-                 SourceUnavailable.WatchSourceFailure
-                 SnapshotFailed.WatchSourceFailure
-                 Registry.SourceFailure
-                 Role.Refusal
-                 RoleOutputFault
-                 IntegrityFailure
-                 SkillTemplate.{ SourcePath SourceLine TemplateFault }
-                 SkillOutputFault
-                 CandidateOutput.FileProblem ]
-  WatchEvent.[ Watching
-               StagingLeftover.SourcePath
-               CandidateWritten
-               WatchRefusal ]
   GeneratedRoleOutputs.{ ⟦ RoleOutputPath ⟧ }
   RoleSourceProvenance.{ ModuleIdentityText RepositoryName SourceRevision SourceRelativePath SourceSha256 BodySha256 RenderedSha256 }
   RoleOutputProvenance.{ RoleOutputPath RoleName Surface RoleOutputSha256 DescriptionPayloadSha256 ContextPayloadSha256 ⟦ RoleSourceProvenance ⟧ }

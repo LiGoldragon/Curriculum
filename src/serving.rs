@@ -6,14 +6,11 @@
 //! deployment when there is one, applied set by set as Configure applies
 //! them and kept in one commit, and otherwise keeps the empty
 //! configuration; a deployment that is present but cannot be taken is
-//! reported, nothing is kept, and the meta socket is served alone. The
-//! roles are loaded from the roles file kept, and again whenever the roles
-//! file is set or cleared.
+//! reported, nothing is kept, and the meta socket is served alone.
 //!
-//! Each public input is answered from the registry read for it, as its
-//! sources stand, and waits on nothing else. What a read leaves out of the
-//! registry, and what keeps a role packet from its model, it writes to
-//! standard error.
+//! Each public input is answered from the files as they stand, read for it,
+//! and waits on nothing else. What a read leaves out of the registry it
+//! writes to standard error.
 
 use std::convert::Infallible;
 use std::error::Error;
@@ -24,7 +21,6 @@ use std::time::Duration;
 use meta_signal_curriculum_nexus as meta;
 use meta_signal_curriculum_nexus::{
     ConfigurationRefusal, ConfigureRequest, ConfiguredState, CurrentConfiguration, Readiness,
-    SettingName,
 };
 use nexus_exchange::{MemoryPlacing as _, Named as _, ValidAdmission};
 use nexus_serving::{
@@ -37,11 +33,9 @@ use shared_translator::placement::Place;
 use signal::{Frame, FrameCapacity};
 use signal_curriculum_nexus::{Answerable as _, Input, Output, Refusal, RegistryFailure};
 
-use crate::configuration::{Configuring as _, SettingNaming as _, StoredConfiguration};
+use crate::configuration::{Configuring as _, StoredConfiguration};
 use crate::deployment::{Deploying as _, DeploymentFile};
-use crate::model_table::ModelTable;
 use crate::naming::CurriculumNexus;
-use crate::roles::HeldRoles;
 use crate::service::Curriculum;
 use crate::store::{Opening as _, Remembering as _, Store};
 
@@ -68,11 +62,10 @@ pub enum Publication {
     Published,
 }
 
-/// What Curriculum holds between calls: its configuration as kept, the
-/// roles loaded from it, and whether its public socket is published.
+/// What Curriculum holds between calls: its configuration as kept, and
+/// whether its public socket is published.
 pub struct Held {
     pub configuration: StoredConfiguration,
-    pub roles: Arc<HeldRoles>,
     pub publication: Publication,
 }
 
@@ -195,7 +188,7 @@ impl Daemon {
 
     /// The answer to one public input, from the registry read for it.
     fn registry_answer(&self, input: Input) -> Output {
-        let (sources, records_root, roles, front_matter) = {
+        let (sources, records_root, roles_file, front_matter) = {
             let held = self.held();
             (
                 held.configuration
@@ -204,7 +197,7 @@ impl Daemon {
                 held.configuration
                     .records_directory()
                     .expect("the public socket is published only once the records are set"),
-                Arc::clone(&held.roles),
+                held.configuration.roles_file(),
                 held.configuration
                     .front_matter()
                     .expect(
@@ -218,16 +211,9 @@ impl Daemon {
                 for report in registry.reports() {
                     eprintln!("{report}");
                 }
-                let models = ModelTable::read(&registry, &roles);
-                if matches!(input, Input::ComposeRole(_)) {
-                    for finding in models.findings() {
-                        eprintln!("{finding}");
-                    }
-                }
                 input.answer(&Curriculum {
                     registry: registry.with_front_matter(front_matter),
-                    roles,
-                    models,
+                    roles_file,
                     records_root,
                 })
             }
@@ -244,7 +230,6 @@ impl DaemonStarting for Daemon {
         let store = Store::open(&place.matrix())
             .map_err(|error| StartFailure::MatrixUnopened(place.matrix(), error))?;
         let configuration = store.starting(place)?;
-        let roles = HeldRoles::loaded(configuration.roles_file().as_deref());
         let listeners =
             Listeners::<CurriculumNexus>::bind(place, admission, bootstrap.peer_identity.clone())
                 .map_err(StartFailure::MetaUnbound)?;
@@ -253,7 +238,6 @@ impl DaemonStarting for Daemon {
                 store,
                 held: Mutex::new(Held {
                     configuration,
-                    roles: Arc::new(roles),
                     publication: Publication::Unpublished,
                 }),
                 listeners,
@@ -342,9 +326,6 @@ impl meta::Answering for Daemon {
             eprintln!("Curriculum's configuration could not be kept: {error}");
             unavailable()
         })?;
-        if request.set.setting_name() == SettingName::RolesFile {
-            held.roles = Arc::new(HeldRoles::loaded(next.roles_file().as_deref()));
-        }
         held.configuration = next;
         if let Some(listener) = staged {
             self.serving.listeners.publish_public(listener);

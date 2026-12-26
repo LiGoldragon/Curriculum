@@ -15,15 +15,12 @@ and left out, and the registry holds the rest. Requests and dependencies use a f
 exact selection, or select the highest numeric point under a major or
 major/minor prefix. Composition deduplicates concrete points without
 losing their written selection, source revision, path or digest.
-The datom-enabled offline export admits the same declaration format from
-three supplied snapshots; Inspect reports inventory and Resolve echoes
-each written selection beside its concrete identity and source locator.
 
 Curriculum is a Nexus on nexus-serving, started beside its translator by
 `curriculum-pair` in one place. Its configuration is set over its meta socket
 by meta-signal-curriculum-nexus: the three repository directories, the
-records directory, the front matter and kind tables and the legacy harness
-visibility make it Ready, and the roles file is optional. The configuration is kept in its Matrix, `curriculum.matrix` in
+records directory and the front matter and kind tables make it Ready, and
+the roles file is optional. The configuration is kept in its Matrix, `curriculum.matrix` in
 the place's state, as matrix.ethos declares; at a place's first use, when the
 Matrix keeps none, the place's deployment, `curriculum.deployment`, is taken
 whole or, when it cannot be read, reported and nothing kept. The Nexus and
@@ -39,7 +36,7 @@ then carries one Input and its answer; the Nexus answers an Input with
 `input.answer(&curriculum)`, through the contract's generated Answering, one
 capability per input. The translator serves both sockets as text to the CLIs
 `curriculum` and `curriculum-meta`. Curriculum's own file formats (module
-declarations, roles, the workspace projection) are curriculum.ethos, over the
+declarations and roles) are curriculum.ethos, over the
 contract's types. Curriculum calls nothing outside itself: each public input
 is answered from the checkouts as they stand, with no lock and no wait, and
 bringing them to their origin mains is the work of whoever lands a module.
@@ -47,7 +44,7 @@ src/generated.rs and src/matrix.rs are their generation, made by ethos-zero (the
 the build-dependency) and committed; build.rs generates them again at every
 build and fails when a committed file differs. The CLI reads the contract's
 Input whole: Modules, ModulesVerbose, ResolveSkills, ResolveSources, ComposeStartup,
-ComposeRole and ComposeMatchedStartup. The former edit/rebuild/check/file-projection protocol is removed. A changed source under an admitted registry refuses rather than silently changing a prompt. Every refusal Curriculum answers is built from the vocabulary of signal-curriculum-nexus: `Rejected` carries a `Refusal`, and a matched startup refused answers with a typed `Refusal`, such as `RequestFault` for an invalid selection or `UnknownModule` for a missing module. Internally the registry's failures are the contract's own types: `SourceFailure` for a source that cannot be read as a registry, `IntegrityFailure` for a module held and then found changed or malformed, `RecordFailure` for a remembered flow's records, `RequestFault` for a request, and `Diagnostic` text only for what an operating system or the Datom reader reports. The curriculum CLI and the offline context export print a typed failure as its Datom text.
+ComposeRole and ComposeMatchedStartup. The former edit/rebuild/check/file-projection protocol is removed. A changed source under an admitted registry refuses rather than silently changing a prompt. Every refusal Curriculum answers is built from the vocabulary of signal-curriculum-nexus: `Rejected` carries a `Refusal`, and a matched startup refused answers with a typed `Refusal`, such as `RequestFault` for an invalid selection or `UnknownModule` for a missing module. Internally the registry's failures are the contract's own types: `SourceFailure` for a source that cannot be read as a registry, `IntegrityFailure` for a module held and then found changed or malformed, `RecordFailure` for a remembered flow's records, `RequestFault` for a request, and `Diagnostic` text only for what an operating system or the Datom reader reports. The curriculum CLI prints a typed failure as its Datom text.
 
 `ComposeStartup` accepts a faculty name, target harness and explicit
 SYSTEM/USER references. `ComposeMatchedStartup` uses the same registry and
@@ -64,10 +61,7 @@ name, placement and projection. The registry checks the name before
 checking the declaration's file or reserving its identity. A declaration of a kind
 in no row is reported `UnknownKind` and skipped; the registry stands. Selectors spell the configured name in
 lowercase; wire references and Markdown titles use its authored case.
-System and Prompt place modules in SYSTEM and USER respectively. A module appears as a skill to the legacy
-harnesses only when its row is `LegacyHarness` and its front matter holds
-the word of the required setting `LegacyHarnessVisibility` under its key,
-`{ visibility legacy-harness }` in `reference/legacy-harness-visibility.datom`.
+System and Prompt place modules in SYSTEM and USER respectively.
 The baseline is `reference/kinds.datom`. The daemon reads the table in
 the same configuration snapshot as the sources and front matter.
 
@@ -85,6 +79,6 @@ a reference. The header is not rendered into the body.
 
 Target conditionals and raw blocks use the existing renderer syntax. Malformed or unknown directives and unresolved {{variables}} refuse. A variable placeholder is a matched `{{` and `}}` enclosing an ASCII identifier (`[A-Za-z_][A-Za-z0-9_]*`) with optional surrounding whitespace; other brace text, including fenced JSON and incomplete delimiters, is literal; shell ${...} examples remain literal. No caller inline-variable map exists. SourceSha256 covers complete authored bytes, BodySha256 covers the original instruction slice, RenderedSha256 covers target-rendered instruction bytes, and each complete output text has its own SHA-256. No composed prompt, skill, manifest or subagent file is written by the service.
 
-Role metadata is the roles file the configuration's RolesFile names, read when Curriculum starts and when RolesFile is set or cleared: Roles names the module whose one datom fence is the model-role table (vision:model-roles:0), the Models list Flow is configured from with the variants that lead to it, the models each surface runs by name, and explicit RoleDefinition records with name, surface, model, effort, permission, description module ID, authored module references, tools and caller policy. A RoleDefinition's model is `WorkRole.<work role>`, the model the table gives that role, or `ModelName.<model>`; no model id is written in the roles file. The table and the Models list are read with every registry read, so each answer sees them as they stand (src/model_table.rs, src/serving.rs). The table is the content of the one fenced code block whose info string is `datom`, the blocks read by a CommonMark reader (pulldown-cmark), so a datom fence shown inside a longer fence or an HTML comment is not a block. A work role no model holds, or one two models claim, refuses its packets `Unheld`; a model the packet's surface does not run, or one with no id or an empty one, refuses it `Unrunnable`. A table module the registry cannot read is the registry's failure, answered `RegistryFailure.SourceFailure` as for any module. Each composition of a role writes such findings to standard error, each as its `ModelFinding` datom on one line. No prompt body or prose description is stored in that declaration. ComposeRole selects only by role name and surface and resolves every text from the same registry. It shares the startup module renderer and records rendered hashes and source provenance. It does not expand dependencies, standing context or workspace files. The reply returns text, policy and hashes, not a native subagent file. Native caller authentication and tool-dispatch enforcement remain the consumer's responsibility; returned caller policy does not authenticate a request. Role data requires a package built with the existing datom feature.
+The roles file the configuration's RolesFile names is a Roles: the module whose one datom fence is the model-role table (vision:model-roles:0), the Models list Flow is configured from with the variants that lead to it, the models each surface runs by name, and a RoleDefinition for each packet: name, surface, model, effort, permission, description module, context modules, tools and callers. A RoleDefinition's model is `WorkRole.<work role>`, the model the table gives that role, or `ModelName.<model>`; no model id is written in the roles file. ComposeRole reads the roles file, the table and the list as they stand (src/roles.rs, src/model_table.rs) and selects by role name and surface alone; a role defined twice is refused, and what a packet says of tools and callers is answered as it is written. The description is the text of the description module, without its front matter; the context is the modules the packet names, in that order, through the renderer startups use, and none of their dependencies. The reply returns text, policy and hashes, not a native subagent file; caller authentication and tool enforcement are the consumer's.
 
 The configuration, role metadata and frozen source revisions are deployment authority. A metaflow tuple in a query is context addressing, not authenticated caller identity. This source does not claim an adversarial authorization boundary beyond refusing external prompt sources.

@@ -48,7 +48,7 @@ fn field_state_is_listed_and_resolved_without_entering_startup() {
     let registry = SkillRegistry::from_context_repositories(
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-        &support::kind_configuration(),
+        &support::kinds(),
     )
     .unwrap()
     .with_front_matter(support::front_matter());

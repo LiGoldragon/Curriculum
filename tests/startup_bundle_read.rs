@@ -628,7 +628,7 @@ fn startup_deduplicates_prefixes_that_select_the_same_concrete_point() {
     let registry = SkillRegistry::from_context_repositories(
         &roots,
         &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-        &support::kind_configuration(),
+        &support::kinds(),
     )
     .unwrap()
     .with_front_matter(support::front_matter());
@@ -727,36 +727,14 @@ fn inventory_is_independent_while_startup_refuses_duplicate_execution_metadata()
 }
 
 #[test]
-fn startup_caller_is_a_role_and_domain_with_flow_word_spelling() {
+fn a_caller_is_taken_by_the_name_it_gives() {
     let temp = tempfile::tempdir().unwrap();
     let (_, registry, mut selection) = fixture(temp.path());
-    let records = temp.path().join("flows");
-    for (role, domain) in [
-        ("Design", "System"),
-        ("Operation", "CriomOS"),
-        ("AddedRole", "NexusOne"),
-    ] {
-        selection.caller_faculty = CallerFaculty {
-            faculty_role: FacultyRole(role.into()),
-            faculty_domain: FacultyDomain(domain.into()),
-        };
-        assert!(startup::compose(&registry, &records, &selection).is_ok());
-    }
-    for (role, domain) in [
-        ("design", "System"),
-        ("Design", "system"),
-        ("", "System"),
-        ("Design", "Ethos-One"),
-    ] {
-        selection.caller_faculty = CallerFaculty {
-            faculty_role: FacultyRole(role.into()),
-            faculty_domain: FacultyDomain(domain.into()),
-        };
-        assert_eq!(
-            startup::compose(&registry, &records, &selection).unwrap_err(),
-            Refusal::RequestFault(RequestFault::InvalidCallerFaculty)
-        );
-    }
+    selection.caller_faculty = CallerFaculty {
+        faculty_role: FacultyRole("Code".into()),
+        faculty_domain: FacultyDomain("test".into()),
+    };
+    assert!(startup::compose(&registry, &temp.path().join("flows"), &selection).is_ok());
 }
 
 // The fixture reads declarations, which a build without the datom feature cannot.

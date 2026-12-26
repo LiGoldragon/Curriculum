@@ -7,9 +7,7 @@
 //! the context repositories as they stand; bringing those up to date is
 //! somebody else's work.
 
-#[cfg(feature = "datom")]
-pub mod client;
-mod faculty;
+pub mod datom;
 pub mod generated;
 pub mod model_table;
 pub mod registry;
@@ -33,12 +31,8 @@ pub mod store;
 #[cfg(feature = "text")]
 pub mod translating;
 
-#[cfg(feature = "datom")]
 pub mod projection;
-#[cfg(feature = "datom")]
 mod projection_types;
-#[cfg(feature = "watch")]
-pub mod projection_watch;
 
 mod matched_startup;
 pub use matched_startup::compose as compose_matched_startup;

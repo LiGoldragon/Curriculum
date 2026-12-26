@@ -8,19 +8,18 @@ use std::{
     time::Duration,
 };
 
-use datom_codec::Potential;
 use nexus_exchange::ExchangeError;
 use nexus_querying::{ExchangeFollowing as _, Patience, Querying as _, QueryingConnection};
 use sha2::{Digest, Sha256};
 use signal::FrameCapacity;
 use signal_curriculum_nexus::{
-    Effort, Input, Output as CurriculumOutput, Permission, Refusal, RoleComposition, RoleSelection,
-    RoleTools, SourceRelativePath, Surface,
+    Diagnostic, Effort, Input, Output as CurriculumOutput, Permission, Refusal, RoleComposition,
+    RoleSelection, RoleTools, SourceRelativePath, Surface,
 };
 use thiserror::Error;
 
 use crate::{
-    client::{BudgetedActualizing, ClientError, DatomFaulting, PresentsOutput},
+    datom,
     projection_types::{
         GeneratedRoleOutputs, GeneratedRoleProvenance, ModuleIdentityText, ProjectionOutput,
         RoleOutputPath, RoleOutputProvenance, RoleOutputSha256, RoleProjection,
@@ -31,8 +30,10 @@ use crate::{
 
 #[derive(Debug, Error)]
 enum Error {
-    #[error(transparent)]
-    Client(#[from] ClientError),
+    #[error("one datom is expected, a RoleProjectionConfiguration")]
+    Arguments,
+    #[error("the RoleProjectionConfiguration cannot be read: {}", .0.0)]
+    Unreadable(Diagnostic),
     #[error("cannot connect to Curriculum at {0}: {1}")]
     Connect(PathBuf, io::Error),
     #[error("the exchange with Curriculum failed: {0:?}")]
@@ -41,7 +42,7 @@ enum Error {
     Unanswered,
     #[error("the exchange timeout must be positive milliseconds")]
     Timeout,
-    #[error("role composition was refused: {}", .0.datom_text())]
+    #[error("role composition was refused: {}", datom::written(.0))]
     RoleRejected(Refusal),
     #[error("Curriculum returned a different role, surface or reply")]
     RoleMismatch,
@@ -61,8 +62,8 @@ pub(crate) enum OutputError {
     Write(PathBuf, io::Error),
     #[error("read-back differs at {0}")]
     Different(PathBuf),
-    #[error(transparent)]
-    Inventory(ClientError),
+    #[error("the list of generated roles cannot be read: {}", .0.0)]
+    Inventory(Diagnostic),
     #[error("invalid module identity in role provenance: {}", .0.0)]
     Identity(SourceRelativePath),
 }
@@ -82,11 +83,10 @@ impl<CallError> From<OutputError> for ProjectionProblem<CallError> {
 pub fn run(args: impl IntoIterator<Item = String>) -> (std::process::ExitCode, String) {
     let arguments: Vec<_> = args.into_iter().collect();
     let result = match arguments.as_slice() {
-        [argument] => Potential::<RoleProjectionConfiguration>::from(argument.as_str())
-            .actualize_with_limit(1_048_576)
-            .map_err(|error| Error::Client(error.datom_fault()))
+        [argument] => datom::read::<RoleProjectionConfiguration>(argument)
+            .map_err(Error::Unreadable)
             .and_then(project),
-        _ => Err(ClientError::Arguments.into()),
+        _ => Err(Error::Arguments),
     };
     let (status, output) = match result {
         Ok(count) => (
@@ -98,7 +98,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> (std::process::ExitCode, S
             ProjectionOutput::ProjectionRejected(error.to_string()),
         ),
     };
-    (status, output.datom_text())
+    (status, datom::written(&output))
 }
 
 const INVENTORY: &str = "skills/generated-role-outputs.datom";
@@ -251,14 +251,18 @@ pub(crate) fn project_roles<CallError>(
     let inventory = GeneratedRoleOutputs {
         role_output_path_vector: current.clone(),
     };
-    atomic_write(workspace, Path::new(INVENTORY), &inventory.datom_text())?;
+    atomic_write(workspace, Path::new(INVENTORY), &datom::written(&inventory))?;
     let provenance = GeneratedRoleProvenance {
         role_output_provenance_vector: outputs
             .iter()
             .map(|output| output.provenance.clone())
             .collect(),
     };
-    atomic_write(workspace, Path::new(PROVENANCE), &provenance.datom_text())?;
+    atomic_write(
+        workspace,
+        Path::new(PROVENANCE),
+        &datom::written(&provenance),
+    )?;
     read_inventory(workspace).and_then(|read| {
         if read == current {
             Ok(())
@@ -375,9 +379,7 @@ fn read_inventory(workspace: &Path) -> Result<Vec<RoleOutputPath>, OutputError> 
     }
     let source =
         fs::read_to_string(&path).map_err(|error| OutputError::Read(path.clone(), error))?;
-    let outputs = Potential::<GeneratedRoleOutputs>::from(source)
-        .actualize_with_limit(1_048_576)
-        .map_err(|error| OutputError::Inventory(error.datom_fault()))?;
+    let outputs = datom::read::<GeneratedRoleOutputs>(&source).map_err(OutputError::Inventory)?;
     Ok(outputs.role_output_path_vector)
 }
 

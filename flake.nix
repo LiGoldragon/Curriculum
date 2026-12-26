@@ -10,19 +10,12 @@
     { self, base }:
     base.lib.workspaceOutputs {
       cargoNix = ./Cargo.nix;
-      # Curriculum reads its sources' declarations, its roles and its
-      # requests as datom; check its text lanes and workspace watcher too.
-      memberChecks = { check, pkgs, ... }: {
-        curriculum = (check "curriculum" [
+      # The tests of its text lanes, the pair and the CLIs among them.
+      memberChecks = { check, ... }: {
+        curriculum = check "curriculum" [
           "default"
-          "datom"
           "text"
-          "watch"
-        ]).overrideAttrs (old: {
-          nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [
-            pkgs.gitMinimal
-          ];
-        });
+        ];
       };
 
       extraChecks =
@@ -57,9 +50,7 @@
           '';
           doc = doc "curriculum" [
             "default"
-            "datom"
             "text"
-            "watch"
           ] [ "-D" "warnings" ];
         };
     };

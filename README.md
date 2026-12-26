@@ -21,14 +21,10 @@ contract is kept if it is set, and nothing runs it. A declaration that puts
 no module in the registry is written to standard error by each read.
 
 Configure the module kinds with the `Kinds` setting. Each row names the
-kind, its startup placement (`System` or `Prompt`) and whether its modules
-may appear as skills to the legacy harnesses (`LegacyHarness` or `Never`).
-The `LegacyHarnessVisibility` setting names the front matter key and word
-that make such a module appear: `{ visibility legacy-harness }`. Replace
-either through `curriculum-meta` while running. The supplied settings are
-`reference/kinds.datom` and `reference/legacy-harness-visibility.datom`;
-pass both paths first, in that order, to `curriculum-context-export` for
-both directory export and offline requests.
+kind and its startup placement (`System` or `Prompt`); the supplied table is
+`reference/kinds.datom`. The third word of a row, and the
+`LegacyHarnessVisibility` setting, are of the meta contract alone: they are
+kept as they are set, and nothing uses them.
 
 A concrete module is identified by `kind:topic:V.S.R`. In `modules.datom`,
 declare its source at `kind/topic/V.S.R.md`, with one directory per topic
@@ -69,7 +65,7 @@ The Nexus accepts no caller-selected context file or inline prompt, and performs
 `{ /path/to/curriculum.sock 10000 /path/to/workspace [ { { read-trivial CodexAgent } .codex/agents/read-trivial.toml } ] }`:
 the public socket, the exchange timeout in milliseconds, the workspace and
 the projections.
-Build it with the `datom` feature. It requests each `ComposeRole` over the
+It requests each `ComposeRole` over the
 Nexus's public socket, greeted with the contract's digest, then writes the configured role
 packets and their inventory and provenance under `skills/`. The request
 provides the full set of destinations owned by the projector; omitted
@@ -82,53 +78,6 @@ refusal leaves the workspace untouched and is reported in the
 reply. A successful run returns `RolesProjected.<count>`, the packets
 furnished.
 
-## Workspace candidates from belief changes
-
-Build `curriculum-watch` with the `watch` feature on Linux. It takes one
-Datom: the Git executable, the typed Psyche/Mind/Field checkout triple,
-the kinds, visibility, front-matter and roles files, an existing candidate
-parent and an existing sibling staging directory on the same filesystem,
-and the same role destinations as `curriculum-project`. Destinations are
-checked against each other and against the output layout at startup.
-
-```datom
-{ /path/to/git
-  { { { /path/to/psyche refs/heads/main } }
-    { { /path/to/mind refs/heads/main } }
-    { { /path/to/field refs/heads/main } } }
-  /path/to/kinds.datom /path/to/legacy-harness-visibility.datom
-  /path/to/front-matter.datom /path/to/roles.datom /path/to/candidates /path/to/staging
-  [ { { read-trivial CodexAgent } .codex/agents/read-trivial.toml } ] }
-```
-
-`Watching` reports that the refs are watched and the baseline is known.
-Git supplies the layout for normal and linked checkouts; only Git's files
-ref storage is watched. Unsupported layouts are reported, not treated as
-ready. Startup, working-tree edits, and changes to other branches cause no
-projection. Native rename summaries do not repeat the wake from their
-component notices. Ready notices are coalesced before reading a cohort;
-moving a ref backward is a change too. A missing ref or checkout is reported. The
-watcher can attach again when a replaced checkout returns.
-
-The watcher reads the committed blobs, without worktree or Git archive
-filters, and uses one registry for both the role packets and the skills.
-It writes both under the declared staging directory, syncs the files and
-directories, and renames the staged tree under the candidate parent with a
-name led by the three revisions. It syncs both parents before announcing
-`CandidateWritten.{ <directory> { <psyche-revision> <mind-revision> <field-revision> } <role-count> }`.
-A stopped watcher's leftover staging entries are reported as
-`StagingLeftover.<path>` at startup and left for the operator. They are
-never candidates. `WatchRefusal` carries a typed reason. A cohort
-already written or refused by its committed inputs is not attempted again
-on duplicate notices. Settled causes include invalid declarations and
-conflicting output paths; I/O failures leave the attempt
-unsettled; another native ref notification can retry that cohort.
-The process neither refreshes the checkouts nor polls.
-
-The watcher does not promote candidates or write a live workspace. The
-operator owns the candidate parent and the retention of completed
-candidates. Stop the watcher through its process supervisor.
-
 ## Role packet models
 
 A packet's model comes from the model-role table when it names a work role,
@@ -139,10 +88,10 @@ model's id is read from the Models list Flow is configured from, the file the
 roles file names with the variants its list sits under,
 `{ /path/to/models.datom [ Configure Models ] }`. The roles file names the
 models each surface runs, by name; Pi runs none, so its packets are refused.
-The table and the list are read with every registry read. The table is the content of the one fenced code block whose info
+The roles file, the table and the list are read for each composition of a
+role. The table is the content of the one fenced code block whose info
 string is `datom`, as a CommonMark reader finds the blocks; a datom fence
-shown inside another block or an HTML comment is not one. A model listed
-with an empty id has no id. What keeps a packet from its model is written
-to standard error by each composition of a role, as its `ModelFinding`
-datom, and the packet is refused `Unheld` or `Unrunnable`; it is never given another model. A module file the registry
-cannot read is the registry's own failure, and refuses every input as before.
+shown inside another block or an HTML comment is not one. A work role no
+model holds, or two do, is refused `Unheld`; a model the surface does not
+run, or that has no one id, `Unrunnable`; a file that cannot be read is
+refused with its path. No packet is given another model.

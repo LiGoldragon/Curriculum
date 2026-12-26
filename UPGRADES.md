@@ -4,9 +4,8 @@ The deployable is one package built with the `text` feature: the Nexus
 `curriculum-nexus`, its translator `curriculum-translator`, the pair
 launcher `curriculum-pair` that starts the two together, the CLIs
 `curriculum` and `curriculum-meta`, the deployment compiler
-`curriculum-compile-deployment`, and the offline tools `curriculum-project`
-and `curriculum-context-export`. The pair reads
-nothing from the environment: the place and the admission are the
+`curriculum-compile-deployment`, and the offline tool
+`curriculum-project`. The pair reads nothing from the environment: the place and the admission are the
 launcher's arguments, and every setting is the configuration's.
 
 The service runs `curriculum-pair '<Place>' <nexus-executable>
@@ -22,9 +21,7 @@ The deployer writes the place's settings as a datom vector of
 meta-signal-curriculum-nexus `Set`s, compiles it with
 `curriculum-compile-deployment < settings.datom > <state>/curriculum.deployment`,
 and starts the pair. The settings are `PsycheRepository`, `MindContext`,
-`FieldContext`, `RecordsDirectory`, `FrontMatter`, `Kinds` and
-`LegacyHarnessVisibility`,
-which make the configuration Ready, and the optional `RolesFile`.
+`FieldContext`, `RecordsDirectory`, `FrontMatter` and `Kinds`, which make the configuration Ready, and the optional `RolesFile`.
 
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
@@ -461,6 +458,22 @@ Matrix that holds it is still read. The service needs no network and no
 `curriculum-publication` is gone; no unit ran it. CriomOS still has a module
 and a check that name it, `git-publication` and `git-publication-delivery`:
 they go when CriomOS takes this version.
+
+## 0.8.2: no watcher, no export; roles read as they are asked for
+
+`curriculum-watch` and `curriculum-context-export` are gone, with the
+feature `watch`; nothing ran them. `LegacyHarnessVisibility` is no longer
+among the settings that make the configuration Ready, and one that is set is
+kept and unused. The feature `datom` is always on.
+
+The roles file is read for each composition of a role: a change to it is in
+the next answer, and it need not be set again. A role's description is the
+text of its description module alone; the module's own `description`, "Role
+selection description.", no longer stands before it. A roles file is not
+checked as a whole: a tool's name is taken as it is written.
+
+A caller of a startup is taken by whatever name it gives, so a word added to
+a Flow address, `{ Code test }`, is taken.
 
 ## 0.7.0 — prepared for Flow turnover
 

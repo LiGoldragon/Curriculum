@@ -67,13 +67,9 @@ fn roots_that_overlap_or_cannot_be_resolved_are_refused_by_the_root() {
     let roots = [sources.roots[0].clone(), nested, sources.roots[2].clone()];
     assert_eq!(
         fault_at(
-            SkillRegistry::from_context_repositories(
-                &roots,
-                &revisions,
-                &support::kind_configuration()
-            )
-            .err()
-            .unwrap(),
+            SkillRegistry::from_context_repositories(&roots, &revisions, &support::kinds())
+                .err()
+                .unwrap(),
             Path::new("psyche")
         ),
         SourceFault::OverlappingRoots
@@ -86,13 +82,9 @@ fn roots_that_overlap_or_cannot_be_resolved_are_refused_by_the_root() {
     ];
     assert!(matches!(
         fault_at(
-            SkillRegistry::from_context_repositories(
-                &roots,
-                &revisions,
-                &support::kind_configuration()
-            )
-            .err()
-            .unwrap(),
+            SkillRegistry::from_context_repositories(&roots, &revisions, &support::kinds())
+                .err()
+                .unwrap(),
             Path::new("absent")
         ),
         SourceFault::Unreadable(Diagnostic(_))
@@ -101,13 +93,9 @@ fn roots_that_overlap_or_cannot_be_resolved_are_refused_by_the_root() {
     let revisions = ["abc".to_owned(), REVISION.to_owned(), REVISION.to_owned()];
     assert_eq!(
         fault_at(
-            SkillRegistry::from_context_repositories(
-                &sources.roots,
-                &revisions,
-                &support::kind_configuration()
-            )
-            .err()
-            .unwrap(),
+            SkillRegistry::from_context_repositories(&sources.roots, &revisions, &support::kinds())
+                .err()
+                .unwrap(),
             Path::new("psyche")
         ),
         SourceFault::InvalidRevision

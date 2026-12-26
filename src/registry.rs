@@ -1,13 +1,10 @@
 //! The sole authored module registry: three server-configured repository roots, each holding the modules its modules.datom declares.
-#[cfg(feature = "datom")]
 use crate::generated::ModuleDeclarations;
 use crate::generated::{DeclaredNumber, ModuleDeclaration};
 use crate::startup_metadata::{
     declared_placement, description, framed_source, instructions, sha256,
 };
-use meta_signal_curriculum_nexus::{
-    FrontMatterRule, KindDeclaration, LegacyHarnessVisibility_Data, Placement, Projection,
-};
+use meta_signal_curriculum_nexus::{FrontMatterRule, KindDeclaration, Placement};
 use signal_curriculum_nexus::{
     BodySha256, DeclaredPlacement, Diagnostic, FrontmatterFault, IntegrityFailure, Module,
     ModuleFault, ModuleFile, ModuleIdentity, ModuleKind, ModuleReference, ModuleSelector,
@@ -20,9 +17,6 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
 };
-
-#[cfg(feature = "datom")]
-pub mod offline;
 
 /// The file at a source's root that declares the modules the source holds.
 pub const DECLARATIONS_FILE: &str = "modules.datom";
@@ -218,7 +212,6 @@ pub struct SkillEntry {
     pub body: String,
     pub dependencies: Vec<String>,
     pub(crate) placement: signal_curriculum_nexus::StartupPlacement,
-    projectable: bool,
 }
 impl SkillEntry {
     /// A fault of this module, as the integrity failure that names it.
@@ -516,46 +509,10 @@ pub fn valid_id(value: &str, kinds: &[KindDeclaration]) -> bool {
 pub fn valid_reference(value: &str, kinds: &[KindDeclaration]) -> bool {
     ParsedReference::read(value, kinds).is_some()
 }
-/// What Curriculum is configured to know of module kinds: the rows of the
-/// kind table, and the front matter key and word that let a module of a
-/// LegacyHarness kind appear as a skill to the legacy harnesses.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct KindConfiguration {
-    pub kinds: Vec<KindDeclaration>,
-    pub legacy_harness_visibility: LegacyHarnessVisibility_Data,
-}
-
-impl KindConfiguration {
-    /// Whether a module of this row, with this front matter header, appears
-    /// as a skill to the legacy harnesses: its row says LegacyHarness and its
-    /// header holds the configured word under the configured key.
-    fn legacy_harness_visible(
-        &self,
-        row: &KindDeclaration,
-        header: &str,
-    ) -> Result<bool, FrontmatterFault> {
-        let LegacyHarnessVisibility_Data {
-            front_matter_key,
-            front_matter_word,
-        } = &self.legacy_harness_visibility;
-        let mut values = header.lines().filter_map(|line| {
-            line.split_once(':')
-                .filter(|(key, _)| *key == front_matter_key.0)
-                .map(|(_, value)| value.trim())
-        });
-        let value = values.next();
-        if values.next().is_some() {
-            return Err(FrontmatterFault::DuplicateVisibility);
-        }
-        Ok(row.projection == Projection::LegacyHarness
-            && value == Some(front_matter_word.0.as_str()))
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceConfiguration {
     pub roots: [PathBuf; 3],
-    pub kind_configuration: KindConfiguration,
+    pub kinds: Vec<KindDeclaration>,
 }
 /// The sources a registry is read from: the three context repositories.
 impl SourceConfiguration {
@@ -567,7 +524,7 @@ impl SourceConfiguration {
             .map(|root| repository_revision(root))
             .collect::<Result<Vec<_>, _>>()?;
         let revisions: [String; 3] = revisions.try_into().expect("three source roots");
-        SkillRegistry::from_context_repositories(&self.roots, &revisions, &self.kind_configuration)
+        SkillRegistry::from_context_repositories(&self.roots, &revisions, &self.kinds)
     }
 }
 
@@ -621,9 +578,8 @@ impl SkillRegistry {
     pub fn from_context_repositories(
         input: &[PathBuf; 3],
         revisions: &[String; 3],
-        kind_configuration: &KindConfiguration,
+        kinds: &[KindDeclaration],
     ) -> Result<Self, SourceFailure> {
-        let kinds = kind_configuration.kinds.as_slice();
         let roots = [
             canonical(&input[0])?,
             canonical(&input[1])?,
@@ -686,14 +642,7 @@ impl SkillRegistry {
             let name = declaration
                 .declared_identity()
                 .expect("every declaration's identity was spelled above");
-            if let Err(failure) = admit(
-                root,
-                declaration,
-                row,
-                kind_configuration,
-                &mut entries,
-                &mut reports,
-            ) {
+            if let Err(failure) = admit(root, declaration, row, kinds, &mut entries, &mut reports) {
                 reports.push(DeclarationReport {
                     declarations: root.join(DECLARATIONS_FILE),
                     name,
@@ -968,7 +917,7 @@ impl SkillRegistry {
     }
 }
 
-#[cfg(all(test, feature = "datom"))]
+#[cfg(test)]
 impl SkillRegistry {
     /// The registry after its sources changed under it: the entry is no longer held.
     pub(crate) fn drop_entry(&mut self, name: &str) {
@@ -1007,498 +956,11 @@ impl ExpandsSkills for SkillRegistry {
     }
 }
 
-/// Projects the authoritative registry into plain harness skill directories.
-/// All source text comes from the resolved registry; this code never scans a
-/// second skill repository or follows generated symlinks.
-pub mod workspace {
-    use super::{Diagnosing, NamesSourcePath, ResolvedSkill, SkillRegistry, sha256};
-    use crate::generated::{
-        DeploymentDestination, ProjectionCandidate, PublishedContentDigest,
-        PublishedInventoryDigest, RendererVersion, RepositoryRevision, SkillDirectory,
-    };
-    use signal_curriculum_nexus::{
-        Diagnostic, IntegrityFailure, RepositoryName, SourcePath, SourceRevision, Target,
-        TemplateFault,
-    };
-    use std::{
-        collections::BTreeMap,
-        fs,
-        io::Write,
-        path::{Component, Path, PathBuf},
-        sync::atomic::{AtomicU64, Ordering},
-    };
-
-    /// Why a projection into a workspace was refused.
-    #[derive(Clone, Debug, Eq, PartialEq)]
-    pub enum WorkspaceFailure {
-        /// A module the projection holds could not be described.
-        Held(IntegrityFailure),
-        /// A module's target conditionals do not close or nest, at a line of its source.
-        Template {
-            path: SourcePath,
-            line: usize,
-            fault: TemplateFault,
-        },
-        /// The operating system refused a read or a write at this path.
-        Unwritable(SourcePath, Diagnostic),
-        /// An output path leaves the workspace.
-        EscapesRoot(SourcePath),
-        /// An output path crosses a symlink.
-        CrossesSymlink(SourcePath),
-        /// A parent of an output path is not a directory.
-        ParentNotDirectory(SourcePath),
-        /// No free name for an atomic write was found beside this output.
-        NoAtomicName(SourcePath),
-    }
-
-    /// The refusal of the operating system at a path.
-    fn unwritable(path: &Path) -> impl FnOnce(std::io::Error) -> WorkspaceFailure + '_ {
-        move |error| WorkspaceFailure::Unwritable(path.source_path(), error.diagnostic())
-    }
-
-    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    pub const RENDERER_VERSION: &str = "curriculum-workspace-projector-v2";
-    const INVENTORY: &str = "modules";
-
-    /// Every directory a projection writes each module into.
-    const SKILL_DIRECTORIES: [SkillDirectory; 4] = [
-        SkillDirectory::Claude,
-        SkillDirectory::Agents,
-        SkillDirectory::Pi,
-        SkillDirectory::OpenCode,
-    ];
-
-    /// A skill directory sits at its path under the workspace, and the
-    /// harness reading it is the target its modules are rendered for.
-    trait PlacesSkills {
-        fn path(&self) -> &'static str;
-        fn target(&self) -> Target;
-    }
-
-    impl PlacesSkills for SkillDirectory {
-        fn path(&self) -> &'static str {
-            match self {
-                SkillDirectory::Claude => ".claude/skills",
-                SkillDirectory::Agents => ".agents/skills",
-                SkillDirectory::Codex => ".codex/skills",
-                SkillDirectory::Pi => ".pi/skills",
-                SkillDirectory::OpenCode => ".opencode/skills",
-            }
-        }
-
-        fn target(&self) -> Target {
-            match self {
-                SkillDirectory::Claude => Target::Claude,
-                SkillDirectory::Agents | SkillDirectory::Codex => Target::Codex,
-                SkillDirectory::Pi => Target::Pi,
-                SkillDirectory::OpenCode => Target::OpenCode,
-            }
-        }
-    }
-
-    /// A module's whole source, frontmatter included, rendered for a target.
-    trait RendersSkill {
-        fn render(&self, skill: &ResolvedSkill) -> Result<String, WorkspaceFailure>;
-    }
-
-    impl RendersSkill for Target {
-        fn render(&self, skill: &ResolvedSkill) -> Result<String, WorkspaceFailure> {
-            let mut rendered = String::new();
-            let mut branches = Vec::<(bool, bool)>::new();
-            let mut raw = false;
-
-            for (index, line) in skill.body.split_inclusive('\n').enumerate() {
-                let line_number = index + 1;
-                let directive = line.trim();
-                if raw {
-                    if directive == "{% endraw %}" {
-                        raw = false;
-                    } else if branches.iter().all(|(selected, _)| *selected) {
-                        rendered.push_str(line);
-                    }
-                    continue;
-                }
-
-                let selected = match directive {
-                    "{% if claude %}" => Some(*self == Target::Claude),
-                    "{% if codex %}" => Some(*self == Target::Codex),
-                    "{% if opencode %}" => Some(*self == Target::OpenCode),
-                    "{% if pi %}" => Some(*self == Target::Pi),
-                    "{% raw %}" => {
-                        raw = true;
-                        continue;
-                    }
-                    "{% endraw %}" => {
-                        return Err(WorkspaceFailure::Template {
-                            path: skill.path.source_path(),
-                            line: line_number,
-                            fault: TemplateFault::UnsupportedDirective,
-                        });
-                    }
-                    "{% else %}" => {
-                        let Some((selected, saw_else)) = branches.last_mut() else {
-                            return Err(WorkspaceFailure::Template {
-                                path: skill.path.source_path(),
-                                line: line_number,
-                                fault: TemplateFault::ElseWithoutCondition,
-                            });
-                        };
-                        if *saw_else {
-                            return Err(WorkspaceFailure::Template {
-                                path: skill.path.source_path(),
-                                line: line_number,
-                                fault: TemplateFault::DuplicateElse,
-                            });
-                        }
-                        *selected = !*selected;
-                        *saw_else = true;
-                        continue;
-                    }
-                    "{% endif %}" => {
-                        if branches.pop().is_none() {
-                            return Err(WorkspaceFailure::Template {
-                                path: skill.path.source_path(),
-                                line: line_number,
-                                fault: TemplateFault::EndifWithoutCondition,
-                            });
-                        }
-                        continue;
-                    }
-                    _ => None,
-                };
-                if let Some(selected) = selected {
-                    branches.push((selected, false));
-                    continue;
-                }
-                if branches.iter().all(|(selected, _)| *selected) {
-                    if *self == Target::Claude && directive == "user-only: true" {
-                        rendered.push_str("disable-model-invocation: true\n");
-                    } else {
-                        rendered.push_str(line);
-                    }
-                }
-            }
-
-            if !branches.is_empty() || raw {
-                return Err(WorkspaceFailure::Template {
-                    path: skill.path.source_path(),
-                    line: skill.body.lines().count(),
-                    fault: TemplateFault::Unterminated,
-                });
-            }
-            if *self == Target::OpenCode {
-                let name = format!("name: {}\n", skill.name);
-                rendered = match rendered.strip_prefix("---\n") {
-                    Some(rest) => format!("---\n{name}{rest}"),
-                    None => format!("---\n{name}---\n{rendered}"),
-                };
-            }
-            Ok(rendered)
-        }
-    }
-
-    pub struct WorkspaceProjector {
-        root: PathBuf,
-    }
-
-    impl WorkspaceProjector {
-        #[cfg(feature = "watch")]
-        pub(crate) fn reserves_file(relative: &Path) -> bool {
-            let inventory = Path::new(INVENTORY);
-            relative.starts_with(inventory)
-                || inventory.starts_with(relative)
-                || SKILL_DIRECTORIES.iter().any(|directory| {
-                    let skills = Path::new(directory.path());
-                    skills.starts_with(relative) || relative.starts_with(skills)
-                })
-        }
-
-        pub fn new(root: impl Into<PathBuf>) -> Self {
-            Self { root: root.into() }
-        }
-
-        pub fn write(&self, registry: &SkillRegistry) -> Result<(), WorkspaceFailure> {
-            self.project(registry).map(|_| ())
-        }
-
-        pub fn project(
-            &self,
-            registry: &SkillRegistry,
-        ) -> Result<ProjectionCandidate, WorkspaceFailure> {
-            fs::create_dir_all(&self.root).map_err(unwritable(&self.root))?;
-            let skills = registry
-                .entries
-                .values()
-                .filter(|skill| skill.projectable)
-                .cloned()
-                .collect::<Vec<_>>();
-            let ids = skills
-                .iter()
-                .map(|skill| skill.name.clone())
-                .collect::<Vec<_>>();
-            let modules = skills
-                .iter()
-                .map(|skill| registry.describe(skill).map_err(WorkspaceFailure::Held))
-                .collect::<Result<Vec<_>, _>>()?;
-            let mut outputs = BTreeMap::<PathBuf, String>::new();
-            for directory in &SKILL_DIRECTORIES {
-                self.remove_stale(directory, &ids)?;
-            }
-            // Retire the duplicate Codex surface only where our prior
-            // inventory proves ownership. Leave unrelated entries in place.
-            self.remove_stale(&SkillDirectory::Codex, &[])?;
-            if self.safe(Path::new(INVENTORY))?.is_file() {
-                let root = self.safe(Path::new(SkillDirectory::Codex.path()))?;
-                match fs::remove_dir(&root) {
-                    Ok(()) => (),
-                    Err(error)
-                        if matches!(
-                            error.kind(),
-                            std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty
-                        ) => {}
-                    Err(error) => return Err(unwritable(&root)(error)),
-                }
-            }
-            for skill in &skills {
-                for directory in &SKILL_DIRECTORIES {
-                    let relative = Path::new(directory.path())
-                        .join(&skill.name)
-                        .join("SKILL.md");
-                    outputs.insert(relative, directory.target().render(skill)?);
-                }
-                if user_only(&skill.body) {
-                    for directory in SKILL_DIRECTORIES
-                        .iter()
-                        .filter(|directory| directory.target() == Target::Codex)
-                    {
-                        outputs.insert(
-                            Path::new(directory.path())
-                                .join(&skill.name)
-                                .join("agents/openai.yaml"),
-                            "policy:\n  allow_implicit_invocation: false\n".into(),
-                        );
-                    }
-                }
-            }
-            let inventory = skills
-                .iter()
-                .zip(&modules)
-                .map(|(skill, module)| {
-                    format!(
-                        "{} {} {}\n",
-                        skill.name, module.source_revision.0, module.source_relative_path.0
-                    )
-                })
-                .collect::<String>();
-            outputs.insert(PathBuf::from(INVENTORY), inventory.clone());
-            let mut content_manifest = String::new();
-            for (relative, contents) in &outputs {
-                content_manifest.push_str(&format!(
-                    "{} {}\n",
-                    relative.to_string_lossy(),
-                    sha256(contents.as_bytes())
-                ));
-            }
-            for (relative, contents) in &outputs {
-                let path = self.safe(relative)?;
-                let parent = path.parent().expect("skill output parent");
-                fs::create_dir_all(parent).map_err(unwritable(parent))?;
-                write_atomic(&path, contents.clone())?;
-            }
-            let destination = fs::canonicalize(&self.root).map_err(unwritable(&self.root))?;
-            let repositories = registry
-                .roots
-                .iter()
-                .zip(registry.revisions.iter())
-                .enumerate()
-                .map(|(index, (_root, revision))| RepositoryRevision {
-                    repository_name: RepositoryName(
-                        ["psyche-context", "mind-context", "field-context"][index].into(),
-                    ),
-                    source_revision: SourceRevision(revision.clone()),
-                })
-                .collect();
-            Ok(ProjectionCandidate {
-                deployment_destination: DeploymentDestination(
-                    destination.to_string_lossy().into_owned(),
-                ),
-                repository_revision_vector: repositories,
-                published_inventory_digest: PublishedInventoryDigest(sha256(inventory.as_bytes())),
-                published_content_digest: PublishedContentDigest(sha256(
-                    content_manifest.as_bytes(),
-                )),
-                renderer_version: RendererVersion(RENDERER_VERSION.into()),
-            })
-        }
-
-        fn remove_stale(
-            &self,
-            directory: &SkillDirectory,
-            current: &[String],
-        ) -> Result<(), WorkspaceFailure> {
-            // A prior inventory is the ownership receipt. Without one, existing
-            // directories may belong to the user and are left untouched.
-            let inventory = self.safe(Path::new("modules"))?;
-            let previous = match fs::read_to_string(&inventory) {
-                Ok(text) => text
-                    .lines()
-                    .filter_map(|line| line.split_whitespace().next().map(str::to_owned))
-                    .collect::<Vec<_>>(),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                Err(error) => return Err(unwritable(&inventory)(error)),
-            };
-            let surface = self.safe(Path::new(directory.path()))?;
-            let entries = match fs::read_dir(&surface) {
-                Ok(entries) => entries,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                Err(e) => return Err(unwritable(&surface)(e)),
-            };
-            for entry in entries {
-                let entry = entry.map_err(unwritable(&surface))?;
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let path = entry.path();
-                let metadata = fs::symlink_metadata(&path).map_err(unwritable(&path))?;
-                if previous.iter().any(|id| id == &name)
-                    && !current.iter().any(|id| id == &name)
-                    && !metadata.file_type().is_symlink()
-                    && metadata.is_dir()
-                {
-                    for generated in ["SKILL.md", "agents/openai.yaml"] {
-                        // A receipt for the module is not title to arbitrary
-                        // files sharing its directory.
-                        let file =
-                            self.safe(&Path::new(directory.path()).join(&name).join(generated))?;
-                        match fs::remove_file(&file) {
-                            Ok(()) => (),
-                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                            Err(error) => return Err(unwritable(&file)(error)),
-                        }
-                    }
-                    for empty in [path.join("agents"), path] {
-                        match fs::remove_dir(&empty) {
-                            Ok(()) => (),
-                            Err(error)
-                                if matches!(
-                                    error.kind(),
-                                    std::io::ErrorKind::NotFound
-                                        | std::io::ErrorKind::DirectoryNotEmpty
-                                ) => {}
-                            Err(error) => return Err(unwritable(&empty)(error)),
-                        }
-                    }
-                }
-            }
-            Ok(())
-        }
-
-        fn safe(&self, relative: &Path) -> Result<PathBuf, WorkspaceFailure> {
-            if relative.is_absolute()
-                || relative
-                    .components()
-                    .any(|component| !matches!(component, Component::Normal(_)))
-            {
-                return Err(WorkspaceFailure::EscapesRoot(relative.source_path()));
-            }
-            let root = fs::canonicalize(&self.root).map_err(unwritable(&self.root))?;
-            let components = relative.components().collect::<Vec<_>>();
-            let mut path = root;
-            for (index, component) in components.iter().enumerate() {
-                path.push(component.as_os_str());
-                match fs::symlink_metadata(&path) {
-                    Ok(metadata) if metadata.file_type().is_symlink() => {
-                        return Err(WorkspaceFailure::CrossesSymlink(path.source_path()));
-                    }
-                    Ok(metadata) if index + 1 < components.len() && !metadata.is_dir() => {
-                        return Err(WorkspaceFailure::ParentNotDirectory(path.source_path()));
-                    }
-                    Ok(_) => (),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                    Err(error) => return Err(unwritable(&path)(error)),
-                }
-            }
-            Ok(path)
-        }
-    }
-
-    fn write_atomic(path: &Path, contents: String) -> Result<(), WorkspaceFailure> {
-        let parent = path.parent().expect("workspace output parent");
-        let mut temporary = None;
-        for _ in 0..16 {
-            let serial = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-            let candidate = parent.join(format!(".curriculum-{}-{serial}.tmp", std::process::id()));
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&candidate)
-            {
-                Ok(mut file) => {
-                    if let Err(error) = file.write_all(contents.as_bytes()) {
-                        let _ = fs::remove_file(&candidate);
-                        return Err(unwritable(&candidate)(error));
-                    }
-                    if let Err(error) = fs::rename(&candidate, path) {
-                        let _ = fs::remove_file(&candidate);
-                        return Err(unwritable(path)(error));
-                    }
-                    temporary = Some(());
-                    break;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(unwritable(&candidate)(error)),
-            }
-        }
-        if temporary.is_none() {
-            return Err(WorkspaceFailure::NoAtomicName(path.source_path()));
-        }
-        Ok(())
-    }
-
-    fn user_only(body: &str) -> bool {
-        body.strip_prefix("---\n")
-            .and_then(|body| body.split_once("\n---\n"))
-            .is_some_and(|(frontmatter, _)| {
-                frontmatter
-                    .lines()
-                    .any(|line| line.trim() == "user-only: true")
-            })
-    }
-}
 /// Reads the declarations of the source at this root: its modules.datom, whole.
-#[cfg(feature = "datom")]
 fn read_declarations(root: &Path) -> Result<Vec<ModuleDeclaration>, SourceFailure> {
-    use datom_codec::{Actualizing, Budget, Datomizable, Potential};
-    use protos::{Protosizable, ReaderBudget, Textualizable};
-    let path = root.join(DECLARATIONS_FILE);
-    let metadata = fs::symlink_metadata(&path).map_err(unreadable(&path))?;
-    if !metadata.is_file() {
-        return Err(invalid(&path, SourceFault::DeclarationsNotFile));
-    }
-    let text = fs::read_to_string(&path).map_err(unreadable(&path))?;
-    Potential::<ModuleDeclarations>::from(text)
-        .actualize(&mut Budget {
-            remaining: 1_048_576,
-            reader: ReaderBudget::try_from(1_048_576).expect("a constant reader budget"),
-            depth: 0,
-            maximum_depth: 1024,
-        })
+    crate::datom::read_file(&root.join(DECLARATIONS_FILE))
         .map(|ModuleDeclarations(declarations)| declarations)
-        .map_err(|e| {
-            invalid(
-                &path,
-                SourceFault::DeclarationsUnparsable(Diagnostic(
-                    e.datomize(vec![]).protosize().textualize(),
-                )),
-            )
-        })
 }
-#[cfg(not(feature = "datom"))]
-fn read_declarations(root: &Path) -> Result<Vec<ModuleDeclaration>, SourceFailure> {
-    Err(invalid(
-        &root.join(DECLARATIONS_FILE),
-        SourceFault::DeclarationsUnsupported,
-    ))
-}
-
 /// Gives the declaration's identity to its correspondingly named file.
 /// Recoverable source findings are reported. A failure of this one
 /// declaration or its source is returned, and the caller reports it and
@@ -1508,7 +970,7 @@ fn admit(
     root: &Path,
     declaration: ModuleDeclaration,
     row: &KindDeclaration,
-    kind_configuration: &KindConfiguration,
+    kinds: &[KindDeclaration],
     entries: &mut BTreeMap<String, SkillEntry>,
     reports: &mut Vec<DeclarationReport>,
 ) -> Result<(), SourceFailure> {
@@ -1603,10 +1065,7 @@ fn admit(
     };
     let text = fs::read_to_string(&path).map_err(unreadable(&path))?;
     let (header, _) = framed_source(&text).map_err(authored)?;
-    let projectable = kind_configuration
-        .legacy_harness_visible(row, header)
-        .map_err(authored)?;
-    let dependencies = dependencies(header, &kind_configuration.kinds).map_err(authored)?;
+    let dependencies = dependencies(header, kinds).map_err(authored)?;
     entries.insert(
         name.clone(),
         SkillEntry {
@@ -1619,7 +1078,6 @@ fn admit(
                 Placement::System => signal_curriculum_nexus::StartupPlacement::System,
                 Placement::Prompt => signal_curriculum_nexus::StartupPlacement::User,
             },
-            projectable,
         },
     );
     Ok(())
@@ -1686,16 +1144,11 @@ fn quoted_dependency(item: &str, kinds: &[KindDeclaration]) -> Option<String> {
     Some(format!("{}:{name}:{version}", row.module_kind.word()))
 }
 
-#[cfg(all(test, feature = "datom"))]
+#[cfg(test)]
 pub(crate) fn test_kinds() -> Vec<KindDeclaration> {
-    test_kind_configuration().kinds
-}
-
-#[cfg(all(test, feature = "datom"))]
-pub(crate) fn test_kind_configuration() -> KindConfiguration {
-    offline::kind_configuration(
-        include_str!("../reference/kinds.datom"),
-        include_str!("../reference/legacy-harness-visibility.datom"),
-    )
-    .unwrap()
+    use meta_signal_curriculum_nexus::Set;
+    let Ok(Set::Kinds(kinds)) = crate::datom::read(include_str!("../reference/kinds.datom")) else {
+        panic!("the reference kind table is a Kinds setting");
+    };
+    kinds
 }

@@ -34,7 +34,7 @@ impl Sources {
     pub fn standing(&self) -> Result<SkillRegistry, SourceFailure> {
         SourceConfiguration {
             roots: self.roots.clone(),
-            kind_configuration: super::support::kind_configuration(),
+            kinds: super::support::kinds(),
         }
         .standing()
     }

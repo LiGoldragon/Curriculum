@@ -1,8 +1,8 @@
 //! In-memory startup composition from the server's three authored repositories.
-//! Callers supply module IDs and a faculty name, never paths or text.
+//! Callers supply module IDs, never paths or text. The name they give
+//! themselves is theirs: nothing is asked of its spelling.
 use crate::{
     context_render::{ModuleContext, RenderedModule},
-    faculty::NamesFaculty,
     registry::{ReferenceText, SkillRegistry},
     startup_metadata::sha256,
 };
@@ -19,9 +19,6 @@ pub fn compose(
     selection: &StartupSelection,
 ) -> Result<StartupComposition, Refusal> {
     let invalid_request = Refusal::RequestFault;
-    if !selection.caller_faculty.is_valid_name() {
-        return Err(invalid_request(RequestFault::InvalidCallerFaculty));
-    }
     let mut explicit = BTreeSet::new();
     let mut roots = Vec::new();
     for (references, placement) in [

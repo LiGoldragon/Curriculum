@@ -459,7 +459,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.8.1";
+        version = "0.8.2";
         edition = "2024";
         crateBin = [
           {
@@ -471,11 +471,6 @@ rec {
             name = "curriculum-compile-deployment";
             path = "src/bin/curriculum-compile-deployment.rs";
             requiredFeatures = [ "text" ];
-          }
-          {
-            name = "curriculum-context-export";
-            path = "src/context_export_main.rs";
-            requiredFeatures = [ "datom" ];
           }
           {
             name = "curriculum-meta";
@@ -495,17 +490,12 @@ rec {
           {
             name = "curriculum-project";
             path = "src/project_main.rs";
-            requiredFeatures = [ "datom" ];
+            requiredFeatures = [ ];
           }
           {
             name = "curriculum-translator";
             path = "src/bin/curriculum-translator.rs";
             requiredFeatures = [ "text" ];
-          }
-          {
-            name = "curriculum-watch";
-            path = "src/watch_main.rs";
-            requiredFeatures = [ "watch" ];
           }
         ];
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
@@ -513,7 +503,6 @@ rec {
           {
             name = "datom-codec";
             packageId = "datom-codec";
-            optional = true;
             features = [ "rkyv" ];
           }
           {
@@ -549,14 +538,8 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "notify";
-            packageId = "notify";
-            optional = true;
-          }
-          {
             name = "protos";
             packageId = "protos";
-            optional = true;
             features = [ "rkyv" ];
           }
           {
@@ -582,11 +565,6 @@ rec {
           {
             name = "signal-curriculum-nexus";
             packageId = "signal-curriculum-nexus";
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
-            optional = true;
           }
           {
             name = "thiserror";
@@ -645,11 +623,11 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "signal-curriculum-nexus/datom" "meta-signal-curriculum-nexus/datom" ];
+          "datom" = [ "signal-curriculum-nexus/datom" "meta-signal-curriculum-nexus/datom" ];
+          "default" = [ "datom" ];
           "text" = [ "datom" "dep:translator-client" "dep:translator-contract" "dep:translator-serving" "translator-client/datom" "translator-serving/text" "shared-translator/text" "signal-curriculum-nexus/translating" "meta-signal-curriculum-nexus/translating" ];
-          "watch" = [ "datom" "dep:notify" "dep:tempfile" ];
         };
-        resolvedDefaultFeatures = [ "datom" "default" "text" "watch" ];
+        resolvedDefaultFeatures = [ "datom" "default" "text" ];
       };
       "datom-codec" = rec {
         crateName = "datom-codec";

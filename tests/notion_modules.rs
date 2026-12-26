@@ -27,7 +27,7 @@ fn frozen_span_catalogue_refuses_without_changing_the_original_sources() {
             "2fed6dfee98b88f0e00b463917f6c15f5e669560".into(),
             "c".repeat(40),
         ],
-        &support::kind_configuration(),
+        &support::kinds(),
     )
     .unwrap_err();
     let signal_curriculum_nexus::SourceFailure::InvalidSource(failure) = error else {

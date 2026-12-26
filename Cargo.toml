@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.8.1"
+version = "0.8.2"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -9,15 +9,14 @@ description = "Curriculum skill registry and Nexus."
 publish = false
 build = "build.rs"
 
-# `datom` reads and writes Curriculum's own files as datom: its sources'
-# declarations, its roles file and the offline tools' requests. `text` is
-# its translator's: the shared serving's text lanes, the pair launcher, the
-# two CLIs and the deployment compiler.
+# `datom` is always on: Curriculum's own files are datom. The generated Rust
+# names the feature, so it stays one. `text` is the translator's: the shared
+# serving's text lanes, the pair launcher, the two CLIs and the deployment
+# compiler.
 [features]
-default = []
-datom = ["dep:datom-codec", "dep:protos", "signal-curriculum-nexus/datom", "meta-signal-curriculum-nexus/datom"]
+default = ["datom"]
+datom = ["signal-curriculum-nexus/datom", "meta-signal-curriculum-nexus/datom"]
 text = ["datom", "dep:translator-client", "dep:translator-contract", "dep:translator-serving", "translator-client/datom", "translator-serving/text", "shared-translator/text", "signal-curriculum-nexus/translating", "meta-signal-curriculum-nexus/translating"]
-watch = ["datom", "dep:notify", "dep:tempfile"]
 
 # The Nexus: it reads its bootstrap from the pair launcher and serves its
 # meta socket, and its public socket once its configuration is Ready.
@@ -57,20 +56,10 @@ name = "curriculum-compile-deployment"
 path = "src/bin/curriculum-compile-deployment.rs"
 required-features = ["text"]
 
+# The role files of a workspace, composed by a served Curriculum.
 [[bin]]
 name = "curriculum-project"
 path = "src/project_main.rs"
-required-features = ["datom"]
-
-[[bin]]
-name = "curriculum-watch"
-path = "src/watch_main.rs"
-required-features = ["watch"]
-
-[[bin]]
-name = "curriculum-context-export"
-path = "src/context_export_main.rs"
-required-features = ["datom"]
 
 [dependencies]
 sha2 = "=0.10.9"
@@ -92,15 +81,13 @@ translator-client = { git = "https://github.com/LiGoldragon/translator", rev = "
 translator-serving = { git = "https://github.com/LiGoldragon/translator", rev = "b12f2e732ad79e92bcd8b08c7f794869d2b6557d", default-features = false, optional = true }
 translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "b12f2e732ad79e92bcd8b08c7f794869d2b6557d", default-features = false, optional = true }
 matrix-engine = { git = "https://github.com/LiGoldragon/matrix-engine", rev = "5cae50a" }
-datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b", features = ["rkyv"], optional = true }
-protos = { git = "https://github.com/LiGoldragon/protos", rev = "ad0264ba8929758e43fd0be1cf2d79a893326d4a", features = ["rkyv"], optional = true }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b", features = ["rkyv"] }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "ad0264ba8929758e43fd0be1cf2d79a893326d4a", features = ["rkyv"] }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "signal", "time", "macros"] }
 # The build base builds mio with its default log feature everywhere; this crate carries that edge.
 mio = "1"
-notify = { version = "8.2.0", optional = true }
-tempfile = { version = "3", optional = true }
 
 # curriculum.ethos, matrix.ethos and projection.ethos are generated into src/ by ethos-zero; the build script
 # fails when the committed Rust differs from fresh generation. The rev is the
@@ -119,86 +106,6 @@ notify = "8.2.0"
 name = "nexus_roundtrip"
 path = "tests/nexus_roundtrip.rs"
 required-features = ["text"]
-
-[[test]]
-name = "context_export"
-path = "tests/context_export.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "workspace_watch"
-path = "tests/workspace_watch.rs"
-required-features = ["watch"]
-
-# Each test file below needs the `datom` feature in every test it holds, and
-# says so here, once. A file whose tests did not all need it was split: the
-# half listed here is the one that needs it, named `_read` or `_declared` after
-# the half that does not.
-
-[[test]]
-name = "current_authored_corpus"
-path = "tests/current_authored_corpus.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "declarations_read"
-path = "tests/declarations_read.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "explicit_role_policy"
-path = "tests/explicit_role_policy.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "layout_v2_read"
-path = "tests/layout_v2_read.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "module_versions_declared"
-path = "tests/module_versions_declared.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "notion_modules_read"
-path = "tests/notion_modules_read.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "offline_kinds"
-path = "tests/offline_kinds.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "prefix_selection"
-path = "tests/prefix_selection.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "reference_tables"
-path = "tests/reference_tables.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "roles_file"
-path = "tests/roles_file.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "source_read_declared"
-path = "tests/source_read_declared.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "startup_bundle_read"
-path = "tests/startup_bundle_read.rs"
-required-features = ["datom"]
-
-[[test]]
-name = "state_modules"
-path = "tests/state_modules.rs"
-required-features = ["datom"]
 
 [lints.rust]
 unsafe_code = "forbid"

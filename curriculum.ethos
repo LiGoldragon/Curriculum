@@ -12,14 +12,10 @@
 ; reference. A packet's model is the one the table gives its work role, or
 ; the model it names itself. What keeps a packet from its model is a
 ; ModelFinding, reported when it is first found.
-;
-; A workspace projection writes every module into each SkillDirectory,
-; rendered for the Target that directory's harness reads, and answers a
-; ProjectionCandidate.
 Library
 [ :signal_curriculum_nexus:[ ModuleReference ModuleSubject ModuleKind Version Number ModuleFile
-                              RepositoryName SourceRevision RoleName Surface ModelId ModelName WorkRole Effort Permission RoleTools RoleCallers
-                              ModuleIdentity ModuleSelector SourceRoot SourceRelativePath SourceSha256 Diagnostic Refusal ] ]
+                             RoleName Surface ModelId ModelName WorkRole Effort Permission RoleTools RoleCallers
+                             Diagnostic Refusal ] ]
 [ DeclaredNumber.[ Single.Version Number ]
   Project.String
   Ordinal.[ First Second Third Fourth Fifth Sixth Seventh Eighth Ninth ]
@@ -28,13 +24,6 @@ Library
   DeclaredModuleIdentity.{ ModuleKind ModuleSubject DeclaredNumber }
   ModuleDeclaration.{ DeclaredModuleIdentity ModuleFile }
   ModuleDeclarations.⟦ ModuleDeclaration ⟧
-  SkillDirectory.[ Claude Agents Codex Pi OpenCode ]
-  DeploymentDestination.String
-  RepositoryRevision.{ RepositoryName SourceRevision }
-  PublishedInventoryDigest.String
-  PublishedContentDigest.String
-  RendererVersion.String
-  ProjectionCandidate.{ DeploymentDestination ⟦ RepositoryRevision ⟧ PublishedInventoryDigest PublishedContentDigest RendererVersion }
   DescriptionModule.ModuleReference
   ContextModules.⟦ ModuleReference ⟧
   ModelRolesModule.ModuleReference
@@ -55,15 +44,6 @@ Library
                  TableUndecodable.{ ModelRolesModule Diagnostic }
                  HeldTwice.{ WorkRole ⟦ ModelName ⟧ }
                  ModelsUnreadable.{ ModelsFile Diagnostic }
-                 Unfurnished.Refusal ]
-  RepositorySnapshot.{ RepositoryName SourceRoot SourceRevision }
-  ContextSnapshots.{ RepositorySnapshot RepositorySnapshot RepositorySnapshot }
-  OfflineContextRequest.[ Inspect.ContextSnapshots Resolve.OfflineContextSelection ]
-  OfflineContextSelection.{ ContextSnapshots ⟦ ModuleSelector ⟧ }
-  DeclaredModuleName.String
-  SkillProjection.[ Projected NotProjected ]
-  AdmittedModule.{ DeclaredModuleName ModuleIdentity RepositoryName SourceRevision SourceRelativePath SourceSha256 SkillProjection }
-  ModuleSelection.{ ModuleSelector AdmittedModule }
-  OfflineContextReply.[ Inspected.⟦ AdmittedModule ⟧ Resolved.⟦ ModuleSelection ⟧ ] ]
+                 Unfurnished.Refusal ] ]
 []
 []
