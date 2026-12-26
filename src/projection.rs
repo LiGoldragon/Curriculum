@@ -47,8 +47,8 @@ enum Error {
     Exchange(ExchangeError),
     #[error("role composition was refused: {}", datom::written(.0))]
     Refused(Refusal),
-    #[error("Curriculum answered with no role: {0:?}")]
-    NoRole(Option<Output>),
+    #[error("Curriculum answered with no role: {0}")]
+    NoRole(String),
     #[error("{0}: {1}")]
     File(PathBuf, io::Error),
     #[error("the list of generated roles cannot be read: {}", .0.0)]
@@ -115,7 +115,7 @@ fn composed(
     match answer {
         Some(Output::RoleComposed(role)) => Ok(role),
         Some(Output::Rejected(refusal)) => Err(Error::Refused(refusal)),
-        other => Err(Error::NoRole(other)),
+        other => Err(Error::NoRole(format!("{other:?}"))),
     }
 }
 
