@@ -638,8 +638,10 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     let with_tester = project(&format!(
         "{book} {{ {{ tester CodexAgent }} .codex/agents/tester.toml }}"
     ));
-    assert_eq!(with_tester.stdout, b"RolesProjected.1\n");
-    assert!(String::from_utf8_lossy(&with_tester.stderr).contains("Unrunnable"));
+    assert!(!with_tester.status.success());
+    let rejected = String::from_utf8_lossy(&with_tester.stdout);
+    assert!(rejected.starts_with("ProjectionRejected."), "{rejected}");
+    assert!(rejected.contains("Unrunnable"), "{rejected}");
     assert!(!stage.join(".codex/agents/tester.toml").exists());
     assert_eq!(
         fs::read_to_string(stage.join(inventory_path)).unwrap(),

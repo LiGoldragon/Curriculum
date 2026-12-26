@@ -501,6 +501,18 @@ no Signal of settings, ends the pair with that fault. Before, it was written
 to standard error and Curriculum ran with no settings and no public socket.
 A place with no deployment still starts, and awaits its settings.
 
+## 0.8.5: a role file is written, or the answer says why not
+
+`curriculum-project` answers a role that is refused, `Unheld` and
+`Unrunnable` too, with `ProjectionRejected`, and touches no file. Before, it
+answered `RolesProjected`, took the file of that role away, and said so on
+standard error alone. Leave a role that no model runs out of the request; the
+next run then takes away the file written for it.
+
+The strings of a role file are written as TOML and YAML both read them, so a
+description or a context may hold any character. The files are written where
+the request says and are not read back.
+
 ## 0.7.0 — prepared for Flow turnover
 
 Use only with the matched new ordinary and meta Curriculum contracts and the

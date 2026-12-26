@@ -72,14 +72,10 @@ It requests each `ComposeRole` over the
 Nexus's public socket, greeted with the contract's digest, then writes the configured role
 packets and their inventory and provenance under `skills/`. The request
 provides the full set of destinations owned by the projector; omitted
-previously owned outputs are retired. A packet refused `Unheld` or
-`Unrunnable`, one its model table cannot place, is not furnished: the refusal
-is reported on standard error, no file is written for it, the one written
-for it before is retired, and the projection goes on. Any other composition
-refusal leaves the workspace untouched and is reported in the
-`ProjectionRejected` text, which is this CLI's own output and not a Nexus
-reply. A successful run returns `RolesProjected.<count>`, the packets
-furnished.
+previously owned outputs are retired. A packet that is refused leaves the
+workspace untouched, and the refusal is in the `ProjectionRejected` text,
+which is this CLI's own output and not a Nexus reply. A successful run
+returns `RolesProjected.<count>`, the packets written.
 
 ## Role packet models
 
