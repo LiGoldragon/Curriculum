@@ -31,8 +31,8 @@ use sha2::{Digest, Sha256};
 use shared_translator::{Place, PlaceName, Runtime, State};
 use signal::FrameCapacity;
 use signal_curriculum_nexus::{
-    FrontmatterFault, IntegrityFailure, InvalidSource_Data, ModuleFault,
-    ModuleSelector, Output, Refusal, RegistryFailure, RequestFault, SourceFailure, SourceFault,
+    FrontmatterFault, IntegrityFailure, InvalidSource_Data, ModuleFault, ModuleSelector, Output,
+    Refusal, RegistryFailure, RequestFault, SourceFailure, SourceFault,
 };
 use translator_client::{ClientConfiguration, ConfigurationFile, ConfigurationLocating as _};
 use translator_serving::{Budgeting as _, ValidTextBudget};
