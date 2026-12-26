@@ -63,20 +63,6 @@ string. The `curriculum` CLI prints a refusal as its Datom text, an answer
 like any other.
 The Nexus accepts no caller-selected context file or inline prompt, and performs no legacy skills-directory lookup or file projection. There is no implicit context source. Flow requests startup composition; launcher adapters do not implement another composer. Consumers must deploy the schema, generated code, immutable source cohort and ID-only role declarations together. Existing live cohorts remain pinned until the replacement is checked.
 
-## Publication admission
-
-The optional `curriculum-publication` binary accepts a local Git publication
-announcement, `{ { <repository> <reference> } <old> <new> }` and a
-newline. Build it with the `datom` feature. Its one inline configuration
-Datom is `{ /path/to/socket /path/to/admissions 1001 5000 None }`: the socket,
-private admission directory, authorized receiver UID, and exchange timeout in
-milliseconds, and an optional readiness marker (`Some./path/to/ready`).
-The listener creates the marker only after successfully binding the socket.
-The deployment supplies the directories and owns socket
-lifecycle. The binary acknowledges an exact publication by digest after
-durable admission. Replaying the same announcement returns the same receipt.
-Admission is the handoff only; it does not project skills or role packets.
-
 ## Role packet projection
 
 `curriculum-project` takes one Datom request:

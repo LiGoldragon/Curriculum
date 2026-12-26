@@ -1,6 +1,6 @@
 //! Curriculum's own file formats and its Matrix are generated from
-//! curriculum.ethos and matrix.ethos by ethos-zero, with the publication and
-//! projection formats; the committed Rust must equal fresh generation.
+//! curriculum.ethos and matrix.ethos by ethos-zero, with the projection
+//! formats; the committed Rust must equal fresh generation.
 
 use ethos_zero::{Actualizing, File, Generating, Potential};
 
@@ -9,7 +9,6 @@ fn main() {
     for (source_path, generated_path) in [
         ("curriculum.ethos", "src/generated.rs"),
         ("matrix.ethos", "src/matrix.rs"),
-        ("publication.ethos", "src/publication_types.rs"),
         ("projection.ethos", "src/projection_types.rs"),
     ] {
         println!("cargo:rerun-if-changed={source_path}");

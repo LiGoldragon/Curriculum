@@ -34,11 +34,6 @@ pub mod store;
 pub mod translating;
 
 #[cfg(feature = "datom")]
-pub mod publication;
-#[cfg(feature = "datom")]
-mod publication_types;
-
-#[cfg(feature = "datom")]
 pub mod projection;
 #[cfg(feature = "datom")]
 mod projection_types;

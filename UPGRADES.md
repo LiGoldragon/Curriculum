@@ -4,8 +4,8 @@ The deployable is one package built with the `text` feature: the Nexus
 `curriculum-nexus`, its translator `curriculum-translator`, the pair
 launcher `curriculum-pair` that starts the two together, the CLIs
 `curriculum` and `curriculum-meta`, the deployment compiler
-`curriculum-compile-deployment`, and the offline tools `curriculum-project`,
-`curriculum-publication` and `curriculum-context-export`. The pair reads
+`curriculum-compile-deployment`, and the offline tools `curriculum-project`
+and `curriculum-context-export`. The pair reads
 nothing from the environment: the place and the admission are the
 launcher's arguments, and every setting is the configuration's.
 
@@ -455,6 +455,12 @@ Signals and the Matrix format are unchanged: `RefreshProgram` is no longer
 among the settings that make the configuration Ready, and a deployment or a
 Matrix that holds it is still read. The service needs no network and no
 `CURRICULUM_*` variable.
+
+## 0.8.1: no publication listener
+
+`curriculum-publication` is gone; no unit ran it. CriomOS still has a module
+and a check that name it, `git-publication` and `git-publication-delivery`:
+they go when CriomOS takes this version.
 
 ## 0.7.0 — prepared for Flow turnover
 

@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -68,11 +68,6 @@ path = "src/watch_main.rs"
 required-features = ["watch"]
 
 [[bin]]
-name = "curriculum-publication"
-path = "src/publication_main.rs"
-required-features = ["datom"]
-
-[[bin]]
 name = "curriculum-context-export"
 path = "src/context_export_main.rs"
 required-features = ["datom"]
@@ -107,7 +102,7 @@ mio = "1"
 notify = { version = "8.2.0", optional = true }
 tempfile = { version = "3", optional = true }
 
-# curriculum.ethos, matrix.ethos, publication.ethos and projection.ethos are generated into src/ by ethos-zero; the build script
+# curriculum.ethos, matrix.ethos and projection.ethos are generated into src/ by ethos-zero; the build script
 # fails when the committed Rust differs from fresh generation. The rev is the
 # one the contracts write, so one ethos-zero source stands in every graph.
 [build-dependencies]

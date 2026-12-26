@@ -459,7 +459,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.8.0";
+        version = "0.8.1";
         edition = "2024";
         crateBin = [
           {
@@ -495,11 +495,6 @@ rec {
           {
             name = "curriculum-project";
             path = "src/project_main.rs";
-            requiredFeatures = [ "datom" ];
-          }
-          {
-            name = "curriculum-publication";
-            path = "src/publication_main.rs";
             requiredFeatures = [ "datom" ];
           }
           {
