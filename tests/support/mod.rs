@@ -1,5 +1,5 @@
 //! Three repositories in a directory of their own, read as Curriculum reads
-//! them, with the reference tables.
+//! them, with the reference kind table.
 #![allow(dead_code)]
 use curriculum::{
     datom,
@@ -7,7 +7,7 @@ use curriculum::{
     registry::{Registry, SourceConfiguration},
     service::Curriculum,
 };
-use meta_signal_curriculum_nexus::{FrontMatterRule, KindDeclaration, Set};
+use meta_signal_curriculum_nexus::{KindDeclaration, Set};
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::{ModuleReference, Output, Refusal};
 use std::{
@@ -20,15 +20,6 @@ pub fn kinds() -> Vec<KindDeclaration> {
         panic!("the reference kind table is a Kinds setting");
     };
     kinds
-}
-
-pub fn front_matter() -> Vec<FrontMatterRule> {
-    let Ok(Set::FrontMatter(rules)) =
-        datom::read(include_str!("../../reference/front-matter.datom"))
-    else {
-        panic!("the reference front matter table is a FrontMatter setting");
-    };
-    rules
 }
 
 pub fn reference(selector: &str) -> ModuleReference {
@@ -64,13 +55,10 @@ pub fn declare(root: &Path) {
         for subject in within(&root.join(kind.to_lowercase())) {
             for file in within(&subject) {
                 let version = file.file_stem().unwrap().to_str().unwrap();
-                let number = match version.contains('.') {
-                    true => format!("Number.{{ {} }}", version.replace('.', " ")),
-                    false => format!("Single.{version}"),
-                };
                 declarations += &format!(
-                    "  {{ {{ {kind} {} {number} }} {} }}\n",
+                    "  {{ {{ {kind} {} Number.{{ {} }} }} {} }}\n",
                     subject.file_name().unwrap().to_str().unwrap(),
+                    version.replace('.', " "),
                     file.strip_prefix(root).unwrap().display()
                 );
             }
@@ -117,7 +105,6 @@ impl Place {
         SourceConfiguration {
             roots: ["psyche", "mind", "field"].map(|root| self.path(root)),
             kinds: Kinds(kinds()),
-            front_matter: front_matter(),
         }
     }
 

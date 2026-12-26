@@ -5,13 +5,9 @@
 
 use crate::{
     datom,
-    kinds::Selector,
     projection_types::{
-        GeneratedRoleOutputs, GeneratedRoleProvenance, ModuleIdentityText, ProjectionOutput,
-        RoleOutputPath, RoleOutputProvenance, RoleOutputSha256, RoleProjectionConfiguration,
-        RoleSourceProvenance,
+        GeneratedRoleOutputs, ProjectionOutput, RoleOutputPath, RoleProjectionConfiguration,
     },
-    registry::sha256,
 };
 use nexus_exchange::ExchangeError;
 use nexus_querying::{ExchangeFollowing as _, Patience, Querying as _, QueryingConnection};
@@ -29,9 +25,8 @@ use std::{
     time::Duration,
 };
 
-/// The files written, and what each was made from.
+/// The files written.
 const INVENTORY: &str = "skills/generated-role-outputs.datom";
-const PROVENANCE: &str = "skills/generated-role-provenance.datom";
 
 #[derive(Debug, thiserror::Error)]
 enum Error {
@@ -123,31 +118,8 @@ fn composed(
 /// not among them, and writes down what it wrote.
 fn furnish(workspace: &Path, roles: &[(RoleOutputPath, RoleComposition)]) -> Result<i64, Error> {
     let before = inventory(workspace)?;
-    let mut provenance = Vec::new();
     for (path, role) in roles {
-        let text = render(role);
-        write(&workspace.join(&path.0), &text)?;
-        provenance.push(RoleOutputProvenance {
-            role_output_path: path.clone(),
-            role_name: role.role_name.clone(),
-            surface: role.surface.clone(),
-            role_output_sha256: RoleOutputSha256(sha256(&text)),
-            description_payload_sha256: role.description_payload_sha256.clone(),
-            context_payload_sha256: role.context_payload_sha256.clone(),
-            role_source_provenance_vector: role
-                .context_provenance_vector
-                .iter()
-                .map(|source| RoleSourceProvenance {
-                    module_identity_text: ModuleIdentityText(source.module_identity.selector().0),
-                    repository_name: source.repository_name.clone(),
-                    source_revision: source.source_revision.clone(),
-                    source_relative_path: source.source_relative_path.clone(),
-                    source_sha256: source.source_sha256.clone(),
-                    body_sha256: source.body_sha256.clone(),
-                    rendered_sha256: source.rendered_sha256.clone(),
-                })
-                .collect(),
-        });
+        write(&workspace.join(&path.0), &render(role))?;
     }
     for path in before {
         if roles.iter().any(|(current, _)| *current == path) {
@@ -165,10 +137,6 @@ fn furnish(workspace: &Path, roles: &[(RoleOutputPath, RoleComposition)]) -> Res
         role_output_path_vector: roles.iter().map(|(path, _)| path.clone()).collect(),
     };
     write(&workspace.join(INVENTORY), &datom::written(&inventory))?;
-    let provenance = GeneratedRoleProvenance {
-        role_output_provenance_vector: provenance,
-    };
-    write(&workspace.join(PROVENANCE), &datom::written(&provenance))?;
     Ok(roles.len() as i64)
 }
 
@@ -184,14 +152,10 @@ fn inventory(workspace: &Path) -> Result<Vec<RoleOutputPath>, Error> {
     }
 }
 
-/// Puts a whole file in the place of the one before: who reads it finds one or
-/// the other.
 fn write(path: &Path, text: &str) -> Result<(), Error> {
-    let new = path.with_extension("new");
     path.parent()
         .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(&new, text))
-        .and_then(|()| fs::rename(&new, path))
+        .and_then(|()| fs::write(path, text))
         .map_err(|error| Error::File(path.to_owned(), error))
 }
 
@@ -312,8 +276,5 @@ mod tests {
         assert_eq!(furnish(workspace, &roles[1..]).unwrap(), 1);
         assert!(!there("first") && there("second") && there("another"));
         assert_eq!(inventory(workspace).unwrap(), [roles[1].0.clone()]);
-        let written = fs::read_to_string(workspace.join("agents/second")).unwrap();
-        let provenance = fs::read_to_string(workspace.join(PROVENANCE)).unwrap();
-        assert!(provenance.contains(&sha256(&written)));
     }
 }

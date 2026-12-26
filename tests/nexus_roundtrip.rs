@@ -31,7 +31,7 @@ use sha2::{Digest, Sha256};
 use shared_translator::{Place, PlaceName, Runtime, State};
 use signal::FrameCapacity;
 use signal_curriculum_nexus::{
-    FrontmatterFault, FrontmatterKey, IntegrityFailure, InvalidSource_Data, ModuleFault,
+    FrontmatterFault, IntegrityFailure, InvalidSource_Data, ModuleFault,
     ModuleSelector, Output, Refusal, RegistryFailure, RequestFault, SourceFailure, SourceFault,
 };
 use translator_client::{ClientConfiguration, ConfigurationFile, ConfigurationLocating as _};
@@ -122,27 +122,27 @@ impl Scratch {
             written(root.join(".git/HEAD"), format!("{}\n", revision.repeat(40)));
         }
         written(
-            mind.join("notion/role-witness/0.md"),
+            mind.join("notion/role-witness/0.0.0.md"),
             "---\n---\nNOTION_WIRE_BODY",
         );
         written(
-            mind.join("role/book-description/0.md"),
+            mind.join("role/book-description/0.0.0.md"),
             "---\n---\nPublish a current book.",
         );
-        written(psyche.join("spirit/core/0.md"), "---\n---\nSPIRIT_BODY");
-        written(psyche.join("intent/seat/0.md"), "---\n---\nINTENT_BODY");
-        written(psyche.join("vision/model-roles/0.md"), MODEL_ROLES);
+        written(psyche.join("spirit/core/0.0.0.md"), "---\n---\nSPIRIT_BODY");
+        written(psyche.join("intent/seat/0.0.0.md"), "---\n---\nINTENT_BODY");
+        written(psyche.join("vision/model-roles/0.0.0.md"), MODEL_ROLES);
         written(
-            psyche.join("rationale/representation/0.md"),
+            psyche.join("rationale/representation/0.0.0.md"),
             "---\nmodule: rationale:representation:0\n---\n\nRATIONALE_SOURCE_BODY\n",
         );
         written(
-            field.join("compensation/illustration/0.md"),
+            field.join("compensation/illustration/0.0.0.md"),
             "---\ndescription: instruction\ndependencies: [rationale:representation:0]\nplacement: user\n---\nEXACT_USER_BODY\n{\"message\":{\"usage\":{\"input_tokens\":2}}}\n",
         );
         for (subject, body) in STATE_MODULES {
             written(
-                field.join(format!("state/{subject}/0.md")),
+                field.join(format!("state/{subject}/0.0.0.md")),
                 format!("---\n---\n{body}"),
             );
         }
@@ -223,7 +223,7 @@ impl Scratch {
         ]
     }
 
-    /// The six settings that make the configuration Ready, in the order
+    /// The five settings that make the configuration Ready, in the order
     /// they are set.
     fn required(&self) -> Vec<meta::Set> {
         let [psyche, mind, field] = self.roots().map(|root| meta::Path(text(&root)));
@@ -232,7 +232,6 @@ impl Scratch {
             meta::Set::MindContext(mind),
             meta::Set::FieldContext(field),
             meta::Set::RecordsDirectory(meta::Path(self.text("flows"))),
-            meta::Set::FrontMatter(support::front_matter()),
             meta::Set::Kinds(support::kinds()),
         ]
     }
@@ -244,7 +243,7 @@ impl Scratch {
     /// Every setting the place is deployed with, in `SettingName` order.
     fn settings(&self) -> Vec<meta::Set> {
         let mut settings = self.required();
-        settings.insert(settings.len() - 2, self.roles_file());
+        settings.insert(settings.len() - 1, self.roles_file());
         settings
     }
 
@@ -472,7 +471,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     assert_eq!(
         scratch.observed(),
         meta::CurrentConfiguration {
-            configuration_revision: meta::ConfigurationRevision(7),
+            configuration_revision: meta::ConfigurationRevision(6),
             set_vector: scratch.settings(),
             readiness: meta::Readiness::Ready,
         },
@@ -491,7 +490,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
 
     let rationale = scratch.answered("ResolveSources.[ { Rationale representation Single.0 } ]");
     assert!(rationale.starts_with("SourcesResolved."));
-    assert!(rationale.contains("rationale/representation/0.md"));
+    assert!(rationale.contains("rationale/representation/0.0.0.md"));
     assert!(rationale.contains("RATIONALE_SOURCE_BODY"));
     assert_eq!(
         scratch.rejected(
@@ -525,15 +524,6 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
             .0
             .contains("RATIONALE_SOURCE_BODY")
     );
-    for request in [
-        "ComposeStartup.{ { Operation Book } Claude [] [ { Rationale representation Single.0 } ] [] }",
-        "ComposeMatchedStartup.{ { Operation Book } Claude [ { rationale:representation:0 User } ] [] }",
-    ] {
-        assert_eq!(
-            scratch.rejected(request),
-            Refusal::RequestFault(RequestFault::NoSystemModule)
-        );
-    }
     let ordinary = scratch.answered(
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [] [] }",
     );
@@ -549,7 +539,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     );
     assert!(state_user.contains("EXACT_HOSTS_STATE"));
     assert!(state_user.contains("field-belief"));
-    assert!(state_user.contains("state/hosts/0.md"));
+    assert!(state_user.contains("state/hosts/0.0.0.md"));
     assert_eq!(
         scratch.rejected(
             "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } { State hosts Single.0 } ] [] [] }",
@@ -575,8 +565,8 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         Refusal::UnknownModule(_)
     ));
     let sources = scratch.answered("ResolveSources.[ { Compensation illustration Single.0 } ]");
-    assert!(sources.contains("compensation/illustration/0.md"));
-    assert!(sources.contains("rationale/representation/0.md"));
+    assert!(sources.contains("compensation/illustration/0.0.0.md"));
+    assert!(sources.contains("rationale/representation/0.0.0.md"));
     let current_psyche_revision = "a".repeat(40);
     assert!(
         scratch
@@ -632,14 +622,10 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     );
     assert_eq!(projected.stdout, b"RolesProjected.1\n");
     let inventory_path = "skills/generated-role-outputs.datom";
-    let provenance_path = "skills/generated-role-provenance.datom";
     let packet = fs::read_to_string(stage.join(packet_path)).unwrap();
     let inventory = fs::read_to_string(stage.join(inventory_path)).unwrap();
-    let provenance = fs::read_to_string(stage.join(provenance_path)).unwrap();
     assert!(packet.contains("NOTION_WIRE_BODY"));
     assert!(inventory.contains(packet_path));
-    assert!(provenance.contains("notion:role-witness:0"));
-    assert!(provenance.contains(&"b".repeat(40)));
     assert!(packet.contains("model: \"claude-haiku-5-5\""));
     let with_tester = project(&format!(
         "{book} {{ {{ tester CodexAgent }} .codex/agents/tester.toml }}"
@@ -673,7 +659,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
 
     let [_, _, field] = scratch.roots();
     written(
-        field.join("compensation/illustration/0.md"),
+        field.join("compensation/illustration/0.0.0.md"),
         "---\n---\nCHANGED_SOURCE",
     );
     let changed = scratch.answered(
@@ -695,10 +681,6 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
         fs::read_to_string(stage.join(inventory_path)).unwrap(),
         inventory
     );
-    assert_eq!(
-        fs::read_to_string(stage.join(provenance_path)).unwrap(),
-        provenance
-    );
     assert!(!stage.join(".claude/agents/missing.md").exists());
     assert!(project(&book).status.success());
     assert!(
@@ -708,7 +690,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     );
 
     written(
-        field.join("compensation/illustration/0.md"),
+        field.join("compensation/illustration/0.0.0.md"),
         "---\ndescription: open\n",
     );
     for request in [
@@ -742,7 +724,6 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
         meta::SettingName::MindContext,
         meta::SettingName::FieldContext,
         meta::SettingName::RecordsDirectory,
-        meta::SettingName::FrontMatter,
         meta::SettingName::Kinds,
     ];
     assert_eq!(
@@ -817,14 +798,14 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
     let current = scratch.observed();
     assert_eq!(
         current.configuration_revision,
-        meta::ConfigurationRevision(8)
+        meta::ConfigurationRevision(7)
     );
     assert_eq!(
         scratch.configured(Some(4), scratch.roles_file()),
         meta::Output::ConfigureRefused(meta::ConfigurationRefusal::StaleRevision(
             meta::StaleRevision {
                 configuration_revision_option: Some(meta::ConfigurationRevision(4)),
-                configuration_revision: meta::ConfigurationRevision(8),
+                configuration_revision: meta::ConfigurationRevision(7),
             }
         ))
     );
@@ -856,11 +837,11 @@ fn a_place_with_no_deployment_awaits_its_settings_and_is_published_by_the_last()
 }
 
 #[test]
-fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
+fn a_running_pair_reads_the_replaced_kind_table_on_its_next_request() {
     let scratch = Scratch::made();
     let [psyche, _, _] = scratch.roots();
     written(
-        psyche.join("intent/seat/0.md"),
+        psyche.join("intent/seat/0.0.0.md"),
         "---\ntype: intent\nname: seat\nversion: 0.0.0\nroles: [Design, Assistance]\nreviewed-with: a witness\n---\nINTENT_BODY\n",
     );
     scratch.deployed(&scratch.settings());
@@ -874,45 +855,11 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
             &sockets.meta_translator,
         ],
     );
-    let source = "ResolveSources.[ { Intent seat Single.0 } ]";
     let ordinary =
         "ComposeStartup.{ { Operation Book } Claude [ { Intent seat Single.0 } ] [] [] }";
-    let matched =
-        "ComposeMatchedStartup.{ { Operation Book } Claude [ { intent:seat:0 System } ] [] }";
-    let refused = || {
-        for request in [source, ordinary, matched] {
-            assert_eq!(
-                front_matter_fault(scratch.rejected(request)),
-                FrontmatterFault::UnsupportedKey(FrontmatterKey("reviewed-with".into()))
-            );
-        }
-    };
-    refused();
-    let first = scratch.observed();
-    let mut rules = support::front_matter();
-    rules.push(meta::FrontMatterRule {
-        front_matter_key: meta::FrontMatterKey("reviewed-with".into()),
-        front_matter_lines: meta::FrontMatterLines::SingleLine,
-        front_matter_value: meta::FrontMatterValue::AnyValue,
-    });
-    assert!(matches!(
-        scratch.configured(
-            Some(first.configuration_revision.0),
-            meta::Set::FrontMatter(rules.clone())
-        ),
-        meta::Output::Configured(_)
-    ));
-    assert!(
-        scratch
-            .observed()
-            .set_vector
-            .contains(&meta::Set::FrontMatter(rules))
-    );
-    for request in [source, ordinary, matched] {
-        let answer = scratch.answered(request);
-        assert!(answer.contains("INTENT_BODY"), "{answer}");
-        assert!(!answer.contains("reviewed-with"), "{answer}");
-    }
+    let answer = scratch.answered(ordinary);
+    assert!(answer.contains("INTENT_BODY"), "{answer}");
+    assert!(!answer.contains("reviewed-with"), "{answer}");
     let mut configured_kinds = support::kinds();
     configured_kinds
         .iter_mut()
@@ -945,11 +892,6 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
         meta::Output::Configured(_)
     ));
     assert!(scratch.answered(ordinary).starts_with("StartupComposed."));
-    assert!(matches!(
-        scratch.configured(None, meta::Set::FrontMatter(support::front_matter())),
-        meta::Output::Configured(_)
-    ));
-    refused();
     pair.stopped();
 }
 
@@ -1065,14 +1007,14 @@ fn a_deployment_that_cannot_be_taken_is_why_the_pair_does_not_start() {
         ],
     );
     let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(7));
+    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(6));
     assert_eq!(taken.readiness, meta::Readiness::Ready);
 }
 
 #[test]
 fn a_declaration_that_places_no_module_is_reported_by_each_read() {
     let scratch = Scratch::made();
-    scratch.declared("{ { Spirit audit Single.0 } spirit/audit/0.md }");
+    scratch.declared("{ { Spirit audit Number.{ 0 0 0 } } spirit/audit/0.0.0.md }");
     scratch.deployed(&scratch.settings());
     let sockets = scratch.sockets();
     let _pair = Pair::started(
@@ -1089,7 +1031,7 @@ fn a_declaration_that_places_no_module_is_reported_by_each_read() {
         assert!(modules.starts_with("ModulesVerbose."));
         assert!(!modules.contains("audit"));
         assert_eq!(
-            scratch.reported().matches("spirit/audit/0.md").count(),
+            scratch.reported().matches("spirit/audit/0.0.0.md").count(),
             read,
             "each read says what it left out:\n{}",
             scratch.reported()

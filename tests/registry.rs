@@ -292,7 +292,7 @@ fn a_module_of_a_kind_that_is_not_in_the_table_is_refused_by_its_fault() {
 }
 
 #[test]
-fn front_matter_is_what_the_table_says() {
+fn front_matter_is_keys_and_values_and_three_keys_are_used() {
     let place = Place::holding(&[("psyche/vision/loom/0.1.0.md", "---\n---\nLoom.\n")]);
     let write = |header: &str| {
         place.write(
@@ -303,11 +303,7 @@ fn front_matter_is_what_the_table_says() {
     for header in [
         "",
         "\n",
-        "visibility: start\n",
-        "visibility: skill\n",
-        "user-invocable: true\nplacement: system\n",
-        "edition: \"{ Nexus First Main }\"\n",
-        "edition: '{ Nexus First Main }'\n",
+        "nobody: knows\n  what: this is\nedition: anything\n",
         "description: It's plain: \"so\" # and whole\n",
     ] {
         write(header);
@@ -317,25 +313,9 @@ fn front_matter_is_what_the_table_says() {
             "{header}"
         );
     }
-    let key = |key: &str| FrontmatterFault::UnsupportedKey(FrontmatterKey(key.into()));
     for (header, expected) in [
-        ("nobody: knows\n", key("nobody")),
-        ("user-invocable: false\n", key("user-invocable: false")),
-        (
-            "edition: { Nexus First Main }\n",
-            key("edition: { Nexus First Main }"),
-        ),
-        (
-            "edition: \"{ Nexus Tenth Main }\"\n",
-            key("edition: \"{ Nexus Tenth Main }\""),
-        ),
         ("no value\n", FrontmatterFault::UnsupportedSyntax),
-        ("domain: one\r\n", FrontmatterFault::UnsupportedSyntax),
         ("domain: one\ndomain: two\n", FrontmatterFault::DuplicateKey),
-        (
-            "domain: one\n  two\n",
-            FrontmatterFault::UnsupportedContinuation,
-        ),
         ("  one\n", FrontmatterFault::OrphanContinuation),
         (
             "dependencies: vision:other:0\n",
@@ -403,21 +383,30 @@ fn a_description_is_plain_or_quoted_on_one_line() {
 #[test]
 fn a_file_may_be_in_a_directory_of_its_kind_or_named_with_it() {
     let place = Place::holding(&[]);
-    for file in [
-        "vision/loom/0.1.0.md",
-        "vision/loom_0.1.0.md",
-        "vision:loom:0.1.0.md",
+    for (file, named) in [
+        ("vision/loom/0.1.0.md", true),
+        ("vision/loom_0.1.0.md", true),
+        ("vision:loom:0.1.0.md", false),
+        ("vision/other/0.1.0.md", false),
+        ("vision/loom/0.1.md", false),
     ] {
         place.write(&format!("psyche/{file}"), "---\n---\nLoom.\n");
         place.write(
             "psyche/modules.datom",
             &format!("[ {{ {{ Vision loom Number.{{ 0 1 0 }} }} {file} }} ]"),
         );
-        assert_eq!(
-            given(&place, "vision:loom:0"),
-            Ok(vec!["vision:loom:0.1.0".into()]),
-            "{file}"
-        );
+        if named {
+            assert_eq!(
+                given(&place, "vision:loom:0"),
+                Ok(vec!["vision:loom:0.1.0".into()]),
+                "{file}"
+            );
+        } else {
+            assert!(matches!(
+                fault(&place, "vision:loom:0").1,
+                SourceFault::MisnamedFile(_)
+            ));
+        }
     }
 }
 

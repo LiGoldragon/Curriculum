@@ -7,19 +7,18 @@ use crate::{
     datom,
     front_matter::FrontMatter,
     generated::{DeclaredNumber, ModuleDeclaration, ModuleDeclarations},
-    kinds::{Kinds, Selector},
+    kinds::{Kinds, Selector, Written},
 };
-use meta_signal_curriculum_nexus::FrontMatterRule;
 use pulldown_cmark::{Event, Parser, Tag};
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::{
     BodySha256, ContextProvenance, ContextRendering, DeclaredPlacement, DescriptionText,
     Diagnostic, IntegrityFailure, MarkdownSegment, MisnamedFile_Data, Module, ModuleDescription,
-    ModuleFault, ModuleFile, ModuleIdentity, ModuleReference, Number, ReferenceVersion, Refusal,
-    RenderedDescription, RenderedSha256, RepositoryName, ResolvedModule, Revision,
-    SegmentByteLength, SegmentSha256, SourceFailure, SourceFault, SourcePath, SourceRelativePath,
-    SourceRevision, SourceRoot, SourceSha256, StartupPlacement, Subversion, UnheldDependency_Data,
-    markdown::AuthoredModuleName,
+    ModuleFault, ModuleFile, ModuleIdentity, ModuleKind, ModuleReference, ModuleSubject, Number,
+    ReferenceVersion, Refusal, RenderedDescription, RenderedSha256, RepositoryName, ResolvedModule,
+    Revision, SegmentByteLength, SegmentSha256, SourceFailure, SourceFault, SourcePath,
+    SourceRelativePath, SourceRevision, SourceRoot, SourceSha256, StartupPlacement, Subversion,
+    UnheldDependency_Data,
 };
 use std::{
     collections::{BTreeMap, btree_map},
@@ -30,13 +29,12 @@ use std::{
 /// The file at a repository's root that declares its modules.
 pub const DECLARATIONS_FILE: &str = "modules.datom";
 
-/// What a registry is read from: the three context repositories, the kind
-/// table and the front matter table.
+/// What a registry is read from: the three context repositories and the kind
+/// table.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceConfiguration {
     pub roots: [PathBuf; 3],
     pub kinds: Kinds,
-    pub front_matter: Vec<FrontMatterRule>,
 }
 
 impl SourceConfiguration {
@@ -83,10 +81,20 @@ impl SourceConfiguration {
             )
         })?;
         let ModuleFile(file) = &declaration.module_file;
+        let (ModuleKind(kind), ModuleSubject(subject)) =
+            (&identity.module_kind, &identity.module_subject);
+        let number = identity.number.written();
+        let subject_named = format!("{}/{subject}", kind.to_ascii_lowercase());
+        if *file != format!("{subject_named}/{number}.md")
+            && *file != format!("{subject_named}_{number}.md")
+        {
+            return Err(misnamed(root, &identity, file));
+        }
+        let title = format!("# {{ {kind} {subject} {number} }}\n\n");
         let path = root.join(file);
         let source = fs::read_to_string(&path).map_err(unreadable(&path))?;
         let faulty = |fault| invalid(&path, SourceFault::ModuleFault(fault));
-        let (front_matter, text) = FrontMatter::read(&source, &self.front_matter)
+        let (front_matter, text) = FrontMatter::read(&source)
             .map_err(|fault| faulty(ModuleFault::FrontmatterFault(fault)))?;
         let dependencies = front_matter
             .dependencies(&self.kinds)
@@ -96,12 +104,12 @@ impl SourceConfiguration {
             .map(|description| Some(RenderedDescription(description)))
             .map_err(|fault| faulty(ModuleFault::DescriptionFault(fault)))?
             .filter(|description| !description.0.trim().is_empty());
-        let opening = identity
-            .opening(file, description.as_ref())
-            .ok_or_else(|| misnamed(root, &identity, file))?;
+        let heading = description
+            .as_ref()
+            .map_or_else(String::new, |text| format!("## {}\n\n", text.0));
         Ok(Entry {
             placement,
-            segment: opening + &nested(text),
+            segment: title + &heading + &nested(text),
             module: ResolvedModule {
                 module_identity: identity,
                 repository_name: RepositoryName(
@@ -215,26 +223,6 @@ impl ModuleDeclaration {
     }
 }
 
-trait Opens {
-    /// The title and the description a module begins with in a prompt; none
-    /// when its file is not named for it: `intent/seat/0.1.0.md`, or
-    /// `intent/seat_0.1.0.md`, or `intent:seat:0.1.0.md`.
-    fn opening(&self, file: &str, description: Option<&RenderedDescription>) -> Option<String>;
-}
-
-impl Opens for ModuleIdentity {
-    fn opening(&self, file: &str, description: Option<&RenderedDescription>) -> Option<String> {
-        let grouped = format!(
-            "{}/{}_",
-            self.module_kind.0.to_ascii_lowercase(),
-            self.module_subject.0
-        );
-        let file = file.strip_prefix(&grouped).unwrap_or(file);
-        AuthoredModuleName::from_source(self, &SourceRelativePath(file.to_owned()))?
-            .opening(description)
-    }
-}
-
 trait Selects {
     fn selects(&self, identity: &ModuleIdentity) -> bool;
 }
@@ -303,18 +291,14 @@ impl Entry {
         rendering: ContextRendering,
     ) -> ContextProvenance {
         let module = self.module.clone();
-        let rendered = match &self.description {
-            Some(description) => sha256(&format!("{}\n\n{}", description.0, module.string)),
-            None => sha256(&module.string),
-        };
         ContextProvenance {
             module_identity: module.module_identity,
             repository_name: module.repository_name,
             source_revision: module.source_revision,
             source_relative_path: module.source_relative_path,
             source_sha256: module.source_sha256,
+            rendered_sha256: RenderedSha256(module.body_sha256.0.clone()),
             body_sha256: module.body_sha256,
-            rendered_sha256: RenderedSha256(rendered),
             startup_placement: placement,
             integer: ordinal as i64,
             context_rendering: rendering,

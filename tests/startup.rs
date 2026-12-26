@@ -141,10 +141,7 @@ fn a_startup_is_the_text_of_its_modules_and_of_all_they_depend_on() {
         core.rendered_description_option,
         Some(RenderedDescription("What it is.".into()))
     );
-    assert_eq!(
-        provenance[2].rendered_sha256.0,
-        digest("What it is.\n\n\nSpirit.\n")
-    );
+    assert_eq!(provenance[2].rendered_sha256.0, digest("\nSpirit.\n"));
 }
 
 #[test]
@@ -222,23 +219,16 @@ fn a_matched_startup_is_the_same_in_parts_and_says_which_part_each_selector_gave
 }
 
 #[test]
-fn a_selection_that_makes_no_startup_is_refused() {
+fn a_selection_that_cannot_be_followed_is_refused_and_any_other_is_composed() {
     use StartupPlacement::{System, User};
     let place = place();
     let selector = |text: &str| ModuleSelector(text.into());
-    for (refused, expected) in [
-        (
-            startup(&place, &["vision:notes:0"], &[]),
-            RequestFault::WrongPlacement(selector("vision:notes:0")),
-        ),
-        (
-            startup(&place, &[], &["vision:notes:0"]),
-            RequestFault::NoSystemModule,
-        ),
-        (startup(&place, &[], &[]), RequestFault::NoSystemModule),
-    ] {
-        assert_eq!(refused, Err(Refusal::RequestFault(expected)));
-    }
+    assert_eq!(
+        startup(&place, &["vision:notes:0"], &[]),
+        Err(Refusal::RequestFault(RequestFault::WrongPlacement(
+            selector("vision:notes:0")
+        )))
+    );
     for (selectors, expected) in [
         (
             [("spirit:core:0", User)],
@@ -248,7 +238,6 @@ fn a_selection_that_makes_no_startup_is_refused() {
             [("spirit:core", System)],
             RequestFault::InvalidSelector(selector("spirit:core")),
         ),
-        ([("vision:notes:0", User)], RequestFault::NoSystemModule),
     ] {
         assert_eq!(
             matched(&place, &selectors),
@@ -259,6 +248,9 @@ fn a_selection_that_makes_no_startup_is_refused() {
         startup(&place, &["spirit:absent:0"], &[]),
         Err(Refusal::UnknownModule(reference("spirit:absent:0")))
     );
+    let user_alone = startup(&place, &[], &["vision:notes:0"]).unwrap();
+    assert_eq!(user_alone.system_text.0, "");
+    assert!(user_alone.user_text.0.ends_with("Notes.\n"));
 }
 
 fn records(place: &Place, flows: &[&str]) -> Result<String, Refusal> {
@@ -284,7 +276,6 @@ fn records_are_those_of_each_flow_in_the_order_asked() {
     for (file, text) in [
         ("alpha/words/b.md", "alpha b"),
         ("alpha/words/a.md", "alpha a\n"),
-        ("alpha/words/archive-old.md", "archived\n"),
         ("alpha/words/note.txt", "no Markdown\n"),
         ("alpha/notion/a.md", "alpha notion\n"),
         ("alpha/vision/a.md", "alpha vision\n"),

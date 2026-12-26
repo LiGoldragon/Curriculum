@@ -21,10 +21,24 @@ The deployer writes the place's settings as a datom vector of
 meta-signal-curriculum-nexus `Set`s, compiles it with
 `curriculum-compile-deployment < settings.datom > <state>/curriculum.deployment`,
 and starts the pair. The settings are `PsycheRepository`, `MindContext`,
-`FieldContext`, `RecordsDirectory`, `FrontMatter` and `Kinds`, which make the configuration Ready, and the optional `RolesFile`.
+`FieldContext`, `RecordsDirectory` and `Kinds`, which make the configuration Ready, and the optional `RolesFile`.
 
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
+
+## 0.8.7: what was done behind the scenes is taken out
+
+The `FrontMatter` setting is kept if it is set, and nothing uses it: a
+deployment need not give it, and a module is refused for no key.
+`reference/front-matter.datom` stays for the deployers that read it, until the
+setting leaves the meta contract. A module's file is `kind/topic/V.S.R.md` or
+`kind/topic_V.S.R.md`; `N.md` and `kind:topic:V.S.R.md` are refused
+`MisnamedFile`. A startup without a SYSTEM module is composed; before, it was
+refused `NoSystemModule`. An archived record is given like any other.
+`curriculum-project` writes no `skills/generated-role-provenance.datom`, and
+leaves the one that is there; it writes each role in place, with no `.new`
+beside it. `RenderedSha256` is the digest `BodySha256` is. The wire does not
+change.
 
 ## 0.8.6: every module begins with its front matter
 

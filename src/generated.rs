@@ -18,70 +18,6 @@ pub enum DeclaredNumber {
     Number(signal_curriculum_nexus::Number),
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct Project(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for Project {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum Ordinal {
-    First,
-    Second,
-    Third,
-    Fourth,
-    Fifth,
-    Sixth,
-    Seventh,
-    Eighth,
-    Ninth,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct BranchName(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for BranchName {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct Edition {
-    pub project: Project,
-    pub ordinal: Ordinal,
-    pub branch_name: BranchName,
-}
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -261,6 +197,6 @@ pub struct ConfigureModel {
 pub struct ConfiguredModels(pub alloc::vec::Vec<ConfigureModel>);
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-962117649637426064i64),
+    ::signal::ContractDigest(4663083904845974705i64),
     &[::signal_curriculum_nexus::DIGEST],
 );

@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "curriculum"
-version = "0.8.6"
+version = "0.8.7"
 dependencies = [
  "datom-codec",
  "ethos-zero",

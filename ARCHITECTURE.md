@@ -3,15 +3,13 @@
 Curriculum owns one registry over the configured psyche-belief, mind-belief
 and field-belief roots. A declaration in `modules.datom` gives one concrete
 `Number.{ Version Subversion Revision }` to one declared source path.
-`Single.N` declares exact `N.0.0` and retains a short declared name.
-The canonical source path is `kind/topic/V.S.R.md`. A root
-`kind:topic:V.S.R.md`, `kind/topic_V.S.R.md`, and version-only
-basenames still read. The name must agree with the declaration; the path
-and title do not supply the identity.
+`Single.N` declares exact `N.0.0`. The source path is
+`kind/topic/V.S.R.md` or `kind/topic_V.S.R.md`, with all three numbers. The
+name must agree with the declaration; the path and title do not supply the
+identity.
 A module that cannot be given is held with what is wrong with it: its kind is
 in no row of the kind table, its file is not readable, or not named for it, it
-does not begin with its front matter, its front matter is not in the table, a
-point is declared twice, or a dependency is not held or comes back to it. It
+does not begin with its front matter, a point is declared twice, or a dependency is not held or comes back to it. It
 is left out of `Modules`, each read says it on standard error, and an answer
 that needs it is refused with its own fault. The registry holds the rest.
 Requests and dependencies use a full triple for exact selection, or select
@@ -22,7 +20,7 @@ its place. A module is given once, after what it depends on.
 Curriculum is a Nexus on nexus-serving, started beside its translator by
 `curriculum-pair` in one place. Its configuration is set over its meta socket
 by meta-signal-curriculum-nexus: the three repository directories, the
-records directory and the front matter and kind tables make it Ready, and
+records directory and the kind table make it Ready, and
 the roles file is optional. The configuration is kept in its Matrix, `curriculum.matrix` in
 the place's state, as matrix.ethos declares; at a place's first use, when the
 Matrix keeps none, the place's deployment, `curriculum.deployment`, is taken
@@ -52,10 +50,11 @@ ComposeRole and ComposeMatchedStartup. The former edit/rebuild/check/file-projec
 SYSTEM/USER references. `ComposeMatchedStartup` uses the same registry and
 renderer and additionally echoes the selectors, maps them to placed parts,
 and returns those parts and provenance. A module title spells all three
-numbers; the prelude retains the declared name. Startup requires at least one
-SYSTEM module after dependency expansion, else it is refused `NoSystemModule`. Both producers concatenate
-per-flow words and notion records in the supplied flow order and exclude
-vision-stage and archived records. A flow with no folder, or with no
+numbers, and so does the prelude. A startup may have no SYSTEM module; its
+SYSTEM text is then empty. Both producers concatenate
+per-flow words and notion records in the supplied flow order: the `.md` files
+of `words/` and then of `notion/`, by name, as they are written, with an end
+of line after one that has none. A flow with no folder, or with no
 `words/` or `notion/` folder, has no records. Records have their own payload digest.
 The records directory is looked at only when a flow is named.
 
@@ -65,21 +64,17 @@ in no row cannot be given, `DeclarationsUnsupported`. Selectors spell the config
 lowercase; wire references and Markdown titles use its authored case.
 System and Prompt place modules in SYSTEM and USER respectively.
 The baseline is `reference/kinds.datom`. The daemon reads the table in
-the same configuration snapshot as the sources and front matter.
+the same configuration snapshot as the sources.
 
-The required Meta Signal setting `FrontMatter` is the table of keys, allowed
-values and continuation rules a source is read by (src/front_matter.rs). Each request reads the table from its
-configuration snapshot. The operator replaces it with `Configure`; the
-initial deployment can supply the same setting. The baseline is authored
-data in `reference/front-matter.datom`, not a binary default. A module with an
-unknown key, or a value the table does not allow, cannot be given; the fault
-names the key, and the value after it. The representation fields `type`,
-`name`, `version` and `roles` are descriptive: identity, selection and
-placement still follow the registry and consumer request. The `exists` key
-accepts a single line without interpreting it as a dependency or resolving
-a reference. The header is not rendered into the body.
+A module begins with its front matter, `key: value` lines between two `---`
+lines, where an indented line goes on with the value above it
+(src/front_matter.rs). Three keys are used: `description`, `dependencies`,
+and `placement`, which is answered as it is written and decides nothing.
+Every other key is the author's own, and none is refused, a misspelt one
+neither. The header is not rendered into the body. The `FrontMatter` setting
+of the meta contract is kept as it is set, and nothing uses it.
 
-A module's text stands in a prompt as it is written, but for its headings: they are moved down together until the shallowest is at level three, under the title and the description, and never below level six. A heading is what a CommonMark reader finds to be one. Nothing in the text is a template. The `Target` of a startup request changes no text. SourceSha256 covers complete authored bytes, BodySha256 the text under the front matter, RenderedSha256 the description and that text, and each complete output text has its own SHA-256. No composed prompt, skill, manifest or subagent file is written by the service.
+A module's text stands in a prompt as it is written, but for its headings: they are moved down together until the shallowest is at level three, under the title and the description, and never below level six. A heading is what a CommonMark reader finds to be one. Nothing in the text is a template. The `Target` of a startup request changes no text. SourceSha256 covers complete authored bytes, BodySha256 the text under the front matter, RenderedSha256 is the same digest again until the word leaves the wire, and each complete output text has its own SHA-256. No composed prompt, skill, manifest or subagent file is written by the service.
 
 The roles file the configuration's RolesFile names is a Roles: the module whose one datom fence is the model-role table (vision:model-roles:0), the Models list Flow is configured from with the variants that lead to it, the models each surface runs by name, and a RoleDefinition for each packet: name, surface, model, effort, permission, description module, context modules, tools and callers. A RoleDefinition's model is `WorkRole.<work role>`, the model the table gives that role, or `ModelName.<model>`; no model id is written in the roles file. ComposeRole reads the roles file, the table and the list as they stand (src/roles.rs, src/model_table.rs) and selects by role name and surface alone; a role defined twice is refused, and what a packet says of tools and callers is answered as it is written. The description is the text of the description module, without its front matter; the context is the modules the packet names, in that order, through the renderer startups use, and none of their dependencies. The reply returns text, policy and hashes, not a native subagent file; caller authentication and tool enforcement are the consumer's.
 

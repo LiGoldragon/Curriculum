@@ -1,25 +1,17 @@
 //! The front matter of a module's source: `key: value` lines between two
-//! `---` lines, read by the configured table. The table says which keys there
-//! are, what each may hold, and which may go on over indented lines.
+//! `---` lines. An indented line goes on with the value above it. Three keys
+//! are used, `description`, `dependencies` and `placement`; every other is the
+//! author's own.
 
-use crate::{datom, generated::Edition, kinds::Kinds};
-use meta_signal_curriculum_nexus::{FrontMatterLines, FrontMatterRule, FrontMatterValue};
-use signal_curriculum_nexus::{
-    DescriptionFault, FrontmatterFault, FrontmatterKey, ModuleReference,
-};
+use crate::kinds::Kinds;
+use signal_curriculum_nexus::{DescriptionFault, FrontmatterFault, ModuleReference};
 
-/// Each key a source writes, by its rule, with its value on one line.
-pub struct FrontMatter<'rules>(Vec<(&'rules FrontMatterRule, String)>);
+/// Each key a source writes, with its value on one line.
+pub struct FrontMatter<'source>(Vec<(&'source str, String)>);
 
-impl<'rules> FrontMatter<'rules> {
+impl<'source> FrontMatter<'source> {
     /// The front matter a source begins with, and the text under it.
-    pub fn read<'source>(
-        source: &'source str,
-        rules: &'rules [FrontMatterRule],
-    ) -> Result<(Self, &'source str), FrontmatterFault> {
-        if source.contains('\r') {
-            return Err(FrontmatterFault::UnsupportedSyntax);
-        }
+    pub fn read(source: &'source str) -> Result<(Self, &'source str), FrontmatterFault> {
         let (header, text) = source
             .strip_prefix("---")
             .filter(|rest| rest.starts_with('\n'))
@@ -28,58 +20,31 @@ impl<'rules> FrontMatter<'rules> {
         if text.trim().is_empty() {
             return Err(FrontmatterFault::EmptyBody);
         }
-        Ok((Self::fields(header, rules)?, text))
-    }
-
-    fn fields(header: &str, rules: &'rules [FrontMatterRule]) -> Result<Self, FrontmatterFault> {
-        let mut fields: Vec<(&FrontMatterRule, String)> = Vec::new();
+        let mut fields: Vec<(&str, String)> = Vec::new();
         for line in header.lines().filter(|line| !line.trim().is_empty()) {
             if line.starts_with([' ', '\t']) {
-                let (rule, value) = fields
+                let (_, value) = fields
                     .last_mut()
                     .ok_or(FrontmatterFault::OrphanContinuation)?;
-                if rule.front_matter_lines != FrontMatterLines::Continued {
-                    return Err(FrontmatterFault::UnsupportedContinuation);
-                }
                 *value = format!("{value} {}", line.trim()).trim().to_owned();
                 continue;
             }
             let (key, value) = line
                 .split_once(':')
                 .ok_or(FrontmatterFault::UnsupportedSyntax)?;
-            let rule = rules
-                .iter()
-                .find(|rule| rule.front_matter_key.0 == key)
-                .ok_or_else(|| FrontmatterFault::UnsupportedKey(FrontmatterKey(key.into())))?;
-            if fields.iter().any(|(written, _)| *written == rule) {
+            if fields.iter().any(|(written, _)| *written == key) {
                 return Err(FrontmatterFault::DuplicateKey);
             }
-            fields.push((rule, value.trim().to_owned()));
+            fields.push((key, value.trim().to_owned()));
         }
-        for (rule, value) in &fields {
-            let admitted = match &rule.front_matter_value {
-                FrontMatterValue::AnyValue => true,
-                FrontMatterValue::OneOf(values) => values.contains(value),
-                FrontMatterValue::Edition => {
-                    scalar(value).is_ok_and(|text| datom::read::<Edition>(&text).is_ok())
-                }
-            };
-            if !admitted {
-                // The wire has no fault for a value, so the key is named with it.
-                return Err(FrontmatterFault::UnsupportedKey(FrontmatterKey(format!(
-                    "{}: {value}",
-                    rule.front_matter_key.0
-                ))));
-            }
-        }
-        Ok(Self(fields))
+        Ok((Self(fields), text))
     }
 
     /// What a key holds, as it is written.
     pub fn value(&self, key: &str) -> Option<&str> {
         self.0
             .iter()
-            .find(|(rule, _)| rule.front_matter_key.0 == key)
+            .find(|(written, _)| *written == key)
             .map(|(_, value)| value.as_str())
     }
 

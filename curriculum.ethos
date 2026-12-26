@@ -15,10 +15,6 @@ Library
 [ :signal_curriculum_nexus:[ ModuleReference ModuleSubject ModuleKind Version Number ModuleFile
                              RoleName Surface ModelId ModelName WorkRole Effort Permission RoleTools RoleCallers ] ]
 [ DeclaredNumber.[ Single.Version Number ]
-  Project.String
-  Ordinal.[ First Second Third Fourth Fifth Sixth Seventh Eighth Ninth ]
-  BranchName.String
-  Edition.{ Project Ordinal BranchName }
   DeclaredModuleIdentity.{ ModuleKind ModuleSubject DeclaredNumber }
   ModuleDeclaration.{ DeclaredModuleIdentity ModuleFile }
   ModuleDeclarations.⟦ ModuleDeclaration ⟧

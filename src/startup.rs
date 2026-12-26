@@ -7,12 +7,11 @@ use crate::{
     registry::{Entry, Registry, refused, sha256},
 };
 use signal_curriculum_nexus::{
-    CompositionOrdinal, Flow_Data, FlowId, IntegrityFailure, MatchedStartupComposition,
-    MatchedStartupSelection, ModuleReference, NativePart, NativePartSha256, NativePartText,
-    PlacementOrdinal, RecordFailure, RecordFault, RecordsPayloadSha256, RecordsText, Refusal,
-    RequestFault, SelectorMapping, SelectorOrdinal, StartupComposition, StartupPlacement,
-    StartupSelection, SystemParts, SystemPayloadSha256, SystemText, UserParts, UserPayloadSha256,
-    UserText,
+    CompositionOrdinal, Flow_Data, FlowId, MatchedStartupComposition, MatchedStartupSelection,
+    ModuleReference, NativePart, NativePartSha256, NativePartText, PlacementOrdinal, RecordFailure,
+    RecordFault, RecordsPayloadSha256, RecordsText, Refusal, RequestFault, SelectorMapping,
+    SelectorOrdinal, StartupComposition, StartupPlacement, StartupSelection, SystemParts,
+    SystemPayloadSha256, SystemText, UserParts, UserPayloadSha256, UserText,
     markdown::{SEGMENT_SEPARATOR, prelude},
 };
 use std::{fs, io, path::Path};
@@ -74,9 +73,8 @@ pub fn compose_matched(
     let Places { system, user } = registry.places(&selected)?;
     let selector_mapping_vector = selected
         .iter()
-        .zip(&selection.declared_selector_vector)
         .enumerate()
-        .map(|(ordinal, (entry, declared))| {
+        .map(|(ordinal, entry)| {
             let parts = match entry.placement {
                 StartupPlacement::System => &system,
                 StartupPlacement::User => &user,
@@ -86,18 +84,14 @@ pub fn compose_matched(
                 .position(|part| {
                     part.context_provenance.module_identity == entry.module.module_identity
                 })
-                .ok_or_else(|| {
-                    Refusal::IntegrityFailure(IntegrityFailure::SelectorOmitted(
-                        declared.module_selector.clone(),
-                    ))
-                })?;
-            Ok(SelectorMapping {
+                .expect("a selected module is in its place");
+            SelectorMapping {
                 selector_ordinal: SelectorOrdinal(ordinal as i64),
                 startup_placement: entry.placement.clone(),
                 placement_ordinal: PlacementOrdinal(place as i64),
-            })
+            }
         })
-        .collect::<Result<Vec<_>, Refusal>>()?;
+        .collect();
     let records = records(records_root, &selection.flow_id_vector)?;
     Ok(MatchedStartupComposition {
         matched_startup_selection: selection.clone(),
@@ -155,14 +149,10 @@ impl Registry {
                 })
                 .collect::<Vec<_>>()
         };
-        let places = Places {
+        Ok(Places {
             system: place(StartupPlacement::System),
             user: place(StartupPlacement::User),
-        };
-        if places.system.is_empty() {
-            return Err(Refusal::RequestFault(RequestFault::NoSystemModule));
-        }
-        Ok(places)
+        })
     }
 }
 
@@ -184,9 +174,9 @@ fn whole(parts: &[NativePart]) -> String {
         .collect()
 }
 
-/// The records of these flows, in this order: of each, the Markdown files of
-/// its `words` and then of its `notion`, by name, without the archived ones. A
-/// flow without them has none.
+/// The records of these flows, in this order: of each, the `.md` files of its
+/// `words` and then of its `notion`, by name, as they are written. An end of
+/// line is added to one that has none. A flow without them has none.
 fn records(root: &Path, flows: &[FlowId]) -> Result<String, Refusal> {
     if !flows.is_empty() && !root.is_dir() {
         return Err(Refusal::RecordFailure(RecordFailure::RootUnavailable));
@@ -213,10 +203,6 @@ fn records(root: &Path, flows: &[FlowId]) -> Result<String, Refusal> {
                 .into_iter()
                 .map(|file| file.path())
                 .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
-                .filter(|path| {
-                    path.file_name()
-                        .is_some_and(|name| !name.to_string_lossy().starts_with("archive-"))
-                })
                 .collect();
             files.sort();
             for file in files {

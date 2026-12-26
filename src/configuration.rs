@@ -1,10 +1,10 @@
 //! Curriculum's configuration: the revision it is at and each setting that
 //! is set, one `Set` each in `SettingName` order, as its Matrix keeps it.
 //! A Configure sets one value under the revision. The three context
-//! repositories, the records directory and both tables make it Ready; the
+//! repositories, the records directory and the kind table make it Ready; the
 //! roles file is optional, and `RolesFile.None` clears it. A path is kept as
 //! it was given: a value that cannot be used is reported where it is used.
-//! The meta contract still has a RefreshProgram and a
+//! The meta contract still has a RefreshProgram, a FrontMatter and a
 //! LegacyHarnessVisibility: they are kept and observed as they were set, and
 //! nothing uses them.
 
@@ -18,12 +18,11 @@ pub use crate::matrix::StoredConfiguration;
 use crate::{kinds::Kinds, registry::SourceConfiguration};
 
 /// The settings a Ready configuration holds, in `SettingName` order.
-const REQUIRED: [SettingName; 6] = [
+const REQUIRED: [SettingName; 5] = [
     SettingName::PsycheRepository,
     SettingName::MindContext,
     SettingName::FieldContext,
     SettingName::RecordsDirectory,
-    SettingName::FrontMatter,
     SettingName::Kinds,
 ];
 
@@ -93,8 +92,7 @@ pub trait Configuring: Sized {
     /// readiness.
     fn current(&self) -> CurrentConfiguration;
 
-    /// The three context repositories, the kind table and the front matter
-    /// table.
+    /// The three context repositories and the kind table.
     fn sources(&self) -> Option<SourceConfiguration>;
 
     /// The directory the remembered flows' records are read from.
@@ -176,24 +174,22 @@ impl Configuring for StoredConfiguration {
         let mut mind = None;
         let mut field = None;
         let mut kinds = None;
-        let mut front_matter = None;
         for set in &self.set_vector {
             match set {
                 Set::PsycheRepository(path) => psyche = Some(path.buf()),
                 Set::MindContext(path) => mind = Some(path.buf()),
                 Set::FieldContext(path) => field = Some(path.buf()),
                 Set::Kinds(rows) => kinds = Some(Kinds(rows.clone())),
-                Set::FrontMatter(rules) => front_matter = Some(rules.clone()),
                 Set::RefreshProgram(_)
                 | Set::RecordsDirectory(_)
                 | Set::RolesFile(_)
+                | Set::FrontMatter(_)
                 | Set::LegacyHarnessVisibility(_) => {}
             }
         }
         Some(SourceConfiguration {
             roots: [psyche?, mind?, field?],
             kinds: kinds?,
-            front_matter: front_matter?,
         })
     }
 
@@ -270,21 +266,19 @@ mod tests {
             Readiness::Awaiting(vec![
                 SettingName::MindContext,
                 SettingName::FieldContext,
-                SettingName::FrontMatter,
                 SettingName::Kinds,
             ])
         );
     }
 
     #[test]
-    fn six_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
+    fn five_settings_make_it_ready_and_the_roles_file_is_cleared_by_none() {
         let configuration = configured(vec![
             Set::PsycheRepository(path("/psyche")),
             Set::MindContext(path("/mind")),
             Set::FieldContext(path("/field")),
             Set::RecordsDirectory(path("/records")),
             Set::RolesFile(Some(path("/roles"))),
-            Set::FrontMatter(vec![]),
             Set::Kinds(vec![]),
             Set::LegacyHarnessVisibility(unused()),
         ]);
@@ -295,7 +289,6 @@ mod tests {
             Some(SourceConfiguration {
                 roots: ["/psyche", "/mind", "/field"].map(PathBuf::from),
                 kinds: Kinds(vec![]),
-                front_matter: vec![],
             })
         );
         assert_eq!(
@@ -306,9 +299,9 @@ mod tests {
             .configured(None, Set::RolesFile(None))
             .unwrap();
         assert_eq!(cleared.roles_file(), None);
-        assert_eq!(cleared.set_vector.len(), 7);
+        assert_eq!(cleared.set_vector.len(), 6);
         assert_eq!(cleared.readiness(), Readiness::Ready);
-        assert_eq!(cleared.configuration_revision, ConfigurationRevision(9));
+        assert_eq!(cleared.configuration_revision, ConfigurationRevision(8));
     }
 
     #[test]

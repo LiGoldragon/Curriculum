@@ -24,16 +24,14 @@ refused with that fault.
 
 Configure the module kinds with the `Kinds` setting. Each row names the
 kind and its startup placement (`System` or `Prompt`); the supplied table is
-`reference/kinds.datom`. The third word of a row, and the
-`LegacyHarnessVisibility` setting, are of the meta contract alone: they are
+`reference/kinds.datom`. The third word of a row, and the `FrontMatter` and
+`LegacyHarnessVisibility` settings, are of the meta contract alone: they are
 kept as they are set, and nothing uses them.
 
 A concrete module is identified by `kind:topic:V.S.R`. In `modules.datom`,
 declare its source at `kind/topic/V.S.R.md`, with one directory per topic
-inside its kind. A legacy `Single.N` declaration names exact `N.0.0`;
-its filename can be `N.md` or `N.0.0.md`. Existing root
-`kind:topic:V.S.R.md`, `kind/topic_V.S.R.md`, and historical version-only
-basenames still read. Use the nested form for new landings.
+inside its kind, or at `kind/topic_V.S.R.md`. A `Single.N` declaration names
+exact `N.0.0`.
 Requests and dependencies with fewer than three
 numbers select the highest numeric point under that prefix. An exact
 request never moves to a different point, and a point that cannot be given is
@@ -51,10 +49,8 @@ Omit the key or write `dependencies: []` when there are none. The old
 inline list of selectors (e.g. `[intent:context-kinds:1]`) still reads
 while existing modules are migrated.
 
-A module in an edition writes `edition: "{ Nexus First Main }"`: a project
-name, an ordinal from First through Ninth, and a branch name. Omit the
-field for a module with no edition. Curriculum validates the field but
-does not use it to select modules.
+A module may write any other key: Curriculum reads `description`,
+`dependencies` and `placement` alone, and a misspelt key is not refused.
 
 Every refusal is typed: `Rejected` carries the contract's `Refusal`, built
 from the vocabulary of signal-curriculum-nexus and carrying no message
@@ -70,7 +66,7 @@ the public socket, the exchange timeout in milliseconds, the workspace and
 the projections.
 It requests each `ComposeRole` over the
 Nexus's public socket, greeted with the contract's digest, then writes the configured role
-packets and their inventory and provenance under `skills/`. The request
+packets and their inventory, `skills/generated-role-outputs.datom`. The request
 provides the full set of destinations owned by the projector; omitted
 previously owned outputs are retired. A packet that is refused leaves the
 workspace untouched, and the refusal is in the `ProjectionRejected` text,

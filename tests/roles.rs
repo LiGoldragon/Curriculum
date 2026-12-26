@@ -37,15 +37,15 @@ const PACKET: &str = "{ illustrator ClaudeAgent MODEL Medium Unrestricted { Role
 fn furnished() -> Place {
     let place = Place::holding(&[
         ("models.datom", MODELS),
-        ("psyche/vision/model-roles/0.md", TABLE),
+        ("psyche/vision/model-roles/0.0.0.md", TABLE),
         (
-            "field/role/drawing-description/0.md",
+            "field/role/drawing-description/0.0.0.md",
             "---\ndescription: Role selection description.\n---\n\nDraw a figure.\n",
         ),
-        ("field/role/drawing/0.md", "---\n---\nDRAWING\n"),
-        ("field/role/unnamed/0.md", "---\n---\nUNNAMED\n"),
+        ("field/role/drawing/0.0.0.md", "---\n---\nDRAWING\n"),
+        ("field/role/unnamed/0.0.0.md", "---\n---\nUNNAMED\n"),
         (
-            "mind/compensation/illustration/0.md",
+            "mind/compensation/illustration/0.0.0.md",
             "---\ndescription: Illustration.\ndependencies: [ role:unnamed:0 ]\n---\n\n## Rules\n",
         ),
     ]);
@@ -132,9 +132,9 @@ fn a_role_is_its_description_and_the_modules_it_names_with_its_policy_as_written
             ))
             .collect::<Vec<_>>(),
         [
-            (0, "role/drawing-description/0.md", true),
-            (1, "role/drawing/0.md", false),
-            (2, "compensation/illustration/0.md", false)
+            (0, "role/drawing-description/0.0.0.md", true),
+            (1, "role/drawing/0.0.0.md", false),
+            (2, "compensation/illustration/0.0.0.md", false)
         ]
     );
 }
@@ -144,7 +144,7 @@ fn the_roles_the_table_and_the_list_are_read_for_each_composition() {
     let place = furnished();
     assert_eq!(composed(&place).unwrap().model_id.0, "claude-sonnet");
     place.write(
-        "psyche/vision/model-roles/0.md",
+        "psyche/vision/model-roles/0.0.0.md",
         &TABLE.replace("Sonnet [ Tester ]", "Opus [ Tester ]"),
     );
     assert_eq!(composed(&place).unwrap().model_id.0, "claude-opus");
@@ -167,7 +167,7 @@ fn a_work_role_no_one_model_holds_is_unheld() {
     assert_eq!(composed(&place), unheld("Gatherer"));
     packets(&place, &[PACKET.replace("MODEL", "WorkRole.Tester")]);
     place.write(
-        "psyche/vision/model-roles/0.md",
+        "psyche/vision/model-roles/0.0.0.md",
         &TABLE.replace("Luna []", "Luna [ Tester ]"),
     );
     assert_eq!(composed(&place), unheld("Tester"));
@@ -203,9 +203,9 @@ fn a_file_that_cannot_be_read_is_the_answer() {
         "---\n---\n```datom\n[]\n```\n\n```datom\n[]\n```\n",
         "---\n---\n```datom\n[ { Sonnet Tester } ]\n```\n",
     ] {
-        place.write("psyche/vision/model-roles/0.md", table);
+        place.write("psyche/vision/model-roles/0.0.0.md", table);
         assert!(
-            unparsable(fault(&place, "vision/model-roles/0.md")),
+            unparsable(fault(&place, "vision/model-roles/0.0.0.md")),
             "{table}"
         );
     }

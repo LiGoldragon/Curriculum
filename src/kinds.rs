@@ -12,15 +12,26 @@ pub trait Selector {
     fn selector(&self) -> ModuleSelector;
 }
 
+/// A number as a file and a title have it, `0.1.0`.
+pub(crate) trait Written {
+    fn written(&self) -> String;
+}
+
+impl Written for Number {
+    fn written(&self) -> String {
+        format!(
+            "{}.{}.{}",
+            self.version.0, self.subversion.0, self.revision.0
+        )
+    }
+}
+
 impl Selector for ModuleReference {
     fn selector(&self) -> ModuleSelector {
         let version = match &self.reference_version {
             ReferenceVersion::Single(version) => version.0.to_string(),
             ReferenceVersion::Pair(pair) => format!("{}.{}", pair.version.0, pair.subversion.0),
-            ReferenceVersion::Exact(number) => format!(
-                "{}.{}.{}",
-                number.version.0, number.subversion.0, number.revision.0
-            ),
+            ReferenceVersion::Exact(number) => number.written(),
         };
         ModuleSelector(format!(
             "{}:{}:{version}",
