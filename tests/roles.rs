@@ -1,12 +1,10 @@
 //! Roles composed from a roles file, a model-role table and a models list as
 //! they stand on disk.
-#[path = "support/registry.rs"]
 mod support;
-use curriculum::{datom, generated::Roles, service::Curriculum};
-use sha2::{Digest, Sha256};
+use curriculum::{datom, generated::Roles};
 use signal_curriculum_nexus::*;
 use std::{fs, path::Path};
-use support::reference;
+use support::{Place, answer, digest, reference};
 
 const MODELS: &str = "Configure.Models.[ { Opus claude-opus } { Sonnet claude-sonnet } { Luna gpt-luna } { Sol «» } ]\n";
 const TABLE: &str = "\
@@ -35,85 +33,55 @@ Luna holds none.
 /// A packet on Claude's surface that runs `MODEL`.
 const PACKET: &str = "{ illustrator ClaudeAgent MODEL Medium Unrestricted { Role drawing-description Single.0 } [ { Role drawing Single.0 } { Compensation illustration Single.0 } ] Explicit.[ Read AnyTool ] Only.[ { Operation Book } ] }";
 
-/// The three repositories, the models list and the roles file beside them.
-struct Place(tempfile::TempDir);
+/// The repositories, with the models list and the roles file beside them.
+fn furnished() -> Place {
+    let place = Place::holding(&[
+        ("models.datom", MODELS),
+        ("psyche/vision/model-roles/0.md", TABLE),
+        (
+            "field/role/drawing-description/0.md",
+            "---\ndescription: Role selection description.\n---\n\nDraw a figure.\n",
+        ),
+        ("field/role/drawing/0.md", "DRAWING\n"),
+        ("field/role/unnamed/0.md", "UNNAMED\n"),
+        (
+            "mind/compensation/illustration/0.md",
+            "---\ndescription: Illustration.\ndependencies: [ role:unnamed:0 ]\n---\n\n## Rules\n",
+        ),
+    ]);
+    packets(&place, &[PACKET.replace("MODEL", "WorkRole.Tester")]);
+    place
+}
 
-impl Place {
-    fn new() -> Self {
-        let place = Self(tempfile::tempdir().unwrap());
-        for (file, text) in [
-            ("models.datom", MODELS),
-            ("psyche/vision/model-roles/0.md", TABLE),
-            (
-                "field/role/drawing-description/0.md",
-                "---\ndescription: Role selection description.\n---\n\nDraw a figure.\n",
-            ),
-            ("field/role/drawing/0.md", "DRAWING\n"),
-            ("field/role/unnamed/0.md", "UNNAMED\n"),
-            (
-                "mind/compensation/illustration/0.md",
-                "---\ndescription: Illustration.\ndependencies: [ role:unnamed:0 ]\n---\n\n## Rules\n",
-            ),
-        ] {
-            place.write(file, text);
+fn packets(place: &Place, packets: &[String]) {
+    place.write(
+        "roles.datom",
+        &format!(
+            "{{ {{ Vision model-roles Single.0 }} {{ {} [ Configure Models ] }}\n  [ {{ ClaudeAgent [ Opus Sonnet Sol Absent ] }} {{ CodexAgent [ Luna ] }} ]\n  [ {} ] }}\n",
+            place.path("models.datom").display(),
+            packets.join("\n    ")
+        ),
+    );
+}
+
+fn composed(place: &Place) -> Result<RoleComposition, Refusal> {
+    answer(place.curriculum().compose_role(&selection()))
+}
+
+/// The fault of the file a composition could not be made for.
+fn fault(place: &Place, file: &str) -> SourceFault {
+    match composed(place) {
+        Err(Refusal::RegistryFailure(RegistryFailure::SourceFailure(
+            SourceFailure::InvalidSource(failure),
+        ))) => {
+            assert!(
+                failure.source_path.0.ends_with(file),
+                "{}",
+                failure.source_path.0
+            );
+            failure.source_fault
         }
-        place.packets(&[PACKET.replace("MODEL", "WorkRole.Tester")]);
-        place
-    }
-
-    fn write(&self, file: &str, text: &str) {
-        let path = self.0.path().join(file);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
-    }
-
-    fn packets(&self, packets: &[String]) {
-        self.write(
-            "roles.datom",
-            &format!(
-                "{{ {{ Vision model-roles Single.0 }} {{ {} [ Configure Models ] }}\n  [ {{ ClaudeAgent [ Opus Sonnet Sol Absent ] }} {{ CodexAgent [ Luna ] }} ]\n  [ {} ] }}\n",
-                self.0.path().join("models.datom").display(),
-                packets.join("\n    ")
-            ),
-        );
-    }
-
-    fn composed(&self) -> Result<RoleComposition, Refusal> {
-        self.composed_from(Some(&self.0.path().join("roles.datom")))
-    }
-
-    fn composed_from(&self, roles_file: Option<&Path>) -> Result<RoleComposition, Refusal> {
-        let answer = Curriculum {
-            registry: support::registry(
-                &["psyche", "mind", "field"].map(|root| self.0.path().join(root)),
-                &["a", "b", "c"].map(|digit| digit.repeat(40)),
-            )
-            .unwrap(),
-            roles_file: roles_file.map(Path::to_owned),
-            records_root: self.0.path().to_owned(),
-        }
-        .compose_role(&selection());
-        answer.map_err(|output| match output {
-            Output::Rejected(refusal) => refusal,
-            other => panic!("expected a refusal, found {other:?}"),
-        })
-    }
-
-    /// The fault of the file a composition could not be made for.
-    fn fault(&self, file: &str) -> SourceFault {
-        match self.composed() {
-            Err(Refusal::RegistryFailure(RegistryFailure::SourceFailure(
-                SourceFailure::InvalidSource(failure),
-            ))) => {
-                assert!(
-                    failure.source_path.0.ends_with(file),
-                    "{}",
-                    failure.source_path.0
-                );
-                failure.source_fault
-            }
-            other => panic!("expected {file} to fail, found {other:?}"),
-        }
+        other => panic!("expected {file} to fail, found {other:?}"),
     }
 }
 
@@ -124,18 +92,14 @@ fn selection() -> RoleSelection {
     }
 }
 
-fn digest(text: &str) -> String {
-    format!("{:x}", Sha256::digest(text))
-}
-
 #[test]
 fn a_role_is_its_description_and_the_modules_it_names_with_its_policy_as_written() {
-    let role = Place::new().composed().unwrap();
+    let role = composed(&furnished()).unwrap();
     assert_eq!(role.description_text.0, "Draw a figure.");
     assert_eq!(
         role.context_text.0,
         "These are your skills, given here; do not reload them.\n\n\
-         Module IDs: role:drawing:0, compensation:illustration:0\n\n\
+         Module IDs: role:drawing:0.0.0, compensation:illustration:0.0.0\n\n\
          # { Role drawing 0.0.0 }\n\nDRAWING\n\n\n\
          # { Compensation illustration 0.0.0 }\n\n## Illustration.\n\n\n### Rules\n"
     );
@@ -177,41 +141,41 @@ fn a_role_is_its_description_and_the_modules_it_names_with_its_policy_as_written
 
 #[test]
 fn the_roles_the_table_and_the_list_are_read_for_each_composition() {
-    let place = Place::new();
-    assert_eq!(place.composed().unwrap().model_id.0, "claude-sonnet");
+    let place = furnished();
+    assert_eq!(composed(&place).unwrap().model_id.0, "claude-sonnet");
     place.write(
         "psyche/vision/model-roles/0.md",
         &TABLE.replace("Sonnet [ Tester ]", "Opus [ Tester ]"),
     );
-    assert_eq!(place.composed().unwrap().model_id.0, "claude-opus");
+    assert_eq!(composed(&place).unwrap().model_id.0, "claude-opus");
     place.write("models.datom", &MODELS.replace("claude-opus", "newer"));
-    assert_eq!(place.composed().unwrap().model_id.0, "newer");
-    place.packets(&[PACKET.replace("MODEL", "ModelName.Sonnet")]);
-    assert_eq!(place.composed().unwrap().model_id.0, "claude-sonnet");
+    assert_eq!(composed(&place).unwrap().model_id.0, "newer");
+    packets(&place, &[PACKET.replace("MODEL", "ModelName.Sonnet")]);
+    assert_eq!(composed(&place).unwrap().model_id.0, "claude-sonnet");
 }
 
 #[test]
 fn a_work_role_no_one_model_holds_is_unheld() {
-    let place = Place::new();
+    let place = furnished();
     let unheld = |work_role: &str| {
         Err(Refusal::Unheld(Unheld_Data {
             role_selection: selection(),
             work_role: WorkRole(work_role.into()),
         }))
     };
-    place.packets(&[PACKET.replace("MODEL", "WorkRole.Gatherer")]);
-    assert_eq!(place.composed(), unheld("Gatherer"));
-    place.packets(&[PACKET.replace("MODEL", "WorkRole.Tester")]);
+    packets(&place, &[PACKET.replace("MODEL", "WorkRole.Gatherer")]);
+    assert_eq!(composed(&place), unheld("Gatherer"));
+    packets(&place, &[PACKET.replace("MODEL", "WorkRole.Tester")]);
     place.write(
         "psyche/vision/model-roles/0.md",
         &TABLE.replace("Luna []", "Luna [ Tester ]"),
     );
-    assert_eq!(place.composed(), unheld("Tester"));
+    assert_eq!(composed(&place), unheld("Tester"));
 }
 
 #[test]
 fn a_model_its_surface_does_not_run_or_that_has_no_one_id_is_unrunnable() {
-    let place = Place::new();
+    let place = furnished();
     let unrunnable = |model: &str| {
         Err(Refusal::Unrunnable(Unrunnable_Data {
             role_selection: selection(),
@@ -219,18 +183,21 @@ fn a_model_its_surface_does_not_run_or_that_has_no_one_id_is_unrunnable() {
         }))
     };
     for model in ["Luna", "Absent", "Sol"] {
-        place.packets(&[PACKET.replace("MODEL", &format!("ModelName.{model}"))]);
-        assert_eq!(place.composed(), unrunnable(model));
+        packets(
+            &place,
+            &[PACKET.replace("MODEL", &format!("ModelName.{model}"))],
+        );
+        assert_eq!(composed(&place), unrunnable(model));
     }
-    place.packets(&[PACKET.replace("MODEL", "ModelName.Opus")]);
+    packets(&place, &[PACKET.replace("MODEL", "ModelName.Opus")]);
     place.write("models.datom", &MODELS.replace("Sonnet", "Opus"));
-    assert_eq!(place.composed(), unrunnable("Opus"));
+    assert_eq!(composed(&place), unrunnable("Opus"));
 }
 
 #[test]
 fn a_file_that_cannot_be_read_is_the_answer() {
     let unparsable = |fault| matches!(fault, SourceFault::DeclarationsUnparsable(_));
-    let place = Place::new();
+    let place = furnished();
     for table in [
         "No fence.\n",
         "```datom\n[]\n```\n\n```datom\n[]\n```\n",
@@ -238,44 +205,49 @@ fn a_file_that_cannot_be_read_is_the_answer() {
     ] {
         place.write("psyche/vision/model-roles/0.md", table);
         assert!(
-            unparsable(place.fault("vision/model-roles/0.md")),
+            unparsable(fault(&place, "vision/model-roles/0.md")),
             "{table}"
         );
     }
-    let place = Place::new();
+    let place = furnished();
     place.write("models.datom", "Configure.Thresholds.[]\n");
-    assert!(unparsable(place.fault("models.datom")));
-    fs::remove_file(place.0.path().join("models.datom")).unwrap();
+    assert!(unparsable(fault(&place, "models.datom")));
+    fs::remove_file(place.path("models.datom")).unwrap();
     assert!(matches!(
-        place.fault("models.datom"),
+        fault(&place, "models.datom"),
         SourceFault::Unreadable(_)
     ));
-    let place = Place::new();
+    let place = furnished();
     place.write("roles.datom", "{ }\n");
-    assert!(unparsable(place.fault("roles.datom")));
+    assert!(unparsable(fault(&place, "roles.datom")));
+    let mut curriculum = place.curriculum();
+    curriculum.roles_file = None;
     assert_eq!(
-        place.composed_from(None),
+        answer(curriculum.compose_role(&selection())),
         Err(Refusal::RegistryFailure(RegistryFailure::RolesUndeclared))
     );
 }
 
 #[test]
 fn a_role_not_defined_or_defined_twice_or_naming_an_absent_module_is_refused() {
-    let place = Place::new();
+    let place = furnished();
     let packet = PACKET.replace("MODEL", "ModelName.Sonnet");
-    place.packets(&[packet.replace("ClaudeAgent", "PiAgent")]);
-    assert_eq!(place.composed(), Err(Refusal::UnknownRole(selection())));
-    place.packets(&[packet.clone(), packet.clone()]);
+    packets(&place, &[packet.replace("ClaudeAgent", "PiAgent")]);
+    assert_eq!(composed(&place), Err(Refusal::UnknownRole(selection())));
+    packets(&place, &[packet.clone(), packet.clone()]);
     assert_eq!(
-        place.composed(),
+        composed(&place),
         Err(Refusal::RegistryFailure(RegistryFailure::RoleFault(
             RoleFault::InvalidMetadata
         )))
     );
     for named in ["Role drawing-description", "Role drawing"] {
-        place.packets(&[packet.replace(&format!("{named} "), "Role absent ")]);
+        packets(
+            &place,
+            &[packet.replace(&format!("{named} "), "Role absent ")],
+        );
         assert_eq!(
-            place.composed(),
+            composed(&place),
             Err(Refusal::UnknownModule(reference("role:absent:0")))
         );
     }

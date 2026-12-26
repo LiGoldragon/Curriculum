@@ -10,12 +10,10 @@
 ; reached through; the models each surface runs, by name; and each role
 ; packet's surface, model, effort and permission, and its modules by
 ; reference. A packet's model is the one the table gives its work role, or
-; the model it names itself. What keeps a packet from its model is a
-; ModelFinding, reported when it is first found.
+; the model it names itself.
 Library
 [ :signal_curriculum_nexus:[ ModuleReference ModuleSubject ModuleKind Version Number ModuleFile
-                             RoleName Surface ModelId ModelName WorkRole Effort Permission RoleTools RoleCallers
-                             Diagnostic Refusal ] ]
+                             RoleName Surface ModelId ModelName WorkRole Effort Permission RoleTools RoleCallers ] ]
 [ DeclaredNumber.[ Single.Version Number ]
   Project.String
   Ordinal.[ First Second Third Fourth Fifth Sixth Seventh Eighth Ninth ]
@@ -37,13 +35,6 @@ Library
   ModelRoles.{ ModelName ⟦ WorkRole ⟧ }
   ModelRolesTable.⟦ ModelRoles ⟧
   ConfigureModel.{ ModelName ModelId }
-  ConfiguredModels.⟦ ConfigureModel ⟧
-  FenceCount.Integer
-  ModelFinding.[ TableNotHeld.ModelRolesModule
-                 TableFences.{ ModelRolesModule FenceCount }
-                 TableUndecodable.{ ModelRolesModule Diagnostic }
-                 HeldTwice.{ WorkRole ⟦ ModelName ⟧ }
-                 ModelsUnreadable.{ ModelsFile Diagnostic }
-                 Unfurnished.Refusal ] ]
+  ConfiguredModels.⟦ ConfigureModel ⟧ ]
 []
 []

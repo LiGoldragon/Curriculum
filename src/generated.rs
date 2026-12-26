@@ -260,68 +260,7 @@ pub struct ConfigureModel {
 )]
 pub struct ConfiguredModels(pub alloc::vec::Vec<ConfigureModel>);
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct FenceCount(pub i64);
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct TableFences_Data {
-    pub model_roles_module: ModelRolesModule,
-    pub fence_count: FenceCount,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct TableUndecodable_Data {
-    pub model_roles_module: ModelRolesModule,
-    pub diagnostic: signal_curriculum_nexus::Diagnostic,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct HeldTwice_Data {
-    pub work_role: signal_curriculum_nexus::WorkRole,
-    pub model_name_vector: alloc::vec::Vec<signal_curriculum_nexus::ModelName>,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct ModelsUnreadable_Data {
-    pub models_file: ModelsFile,
-    pub diagnostic: signal_curriculum_nexus::Diagnostic,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum ModelFinding {
-    TableNotHeld(ModelRolesModule),
-    TableFences(TableFences_Data),
-    TableUndecodable(TableUndecodable_Data),
-    HeldTwice(HeldTwice_Data),
-    ModelsUnreadable(ModelsUnreadable_Data),
-    Unfurnished(signal_curriculum_nexus::Refusal),
-}
-#[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-3195152923129221032i64),
+    ::signal::ContractDigest(-962117649637426064i64),
     &[::signal_curriculum_nexus::DIGEST],
 );

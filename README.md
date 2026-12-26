@@ -17,8 +17,10 @@ Curriculum answers from the three checkouts as they stand when it is asked.
 It never moves them: whoever lands a module brings the checkouts up to date
 with a program of their own, and sees there how it ended. Until then an
 answer is of the modules before. The `RefreshProgram` setting of the meta
-contract is kept if it is set, and nothing runs it. A declaration that puts
-no module in the registry is written to standard error by each read.
+contract is kept if it is set, and nothing runs it. A declared module that
+cannot be given, by what is wrong with it, is left out of `Modules`, and each
+read writes it to standard error with its fault. An answer that needs it is
+refused with that fault.
 
 Configure the module kinds with the `Kinds` setting. Each row names the
 kind and its startup placement (`System` or `Prompt`); the supplied table is
@@ -34,7 +36,8 @@ its filename can be `N.md` or `N.0.0.md`. Existing root
 basenames still read. Use the nested form for new landings.
 Requests and dependencies with fewer than three
 numbers select the highest numeric point under that prefix. An exact
-request never moves to a different point.
+request never moves to a different point, and a point that cannot be given is
+refused: no older one is given for it.
 
 Write dependencies as quoted Datoms in a single-line YAML list, separated by
 commas. Each Datom gives the configured kind in its authored spelling,

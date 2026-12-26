@@ -5,7 +5,8 @@
 use crate::{
     datom,
     generated::Roles,
-    registry::{ReferenceText, ResolvedSkill, SkillRegistry},
+    registry::{Entry, Registry, refused},
+    startup,
 };
 use signal_curriculum_nexus::{
     Answering, MatchedStartupComposition, MatchedStartupSelection, Module, ModuleDescription,
@@ -17,262 +18,88 @@ use std::path::PathBuf;
 /// What answers one input: the registry read for it, and the roles file and
 /// the records directory configured then.
 pub struct Curriculum {
-    pub registry: SkillRegistry,
+    pub registry: Registry,
     pub roles_file: Option<PathBuf>,
     pub records_root: PathBuf,
 }
 
 impl Curriculum {
-    fn resolve_references(
-        &self,
-        requested: &[ModuleReference],
-    ) -> Result<Vec<ResolvedSkill>, Refusal> {
-        for reference in requested {
-            reference.reference_text().map_err(Refusal::RequestFault)?;
-        }
-        let selected = requested
+    /// The modules these references select and all they depend on.
+    fn expanded(&self, references: &[ModuleReference]) -> Result<Vec<&Entry>, Refusal> {
+        let selected = references
             .iter()
-            .map(|reference| self.registry.resolve_held(reference))
+            .map(|reference| self.registry.resolve(reference))
             .collect::<Result<Vec<_>, _>>()?;
-        self.registry
-            .expand_bindings(selected)
-            .map_err(Refusal::IntegrityFailure)
+        self.registry.expanded(selected).map_err(refused)
     }
 }
 
 impl Answering for Curriculum {
     fn modules(&self) -> Result<Vec<Module>, Output> {
-        self.registry
-            .listed_modules()
-            .map_err(|failure| Output::Rejected(Refusal::IntegrityFailure(failure)))
+        Ok(self.registry.modules())
     }
 
     fn modules_verbose(&self) -> Result<Vec<ModuleDescription>, Output> {
-        self.registry
-            .listed_modules_verbose()
-            .map_err(|failure| Output::Rejected(Refusal::IntegrityFailure(failure)))
+        Ok(self.registry.modules_verbose())
     }
 
     fn resolve_skills(
         &self,
         module_reference_vector: &Vec<ModuleReference>,
     ) -> Result<Vec<ModuleIdentity>, Output> {
-        Ok(self
-            .resolve_references(module_reference_vector)
-            .map_err(Output::Rejected)?
-            .into_iter()
-            .map(|skill| skill.identity)
-            .collect())
+        self.expanded(module_reference_vector)
+            .map(|entries| {
+                let entries = entries.into_iter();
+                entries
+                    .map(|entry| entry.module.module_identity.clone())
+                    .collect()
+            })
+            .map_err(Output::Rejected)
     }
 
     fn resolve_sources(
         &self,
         module_reference_vector: &Vec<ModuleReference>,
     ) -> Result<Vec<ResolvedModule>, Output> {
-        self.resolve_references(module_reference_vector)
-            .map_err(Output::Rejected)?
-            .into_iter()
-            .map(|skill| self.registry.describe(&skill))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|failure| Output::Rejected(Refusal::IntegrityFailure(failure)))
+        self.expanded(module_reference_vector)
+            .map(|entries| {
+                entries
+                    .into_iter()
+                    .map(|entry| entry.module.clone())
+                    .collect()
+            })
+            .map_err(Output::Rejected)
     }
 
     fn compose_startup(
         &self,
         startup_selection: &StartupSelection,
     ) -> Result<StartupComposition, Output> {
-        crate::startup::compose(&self.registry, &self.records_root, startup_selection)
+        startup::compose(&self.registry, &self.records_root, startup_selection)
             .map_err(Output::Rejected)
     }
 
     fn compose_role(&self, role_selection: &RoleSelection) -> Result<RoleComposition, Output> {
-        let refused = |failure| Output::Rejected(Refusal::RegistryFailure(failure));
+        let unread = |failure| Output::Rejected(Refusal::RegistryFailure(failure));
         let roles_file = self
             .roles_file
             .as_deref()
-            .ok_or_else(|| refused(RegistryFailure::RolesUndeclared))?;
+            .ok_or_else(|| unread(RegistryFailure::RolesUndeclared))?;
         datom::read_file::<Roles>(roles_file)
-            .map_err(|failure| refused(RegistryFailure::SourceFailure(failure)))?
+            .map_err(|failure| unread(RegistryFailure::SourceFailure(failure)))?
             .compose(&self.registry, role_selection)
             .map_err(Output::Rejected)
     }
 
-    /// The typed startup on the ordinary wire, refused through `Rejected`.
     fn compose_matched_startup(
         &self,
         matched_startup_selection: &MatchedStartupSelection,
     ) -> Result<MatchedStartupComposition, Output> {
-        crate::compose_matched_startup(
+        startup::compose_matched(
             &self.registry,
             &self.records_root,
-            matched_startup_selection.clone(),
+            matched_startup_selection,
         )
         .map_err(Output::Rejected)
-    }
-}
-
-/// Each refusal the Nexus answers is the contract's own, built from a fault of the request,
-/// of the sources or of a held module.
-#[cfg(test)]
-mod refusals {
-    use super::*;
-    use crate::registry::{ModuleIdentityConversion, ModuleReferenceConversion};
-    use signal_curriculum_nexus::{
-        CallerFaculty, DeclaredSelector, FacultyDomain, FacultyRole, HeldModule_Data,
-        IntegrityFailure, ModuleFault, ModuleSelector, ReferenceVersion, RequestFault,
-        SourceFailure, Version,
-    };
-    use std::fs;
-
-    fn reference(text: &str) -> ModuleReference {
-        text.module_reference(&crate::registry::test_kinds())
-            .unwrap()
-    }
-
-    /// A registry holding one vision module that names a dependency, and the directory it is read from.
-    fn curriculum() -> (tempfile::TempDir, Curriculum) {
-        let tmp = tempfile::tempdir().unwrap();
-        let roots = ["psyche", "mind", "field"].map(|name| tmp.path().join(name));
-        for root in &roots {
-            fs::create_dir(root).unwrap();
-            fs::write(root.join("modules.datom"), "[]").unwrap();
-        }
-        fs::write(
-            roots[0].join("modules.datom"),
-            "[ { { Vision base Single.0 } vision/base/0.md } { { Vision top Single.0 } vision/top/0.md } ]",
-        )
-        .unwrap();
-        fs::create_dir_all(roots[0].join("vision/base")).unwrap();
-        fs::create_dir_all(roots[0].join("vision/top")).unwrap();
-        fs::write(roots[0].join("vision/base/0.md"), "Base.\n").unwrap();
-        fs::write(
-            roots[0].join("vision/top/0.md"),
-            "---\ndependencies: [vision:base:0]\n---\nTop.\n",
-        )
-        .unwrap();
-        let registry = SkillRegistry::from_context_repositories(
-            &roots,
-            &["a".repeat(40), "b".repeat(40), "c".repeat(40)],
-            &crate::registry::test_kinds(),
-        )
-        .unwrap();
-        let records_root = tmp.path().to_owned();
-        (
-            tmp,
-            Curriculum {
-                registry,
-                roles_file: None,
-                records_root,
-            },
-        )
-    }
-
-    fn refused<T: std::fmt::Debug>(answer: Result<T, Output>) -> Refusal {
-        match answer {
-            Err(Output::Rejected(refusal)) => refusal,
-            other => panic!("expected a refusal, found {other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_reference_that_cannot_be_spelled_is_an_invalid_request_and_an_absent_one_an_unknown_module()
-     {
-        let (_tmp, curriculum) = curriculum();
-        let negative = ModuleReference {
-            reference_version: ReferenceVersion::Single(Version(-1)),
-            ..reference("vision:base:0")
-        };
-        for answer in [
-            refused(curriculum.resolve_skills(&vec![negative.clone()])),
-            refused(curriculum.resolve_sources(&vec![negative.clone()])),
-        ] {
-            assert_eq!(
-                answer,
-                Refusal::RequestFault(RequestFault::InvalidReference(negative.clone()))
-            );
-        }
-        let absent = reference("vision:absent:0");
-        assert_eq!(
-            refused(curriculum.resolve_skills(&vec![absent.clone()])),
-            Refusal::UnknownModule(absent)
-        );
-        assert_eq!(
-            curriculum
-                .resolve_skills(&vec![reference("vision:top:0")])
-                .unwrap()
-                .len(),
-            2
-        );
-    }
-
-    #[test]
-    fn a_dependency_no_longer_held_refuses_the_closure_and_a_cycle_does_too() {
-        let (_tmp, mut curriculum) = curriculum();
-        let top = "vision:top:0"
-            .module_identity(&crate::registry::test_kinds())
-            .unwrap();
-        curriculum.registry.drop_entry("vision:base:0");
-        assert_eq!(
-            refused(curriculum.resolve_skills(&vec![reference("vision:top:0")])),
-            Refusal::IntegrityFailure(IntegrityFailure::SourceFailure(
-                SourceFailure::UnheldDependency(signal_curriculum_nexus::UnheldDependency_Data {
-                    module_identity: top.clone(),
-                    module_selector: ModuleSelector("vision:base:0".into()),
-                })
-            ))
-        );
-        let (_tmp, mut curriculum) = self::curriculum();
-        curriculum.registry.depend("vision:base:0", "vision:top:0");
-        assert_eq!(
-            refused(curriculum.resolve_skills(&vec![reference("vision:top:0")])),
-            Refusal::IntegrityFailure(IntegrityFailure::SourceFailure(
-                SourceFailure::DependencyCycle(top)
-            ))
-        );
-    }
-
-    #[test]
-    fn a_source_changed_since_admission_refuses_as_the_held_module() {
-        let (tmp, curriculum) = curriculum();
-        fs::write(tmp.path().join("psyche/vision/base/0.md"), "Changed.\n").unwrap();
-        let held = Refusal::IntegrityFailure(IntegrityFailure::HeldModule(HeldModule_Data {
-            module_identity: "vision:base:0"
-                .module_identity(&crate::registry::test_kinds())
-                .unwrap(),
-            module_fault: ModuleFault::SourceChanged,
-        }));
-        assert_eq!(
-            Refusal::IntegrityFailure(curriculum.registry.listed_modules().unwrap_err()),
-            held
-        );
-        assert_eq!(refused(curriculum.modules()), held);
-        assert_eq!(refused(curriculum.modules_verbose()), held);
-        assert_eq!(
-            refused(curriculum.resolve_sources(&vec![reference("vision:base:0")])),
-            held
-        );
-    }
-
-    #[test]
-    fn a_matched_startup_refused_on_the_ordinary_wire_names_what_was_wrong() {
-        let (tmp, curriculum) = curriculum();
-        let selection = MatchedStartupSelection {
-            caller_faculty: CallerFaculty {
-                faculty_role: FacultyRole("Code".into()),
-                faculty_domain: FacultyDomain("Testing".into()),
-            },
-            target: signal_curriculum_nexus::Target::Codex,
-            declared_selector_vector: vec![DeclaredSelector {
-                module_selector: ModuleSelector("vision:absent:0".into()),
-                startup_placement: signal_curriculum_nexus::StartupPlacement::User,
-            }],
-            flow_id_vector: vec![],
-        };
-        let refusal = crate::compose_matched_startup(&curriculum.registry, tmp.path(), selection)
-            .unwrap_err();
-        assert_eq!(
-            refusal,
-            Refusal::UnknownModule(reference("vision:absent:0"))
-        );
     }
 }

@@ -14,18 +14,18 @@ use sha2::{Digest, Sha256};
 use signal::FrameCapacity;
 use signal_curriculum_nexus::{
     Diagnostic, Effort, Input, Output as CurriculumOutput, Permission, Refusal, RoleComposition,
-    RoleSelection, RoleTools, SourceRelativePath, Surface,
+    RoleSelection, RoleTools, Surface,
 };
 use thiserror::Error;
 
 use crate::{
     datom,
+    kinds::Selector,
     projection_types::{
         GeneratedRoleOutputs, GeneratedRoleProvenance, ModuleIdentityText, ProjectionOutput,
         RoleOutputPath, RoleOutputProvenance, RoleOutputSha256, RoleProjection,
         RoleProjectionConfiguration, RoleSourceProvenance,
     },
-    registry::IdentityText,
 };
 
 #[derive(Debug, Error)]
@@ -64,8 +64,6 @@ pub(crate) enum OutputError {
     Different(PathBuf),
     #[error("the list of generated roles cannot be read: {}", .0.0)]
     Inventory(Diagnostic),
-    #[error("invalid module identity in role provenance: {}", .0.0)]
-    Identity(SourceRelativePath),
 }
 
 pub(crate) enum ProjectionProblem<CallError> {
@@ -198,13 +196,7 @@ pub(crate) fn project_roles<CallError>(
                 .iter()
                 .map(|item| {
                     Ok(RoleSourceProvenance {
-                        module_identity_text: ModuleIdentityText(
-                            item.module_identity
-                                .authored_identity_text(Path::new(&item.source_relative_path.0))
-                                .ok_or_else(|| {
-                                    OutputError::Identity(item.source_relative_path.clone())
-                                })?,
-                        ),
+                        module_identity_text: ModuleIdentityText(item.module_identity.selector().0),
                         repository_name: item.repository_name.clone(),
                         source_revision: item.source_revision.clone(),
                         source_relative_path: item.source_relative_path.clone(),

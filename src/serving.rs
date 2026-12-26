@@ -188,32 +188,21 @@ impl Daemon {
 
     /// The answer to one public input, from the registry read for it.
     fn registry_answer(&self, input: Input) -> Output {
-        let (sources, records_root, roles_file, front_matter) = {
-            let held = self.held();
-            (
-                held.configuration
-                    .sources()
-                    .expect("the public socket is published only once the sources are set"),
-                held.configuration
-                    .records_directory()
-                    .expect("the public socket is published only once the records are set"),
-                held.configuration.roles_file(),
-                held.configuration
-                    .front_matter()
-                    .expect(
-                        "the public socket is published only once the front matter table is set",
-                    )
-                    .to_vec(),
-            )
-        };
+        let configuration = self.held().configuration.clone();
+        let sources = configuration
+            .sources()
+            .expect("the public socket is published only once the sources are set");
+        let records_root = configuration
+            .records_directory()
+            .expect("the public socket is published only once the records are set");
         match sources.standing() {
             Ok(registry) => {
-                for report in registry.reports() {
-                    eprintln!("{report}");
+                for module in registry.left_out() {
+                    eprintln!("{module}");
                 }
                 input.answer(&Curriculum {
-                    registry: registry.with_front_matter(front_matter),
-                    roles_file,
+                    registry,
+                    roles_file: configuration.roles_file(),
                     records_root,
                 })
             }

@@ -1,180 +1,232 @@
-//! In-memory startup composition from the server's three authored repositories.
-//! Callers supply module IDs, never paths or text. The name they give
-//! themselves is theirs: nothing is asked of its spelling.
+//! A startup: the modules asked for and all they depend on, each in the place
+//! of its kind, and the records of the flows to be remembered. Nobody is asked
+//! who he is: the caller's name goes back as he gave it.
+
 use crate::{
-    context_render::{ModuleContext, RenderedModule},
-    registry::{ReferenceText, SkillRegistry},
-    startup_metadata::sha256,
+    kinds::Selector,
+    registry::{Entry, Registry, refused, sha256},
 };
 use signal_curriculum_nexus::{
-    ContextProvenance, Flow_Data, FlowId, ModuleSelector, RecordFailure, RecordFault,
-    RecordsPayloadSha256, RecordsText, Refusal, RequestFault, StartupComposition, StartupPlacement,
-    StartupSelection, SystemPayloadSha256, SystemText, UserPayloadSha256, UserText,
+    CompositionOrdinal, Flow_Data, FlowId, IntegrityFailure, MatchedStartupComposition,
+    MatchedStartupSelection, ModuleReference, NativePart, NativePartSha256, NativePartText,
+    PlacementOrdinal, RecordFailure, RecordFault, RecordsPayloadSha256, RecordsText, Refusal,
+    RequestFault, SelectorMapping, SelectorOrdinal, StartupComposition, StartupPlacement,
+    StartupSelection, SystemParts, SystemPayloadSha256, SystemText, UserParts, UserPayloadSha256,
+    UserText,
+    markdown::{SEGMENT_SEPARATOR, prelude},
 };
-use std::{collections::BTreeSet, path::Path};
+use std::{fs, io, path::Path};
 
+/// The startup of a selection, each place as one text.
 pub fn compose(
-    registry: &SkillRegistry,
+    registry: &Registry,
     records_root: &Path,
     selection: &StartupSelection,
 ) -> Result<StartupComposition, Refusal> {
-    let invalid_request = Refusal::RequestFault;
-    let mut explicit = BTreeSet::new();
-    let mut roots = Vec::new();
-    for (references, placement) in [
+    let selected = [
         (&selection.system_modules.0, StartupPlacement::System),
         (&selection.user_modules.0, StartupPlacement::User),
-    ] {
-        for reference in references {
-            let spelling = reference.reference_text().map_err(invalid_request)?;
-            if !explicit.insert(spelling.clone()) {
-                return Err(invalid_request(RequestFault::Duplicate(ModuleSelector(
-                    spelling,
-                ))));
-            }
-            let source = registry.resolve_held(reference)?;
-            if source.placement != placement {
-                return Err(invalid_request(RequestFault::WrongPlacement(
-                    ModuleSelector(spelling),
-                )));
-            }
-            roots.push(source);
-        }
-    }
-    if roots.is_empty() {
-        return Err(invalid_request(RequestFault::NothingSelected));
-    }
-    let snapshot = registry
-        .expand_bindings(roots)
-        .map_err(Refusal::IntegrityFailure)?;
-    let mut system = ModuleContext::default();
-    let mut user = ModuleContext::default();
-    let mut provenance = Vec::new();
-    for source in snapshot {
-        let placement = source.placement.clone();
-        let module = registry
-            .describe(&source)
-            .map_err(Refusal::IntegrityFailure)?;
-        let output = match placement {
-            StartupPlacement::System => &mut system,
-            StartupPlacement::User => &mut user,
-        };
-        let rendered = RenderedModule::from_entry(&selection.target, &source, &module)
-            .map_err(Refusal::IntegrityFailure)?;
-        let ordinal = output.len();
-        let rendering = output
-            .push(&source.name, &module, &rendered)
-            .map_err(Refusal::IntegrityFailure)?;
-        provenance.push(rendered.provenance(module, placement, ordinal, rendering));
-    }
-    require_system_module(&provenance)?;
-    let system_text = system.startup_text();
-    let user_text = user.startup_text();
-    let records_text =
-        records(records_root, &selection.flow_id_vector).map_err(Refusal::RecordFailure)?;
+    ]
+    .into_iter()
+    .flat_map(|(references, placement)| {
+        references
+            .iter()
+            .map(move |reference| registry.placed(reference, &placement))
+    })
+    .collect::<Result<Vec<_>, _>>()?;
+    let Places { system, user } = registry.places(&selected)?;
+    let records = records(records_root, &selection.flow_id_vector)?;
+    let (system_text, user_text) = (whole(&system), whole(&user));
+    let mut parts = [system, user].concat();
+    parts.sort_by_key(|part| part.composition_ordinal.0);
     Ok(StartupComposition {
-        system_payload_sha256: SystemPayloadSha256(sha256(system_text.as_bytes())),
-        user_payload_sha256: UserPayloadSha256(sha256(user_text.as_bytes())),
-        records_payload_sha256: RecordsPayloadSha256(sha256(records_text.as_bytes())),
+        system_payload_sha256: SystemPayloadSha256(sha256(&system_text)),
+        user_payload_sha256: UserPayloadSha256(sha256(&user_text)),
+        records_payload_sha256: RecordsPayloadSha256(sha256(&records)),
         system_text: SystemText(system_text),
         user_text: UserText(user_text),
-        records_text: RecordsText(records_text),
-        context_provenance_vector: provenance,
+        records_text: RecordsText(records),
+        context_provenance_vector: parts
+            .into_iter()
+            .map(|part| part.context_provenance)
+            .collect(),
     })
 }
 
-pub(crate) fn require_system_module<'a>(
-    provenance: impl IntoIterator<Item = &'a ContextProvenance>,
-) -> Result<(), Refusal> {
-    if provenance
-        .into_iter()
-        .any(|module| module.startup_placement == StartupPlacement::System)
-    {
-        Ok(())
-    } else {
-        Err(Refusal::RequestFault(RequestFault::NoSystemModule))
+/// The startup of a selection, each module a part of its own, and which part
+/// each selector gave.
+pub fn compose_matched(
+    registry: &Registry,
+    records_root: &Path,
+    selection: &MatchedStartupSelection,
+) -> Result<MatchedStartupComposition, Refusal> {
+    let selected = selection
+        .declared_selector_vector
+        .iter()
+        .map(|declared| {
+            let selector = &declared.module_selector;
+            let reference = registry.kinds.reference(&selector.0).ok_or_else(|| {
+                Refusal::RequestFault(RequestFault::InvalidSelector(selector.clone()))
+            })?;
+            registry.placed(&reference, &declared.startup_placement)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let Places { system, user } = registry.places(&selected)?;
+    let selector_mapping_vector = selected
+        .iter()
+        .zip(&selection.declared_selector_vector)
+        .enumerate()
+        .map(|(ordinal, (entry, declared))| {
+            let parts = match entry.placement {
+                StartupPlacement::System => &system,
+                StartupPlacement::User => &user,
+            };
+            let place = parts
+                .iter()
+                .position(|part| {
+                    part.context_provenance.module_identity == entry.module.module_identity
+                })
+                .ok_or_else(|| {
+                    Refusal::IntegrityFailure(IntegrityFailure::SelectorOmitted(
+                        declared.module_selector.clone(),
+                    ))
+                })?;
+            Ok(SelectorMapping {
+                selector_ordinal: SelectorOrdinal(ordinal as i64),
+                startup_placement: entry.placement.clone(),
+                placement_ordinal: PlacementOrdinal(place as i64),
+            })
+        })
+        .collect::<Result<Vec<_>, Refusal>>()?;
+    let records = records(records_root, &selection.flow_id_vector)?;
+    Ok(MatchedStartupComposition {
+        matched_startup_selection: selection.clone(),
+        selector_mapping_vector,
+        records_payload_sha256: RecordsPayloadSha256(sha256(&records)),
+        records_text: RecordsText(records),
+        system_payload_sha256: SystemPayloadSha256(sha256(&whole(&system))),
+        user_payload_sha256: UserPayloadSha256(sha256(&whole(&user))),
+        system_parts: SystemParts(system),
+        user_parts: UserParts(user),
+    })
+}
+
+/// The modules of a startup, in its two places.
+struct Places {
+    system: Vec<NativePart>,
+    user: Vec<NativePart>,
+}
+
+impl Registry {
+    /// The module a reference selects, when its kind goes where it is asked for.
+    fn placed(
+        &self,
+        reference: &ModuleReference,
+        placement: &StartupPlacement,
+    ) -> Result<&Entry, Refusal> {
+        let entry = self.resolve(reference)?;
+        if entry.placement != *placement {
+            return Err(Refusal::RequestFault(RequestFault::WrongPlacement(
+                reference.selector(),
+            )));
+        }
+        Ok(entry)
+    }
+
+    /// The selected modules and all they depend on.
+    fn places(&self, selected: &[&Entry]) -> Result<Places, Refusal> {
+        let entries = self.expanded(selected.iter().copied()).map_err(refused)?;
+        let place = |placement: StartupPlacement| {
+            let (ordinals, entries): (Vec<_>, Vec<_>) = entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.placement == placement)
+                .unzip();
+            texts(&entries)
+                .into_iter()
+                .zip(entries)
+                .zip(ordinals)
+                .enumerate()
+                .map(|(place, ((text, entry), ordinal))| NativePart {
+                    native_part_sha256: NativePartSha256(sha256(&text)),
+                    native_part_text: NativePartText(text),
+                    composition_ordinal: CompositionOrdinal(ordinal as i64),
+                    context_provenance: entry.placed(placement.clone(), place),
+                })
+                .collect::<Vec<_>>()
+        };
+        let places = Places {
+            system: place(StartupPlacement::System),
+            user: place(StartupPlacement::User),
+        };
+        if places.system.is_empty() {
+            return Err(Refusal::RequestFault(RequestFault::NoSystemModule));
+        }
+        Ok(places)
     }
 }
 
-pub(crate) fn records(root: &Path, flows: &[FlowId]) -> Result<String, RecordFailure> {
-    let root = std::fs::canonicalize(root).map_err(|_| RecordFailure::RootUnavailable)?;
-    let mut output = String::new();
-    for remembered in flows {
+/// The text of each of these modules in a prompt. Put together they are the
+/// prompt; the first begins with the prelude, which names them all.
+pub(crate) fn texts(entries: &[&Entry]) -> Vec<String> {
+    let names: Vec<_> = entries.iter().map(|entry| entry.name()).collect();
+    let mut opening = prelude(&names);
+    entries
+        .iter()
+        .map(|entry| std::mem::take(&mut opening) + SEGMENT_SEPARATOR + &entry.segment)
+        .collect()
+}
+
+fn whole(parts: &[NativePart]) -> String {
+    parts
+        .iter()
+        .map(|part| part.native_part_text.0.as_str())
+        .collect()
+}
+
+/// The records of these flows, in this order: of each, the Markdown files of
+/// its `words` and then of its `notion`, by name, without the archived ones. A
+/// flow without them has none.
+fn records(root: &Path, flows: &[FlowId]) -> Result<String, Refusal> {
+    if !root.is_dir() {
+        return Err(Refusal::RecordFailure(RecordFailure::RootUnavailable));
+    }
+    let mut records = String::new();
+    for flow in flows {
         let fault = |record_fault| {
-            RecordFailure::Flow(Flow_Data {
-                flow_id: remembered.clone(),
+            Refusal::RecordFailure(RecordFailure::Flow(Flow_Data {
+                flow_id: flow.clone(),
                 record_fault,
-            })
+            }))
         };
-        let flow = remembered.0.as_str();
-        if !flow_id(flow) {
+        let named = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-';
+        if flow.0.is_empty() || !flow.0.bytes().all(named) {
             return Err(fault(RecordFault::InvalidFlowId));
         }
-        let flow_root = root.join(flow);
-        // A flow that never wrote has no folder: it has no records, as a
-        // missing words/ or notion/ folder has none.
-        match std::fs::symlink_metadata(&flow_root) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
-            _ => return Err(fault(RecordFault::NoFlowDirectory)),
-        }
-        let flow_root =
-            std::fs::canonicalize(&flow_root).map_err(|_| fault(RecordFault::NoFlowDirectory))?;
-        if !flow_root.starts_with(&root) {
-            return Err(fault(RecordFault::OutsideRoot));
-        }
-        let mut paths = Vec::new();
         for topic in ["words", "notion"] {
-            let directory = flow_root.join(topic);
-            match std::fs::symlink_metadata(&directory) {
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => return Err(fault(RecordFault::TopicUnreadable)),
-                Ok(metadata) if !metadata.is_dir() || metadata.file_type().is_symlink() => {
-                    return Err(fault(RecordFault::TopicNotDirectory));
-                }
-                Ok(_) => {}
-            }
-            let mut topic_paths = std::fs::read_dir(&directory)
+            let files = match fs::read_dir(root.join(&flow.0).join(topic)) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                files => files.and_then(Iterator::collect::<Result<Vec<_>, _>>),
+            };
+            let mut files: Vec<_> = files
                 .map_err(|_| fault(RecordFault::TopicUnreadable))?
-                .map(|entry| entry.map(|entry| entry.path()))
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|_| fault(RecordFault::TopicUnreadable))?;
-            topic_paths.retain(|path| {
-                path.extension().is_some_and(|extension| extension == "md")
-                    && path
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .is_some_and(|name| !name.starts_with("archive-"))
-            });
-            topic_paths.sort();
-            paths.extend(topic_paths);
-        }
-        for path in paths {
-            let metadata =
-                std::fs::symlink_metadata(&path).map_err(|_| fault(RecordFault::FileUnreadable))?;
-            if !metadata.is_file() || metadata.file_type().is_symlink() {
-                return Err(fault(RecordFault::FileNotRegular));
-            }
-            let bytes = std::fs::read(&path).map_err(|_| fault(RecordFault::FileUnreadable))?;
-            if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
-                return Err(fault(RecordFault::FileChanged));
-            }
-            let text = String::from_utf8(bytes).map_err(|_| fault(RecordFault::FileNotText))?;
-            if !output.is_empty() && !output.ends_with('\n') {
-                output.push('\n');
-            }
-            output.push_str(&text);
-            if !output.ends_with('\n') {
-                output.push('\n');
+                .into_iter()
+                .map(|file| file.path())
+                .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
+                .filter(|path| {
+                    path.file_name()
+                        .is_some_and(|name| !name.to_string_lossy().starts_with("archive-"))
+                })
+                .collect();
+            files.sort();
+            for file in files {
+                records +=
+                    &fs::read_to_string(&file).map_err(|_| fault(RecordFault::FileUnreadable))?;
+                if !records.ends_with('\n') {
+                    records.push('\n');
+                }
             }
         }
     }
-    Ok(output)
-}
-
-fn flow_id(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    Ok(records)
 }

@@ -10,7 +10,6 @@
 //! ending, each within a deadline past which the test fails. Requests are
 //! made one at a time, each answered before the next.
 
-#[path = "support/datom.rs"]
 mod support;
 
 use std::fs::{self, OpenOptions};
@@ -20,8 +19,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
+use curriculum::kinds::Selector as _;
 use curriculum::naming::CurriculumNexus;
-use curriculum::registry::IdentityText as _;
 use meta_signal_curriculum_nexus as meta;
 use nexus_exchange::{ExchangeError, SocketPaths};
 use nexus_querying::{ExchangeFollowing as _, Patience, Querying as _, QueryingConnection};
@@ -32,8 +31,8 @@ use sha2::{Digest, Sha256};
 use shared_translator::{Place, PlaceName, Runtime, State};
 use signal::FrameCapacity;
 use signal_curriculum_nexus::{
-    IntegrityFailure, ModuleFault, ModuleSelector, Output, Refusal, RegistryFailure, RequestFault,
-    TemplateFault,
+    FrontmatterFault, FrontmatterKey, IntegrityFailure, InvalidSource_Data, ModuleFault,
+    ModuleSelector, Output, Refusal, RegistryFailure, RequestFault, SourceFailure, SourceFault,
 };
 use translator_client::{ClientConfiguration, ConfigurationFile, ConfigurationLocating as _};
 use translator_serving::{Budgeting as _, ValidTextBudget};
@@ -581,10 +580,7 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
     let [row] = rows.as_slice() else {
         panic!("expected exactly one resolved source");
     };
-    assert_eq!(
-        row.module_identity.identity_text().unwrap(),
-        "vision:wire:0.3.2"
-    );
+    assert_eq!(row.module_identity.selector().0, "vision:wire:0.3.2");
     assert_eq!(row.source_revision.0, current_psyche_revision);
     assert_eq!(row.source_relative_path.0, "vision/wire/0.3.2.md");
     assert_eq!(
@@ -700,25 +696,22 @@ fn deployed_curriculum_composes_by_ids_and_refuses_retired_paths_and_inline_pros
 
     written(
         field.join("compensation/illustration/0.md"),
-        "{{ missing_variable }}",
+        "---\ndescription: open\n",
     );
     for request in [
         "ComposeStartup.{ { Operation Book } Claude [ { Spirit core Single.0 } { Intent seat Single.0 } ] [ { Compensation illustration Single.0 } ] [] }",
         COMPOSE_BOOK,
     ] {
         assert_eq!(
-            module_fault(scratch.rejected(request)),
-            ModuleFault::TemplateFault(TemplateFault::UnresolvedVariable)
+            front_matter_fault(scratch.rejected(request)),
+            FrontmatterFault::Unterminated
         );
         // The same refusal read from the Nexus's own socket, apart from the
         // translator's text.
         let Output::Rejected(refusal) = public_answer(&sockets.public, decoded(request)) else {
             panic!("expected a refusal on the wire");
         };
-        assert_eq!(
-            module_fault(refusal),
-            ModuleFault::TemplateFault(TemplateFault::UnresolvedVariable)
-        );
+        assert_eq!(front_matter_fault(refusal), FrontmatterFault::Unterminated);
     }
 }
 
@@ -873,19 +866,15 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
         "ComposeStartup.{ { Operation Book } Claude [ { Intent seat Single.0 } ] [] [] }";
     let matched =
         "ComposeMatchedStartup.{ { Operation Book } Claude [ { intent:seat:0 System } ] [] }";
-    let refused = Refusal::IntegrityFailure(IntegrityFailure::HeldModule(
-        signal_curriculum_nexus::HeldModule_Data {
-            module_identity: support::identity("intent:seat:0"),
-            module_fault: ModuleFault::FrontmatterFault(
-                signal_curriculum_nexus::FrontmatterFault::UnsupportedKey(
-                    signal_curriculum_nexus::FrontmatterKey("reviewed-with".into()),
-                ),
-            ),
-        },
-    ));
-    for request in [source, ordinary, matched] {
-        assert_eq!(scratch.rejected(request), refused);
-    }
+    let refused = || {
+        for request in [source, ordinary, matched] {
+            assert_eq!(
+                front_matter_fault(scratch.rejected(request)),
+                FrontmatterFault::UnsupportedKey(FrontmatterKey("reviewed-with".into()))
+            );
+        }
+    };
+    refused();
     let first = scratch.observed();
     let mut rules = support::front_matter();
     rules.push(meta::FrontMatterRule {
@@ -947,9 +936,7 @@ fn a_running_pair_reads_the_replaced_front_matter_table_on_its_next_request() {
         scratch.configured(None, meta::Set::FrontMatter(support::front_matter())),
         meta::Output::Configured(_)
     ));
-    for request in [source, ordinary, matched] {
-        assert_eq!(scratch.rejected(request), refused);
-    }
+    refused();
     pair.stopped();
 }
 
@@ -1141,12 +1128,17 @@ fn a_declaration_that_places_no_module_is_reported_by_each_read() {
     }
 }
 
-/// The fault of the held module that a refusal names.
-fn module_fault(refusal: Refusal) -> ModuleFault {
-    let Refusal::IntegrityFailure(IntegrityFailure::HeldModule(held)) = refusal else {
-        panic!("expected the fault of a held module, found {refusal:?}");
-    };
-    held.module_fault
+/// The fault of the front matter that a refusal names.
+fn front_matter_fault(refusal: Refusal) -> FrontmatterFault {
+    match refusal {
+        Refusal::IntegrityFailure(IntegrityFailure::SourceFailure(
+            SourceFailure::InvalidSource(InvalidSource_Data {
+                source_fault: SourceFault::ModuleFault(ModuleFault::FrontmatterFault(fault)),
+                ..
+            }),
+        )) => fault,
+        other => panic!("expected front matter at fault, found {other:?}"),
+    }
 }
 
 /// The one answer the Nexus's public socket gives `input`, greeted and

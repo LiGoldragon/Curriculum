@@ -475,6 +475,25 @@ checked as a whole: a tool's name is taken as it is written.
 A caller of a startup is taken by whatever name it gives, so a word added to
 a Flow address, `{ Code test }`, is taken.
 
+## 0.8.3: one reader of modules, one composer of startups
+
+A module that cannot be given is refused by its own fault,
+`IntegrityFailure.SourceFailure`, when an answer needs it; before, an older
+version was given in its place, or the answer said only that the module was
+unknown. `Modules` leaves it out, and each read says on standard error which
+modules it leaves out and why.
+
+A module's text is given as it is written. `{% if claude %}` and
+`{{ name }}` are no longer filled in, and `HeldModule`, `TemplateFault` and
+`SourceChanged` are answered no more. The prelude of a role names each module
+with all three numbers, `role:drawing:0.0.0`, as that of a startup does.
+
+`visibility: skill` is in `reference/front-matter.datom`: 28 modules have it,
+and by the table before they could not be given.
+
+One module asked for twice in a matched startup is given once and mapped
+twice; before, it was refused.
+
 ## 0.7.0 — prepared for Flow turnover
 
 Use only with the matched new ordinary and meta Curriculum contracts and the

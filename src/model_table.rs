@@ -23,7 +23,7 @@ use crate::{
     generated::{
         ConfiguredModels, ModelRolesTable, ModelsSource, PacketModel, RoleDefinition, Roles,
     },
-    registry::SkillRegistry,
+    registry::Registry,
 };
 
 impl RoleDefinition {
@@ -31,7 +31,7 @@ impl RoleDefinition {
     /// or the one it names. Refused `Unheld` when no one model holds the
     /// role, and `Unrunnable` when its surface does not run the model or the
     /// model has no one id.
-    pub fn model_id(&self, roles: &Roles, registry: &SkillRegistry) -> Result<ModelId, Refusal> {
+    pub fn model_id(&self, roles: &Roles, registry: &Registry) -> Result<ModelId, Refusal> {
         let role_selection = RoleSelection {
             role_name: self.role_name.clone(),
             surface: self.surface.clone(),
@@ -98,10 +98,10 @@ impl Roles {
     /// The model-role table, read from the datom fence of the module that
     /// holds it. A module with no such fence, or with more than one, is no
     /// table, and the reader says so.
-    fn table(&self, registry: &SkillRegistry) -> Result<ModelRolesTable, Refusal> {
-        let module = registry.resolve_held(&self.model_roles_module.0)?;
-        datom::read(&datom_fences(&module.body))
-            .map_err(datom::unparsable(&module.path))
+    fn table(&self, registry: &Registry) -> Result<ModelRolesTable, Refusal> {
+        let entry = registry.resolve(&self.model_roles_module.0)?;
+        datom::read(&datom_fences(&entry.module.string))
+            .map_err(datom::unparsable(&entry.file()))
             .map_err(|failure| Refusal::RegistryFailure(RegistryFailure::SourceFailure(failure)))
     }
 }

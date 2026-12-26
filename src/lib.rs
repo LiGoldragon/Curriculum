@@ -8,19 +8,15 @@
 //! somebody else's work.
 
 pub mod datom;
+pub mod front_matter;
 pub mod generated;
+pub mod kinds;
 pub mod model_table;
 pub mod registry;
 pub mod roles;
 pub mod service;
 
-pub use registry::{ExpandsSkills, ResolvedSkill, SkillEntry, SkillRegistry};
-
-mod description_block;
 pub mod startup;
-mod startup_metadata;
-
-pub mod context_render;
 
 pub mod configuration;
 pub mod deployment;
@@ -33,6 +29,3 @@ pub mod translating;
 
 pub mod projection;
 mod projection_types;
-
-mod matched_startup;
-pub use matched_startup::compose as compose_matched_startup;

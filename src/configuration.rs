@@ -11,12 +11,11 @@
 use std::path::PathBuf;
 
 use meta_signal_curriculum_nexus::{
-    ConfigurationRevision, CurrentConfiguration, FrontMatterRule, Path, Readiness, Set,
-    SettingName, StaleRevision,
+    ConfigurationRevision, CurrentConfiguration, Path, Readiness, Set, SettingName, StaleRevision,
 };
 
 pub use crate::matrix::StoredConfiguration;
-use crate::registry::SourceConfiguration;
+use crate::{kinds::Kinds, registry::SourceConfiguration};
 
 /// The settings a Ready configuration holds, in `SettingName` order.
 const REQUIRED: [SettingName; 6] = [
@@ -94,7 +93,8 @@ pub trait Configuring: Sized {
     /// readiness.
     fn current(&self) -> CurrentConfiguration;
 
-    /// The three context repositories, and the kind table.
+    /// The three context repositories, the kind table and the front matter
+    /// table.
     fn sources(&self) -> Option<SourceConfiguration>;
 
     /// The directory the remembered flows' records are read from.
@@ -102,9 +102,6 @@ pub trait Configuring: Sized {
 
     /// The roles file, when one is set.
     fn roles_file(&self) -> Option<PathBuf>;
-
-    /// The rules for admitting authored front matter, when set.
-    fn front_matter(&self) -> Option<&[FrontMatterRule]>;
 }
 
 impl Configuring for StoredConfiguration {
@@ -179,22 +176,24 @@ impl Configuring for StoredConfiguration {
         let mut mind = None;
         let mut field = None;
         let mut kinds = None;
+        let mut front_matter = None;
         for set in &self.set_vector {
             match set {
                 Set::PsycheRepository(path) => psyche = Some(path.buf()),
                 Set::MindContext(path) => mind = Some(path.buf()),
                 Set::FieldContext(path) => field = Some(path.buf()),
-                Set::Kinds(rows) => kinds = Some(rows.clone()),
+                Set::Kinds(rows) => kinds = Some(Kinds(rows.clone())),
+                Set::FrontMatter(rules) => front_matter = Some(rules.clone()),
                 Set::RefreshProgram(_)
                 | Set::RecordsDirectory(_)
                 | Set::RolesFile(_)
-                | Set::FrontMatter(_)
                 | Set::LegacyHarnessVisibility(_) => {}
             }
         }
         Some(SourceConfiguration {
             roots: [psyche?, mind?, field?],
             kinds: kinds?,
+            front_matter: front_matter?,
         })
     }
 
@@ -208,12 +207,6 @@ impl Configuring for StoredConfiguration {
     fn roles_file(&self) -> Option<PathBuf> {
         self.set_vector.iter().find_map(|set| match set {
             Set::RolesFile(Some(path)) => Some(path.buf()),
-            _ => None,
-        })
-    }
-    fn front_matter(&self) -> Option<&[FrontMatterRule]> {
-        self.set_vector.iter().find_map(|set| match set {
-            Set::FrontMatter(rules) => Some(rules.as_slice()),
             _ => None,
         })
     }
@@ -301,7 +294,8 @@ mod tests {
             configuration.sources(),
             Some(SourceConfiguration {
                 roots: ["/psyche", "/mind", "/field"].map(PathBuf::from),
-                kinds: vec![],
+                kinds: Kinds(vec![]),
+                front_matter: vec![],
             })
         );
         assert_eq!(
