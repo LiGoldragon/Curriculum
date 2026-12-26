@@ -122,10 +122,10 @@ filters, and uses one registry for both the role packets and the skills.
 It writes both under the declared staging directory, syncs the files and
 directories, and renames the staged tree under the candidate parent with a
 name led by the three revisions. It syncs both parents before announcing
-`Projected.{ <directory> { <psyche-revision> <mind-revision> <field-revision> } <role-count> }`.
+`CandidateWritten.{ <directory> { <psyche-revision> <mind-revision> <field-revision> } <role-count> }`.
 A stopped watcher's leftover staging entries are reported as
 `StagingLeftover.<path>` at startup and left for the operator. They are
-never candidates. `ReprojectionRefused` carries a typed reason. A cohort
+never candidates. `WatchRefusal` carries a typed reason. A cohort
 already written or refused by its committed inputs is not attempted again
 on duplicate notices. Settled causes include invalid declarations and
 conflicting output paths; I/O failures leave the attempt
@@ -139,7 +139,7 @@ candidates. Stop the watcher through its process supervisor.
 ## Role packet models
 
 A packet's model comes from the model-role table when it names a work role,
-`Role.Tester`, and is the model it names otherwise, `Model.Haiku`. The table
+`WorkRole.Tester`, and is the model it names otherwise, `ModelName.Haiku`. The table
 is the one `datom` fence of the module the roles file names,
 `{ Vision model-roles Single.0 }`, so it is held in that module alone. Each
 model's id is read from the Models list Flow is configured from, the file the

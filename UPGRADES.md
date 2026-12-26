@@ -450,10 +450,17 @@ contract and the Matrix format are unchanged.
 
 Use only with the matched new ordinary and meta Curriculum contracts and the
 turnover Flow. The Number declaration's spelling changes, not the value it
-keeps. Packet, projection, failure and publication heads name their types.
-Git publication reads the new admission heads, and deployment strings that do
-not need guillemets are bare.
+keeps. In role files, `Role.` and `Model.` are now `WorkRole.` and
+`ModelName.`. The watcher's `Projected` and `ReprojectionRefused` heads
+are `CandidateWritten` and `WatchRefusal`. Git publication must move to
+the paired CriomOS consumer, because the admission head `Refused.` is now
+`Refusal.`. The refresh program's unstarted failure carries the exact
+typed outcome. Deployment strings that can stand bare are refused in
+guillemets.
 
 The running 0.4.8 Matrix is not this format's predecessor. Seed a separate
 place from the deployment settings and reference tables, and keep the
-running store for return. Do not point this version at that old state.
+running store for return. Keep the old roles file separately too: it is
+not readable by the new release, and the old release cannot read the new
+one. Configure the old instance with its retained roles file when going
+back. Do not point this version at the old state.

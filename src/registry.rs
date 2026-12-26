@@ -580,7 +580,7 @@ impl SourceConfiguration {
             Ok(RefreshOutcome::Unstarted(error)) => {
                 return Err(invalid(
                     program,
-                    SourceFault::RefreshUnstartable(Diagnostic(format!("{error:?}"))),
+                    SourceFault::RefreshUnstartable(error),
                 ));
             }
             Err(unobserved) => {

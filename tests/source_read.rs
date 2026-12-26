@@ -32,7 +32,7 @@ fn a_refresh_that_failed_did_not_start_or_went_unobserved_refuses_at_the_program
                 .unwrap(),
             program
         ),
-        SourceFault::RefreshUnstartable(Diagnostic("NotFound".into()))
+        SourceFault::RefreshUnstartable(translator_contract::Unstarted::NotFound)
     );
     for unobserved in [
         Unobserved::Unsubmitted,
