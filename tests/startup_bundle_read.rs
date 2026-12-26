@@ -734,7 +734,7 @@ fn startup_caller_is_a_role_and_domain_with_flow_word_spelling() {
     for (role, domain) in [
         ("Design", "System"),
         ("Operation", "CriomOS"),
-        ("AddedRole", "NexusOne"),
+        ("addedRole", "nexusOne"),
     ] {
         selection.caller_faculty = CallerFaculty {
             faculty_role: FacultyRole(role.into()),
@@ -743,8 +743,7 @@ fn startup_caller_is_a_role_and_domain_with_flow_word_spelling() {
         assert!(startup::compose(&registry, &records, &selection).is_ok());
     }
     for (role, domain) in [
-        ("design", "System"),
-        ("Design", "system"),
+        ("1Design", "System"),
         ("", "System"),
         ("Design", "Ethos-One"),
     ] {

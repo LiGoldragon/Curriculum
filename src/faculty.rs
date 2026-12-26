@@ -12,11 +12,12 @@ impl NamesFaculty for CallerFaculty {
     }
 }
 
-/// The spelling of a Flow open-enum variant, including words added at runtime.
+/// The spelling of a word of a Flow address: one added while it runs begins
+/// with a small letter.
 fn valid_word(word: &str) -> bool {
     let mut letters = word.bytes();
     letters
         .next()
-        .is_some_and(|first| first.is_ascii_uppercase())
+        .is_some_and(|first| first.is_ascii_alphabetic())
         && letters.all(|letter| letter.is_ascii_alphanumeric())
 }

@@ -416,13 +416,13 @@ fn role_allowlist_names_distinct_faculties_not_models() {
     roles.role_definition_vector[0].role_callers = RoleCallers::Only(vec![
         design.clone(),
         faculty("Direction", "System"),
-        faculty("Design", "EthosOne"),
+        faculty("Design", "ethosOne"),
     ]);
     assert!(roles::validate(&roles).is_ok());
     for callers in [
         vec![design.clone(), design.clone()],
-        vec![faculty("Design", "ethosOne")],
-        vec![faculty("design", "System")],
+        vec![faculty("Design", "Ethos-One")],
+        vec![faculty("", "System")],
     ] {
         roles.role_definition_vector[0].role_callers = RoleCallers::Only(callers);
         assert_eq!(

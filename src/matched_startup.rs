@@ -383,7 +383,7 @@ mod tests {
         let (tmp, registry) = fixture();
         let refused = |selection| compose(&registry, tmp.path(), selection);
         let mut selection = request();
-        selection.caller_faculty.faculty_role = FacultyRole("design".into());
+        selection.caller_faculty.faculty_role = FacultyRole("a role".into());
         assert_eq!(
             refused(selection),
             Err(Refusal::RequestFault(RequestFault::InvalidCallerFaculty))
