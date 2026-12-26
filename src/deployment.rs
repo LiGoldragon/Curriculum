@@ -4,7 +4,7 @@
 //! first use alone, when the Matrix keeps no configuration; a Matrix that
 //! keeps one holds the configuration, and the deployment is not opened.
 
-use std::path::PathBuf;
+use std::{io::ErrorKind, path::PathBuf};
 
 use meta_signal_curriculum_nexus::Set;
 use signal::{Restorable as _, Signal};
@@ -25,28 +25,20 @@ pub enum DeploymentFault {
 /// What a place's deployment holds.
 pub trait Deploying {
     /// The deployment's settings in order; none when the place has no
-    /// deployment.
-    fn sets(&self) -> Result<Option<Vec<Set>>, DeploymentFault>;
+    /// deployment. A link to nothing is a deployment that cannot be read.
+    fn sets(&self) -> Result<Vec<Set>, DeploymentFault>;
 }
 
 impl Deploying for DeploymentFile {
-    fn sets(&self) -> Result<Option<Vec<Set>>, DeploymentFault> {
+    fn sets(&self) -> Result<Vec<Set>, DeploymentFault> {
         let bytes = match std::fs::read(&self.0) {
-            Ok(bytes) => bytes,
-            // A place has no deployment only when it has no entry for one: a
-            // link to nothing is a deployment that cannot be read.
-            Err(error)
-                if error.kind() == std::io::ErrorKind::NotFound
-                    && std::fs::symlink_metadata(&self.0)
-                        .is_err_and(|entry| entry.kind() == std::io::ErrorKind::NotFound) =>
-            {
-                return Ok(None);
+            Err(error) if error.kind() == ErrorKind::NotFound && !self.0.is_symlink() => {
+                return Ok(Vec::new());
             }
-            Err(error) => return Err(DeploymentFault::Unreadable(self.0.clone(), error)),
+            bytes => bytes.map_err(|error| DeploymentFault::Unreadable(self.0.clone(), error))?,
         };
         Signal::<Vec<Set>>::from(bytes)
             .restore()
-            .map(Some)
             .map_err(|error| DeploymentFault::Undecodable(self.0.clone(), format!("{error:?}")))
     }
 }

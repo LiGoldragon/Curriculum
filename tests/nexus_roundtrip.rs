@@ -324,6 +324,25 @@ impl Scratch {
         }
     }
 
+    /// The launcher, started in the place's runtime directory.
+    fn launched(&self) -> Child {
+        let reports = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.path("pair.stderr"))
+            .expect("the pair's report file");
+        Command::new(env!("CARGO_BIN_EXE_curriculum-pair"))
+            .arg(shared_translator::encode(&self.place()))
+            .arg(env!("CARGO_BIN_EXE_curriculum-nexus"))
+            .arg(env!("CARGO_BIN_EXE_curriculum-translator"))
+            .args(LAUNCH_LIMITS)
+            .envs(self.environment())
+            .stdin(Stdio::null())
+            .stderr(Stdio::from(reports))
+            .spawn()
+            .expect("the pair launcher starts")
+    }
+
     fn configured(&self, expected: Option<i64>, set: meta::Set) -> meta::Output {
         self.meta(&meta::Input::Configure(meta::ConfigureRequest {
             configuration_revision_option: expected.map(meta::ConfigurationRevision),
@@ -355,21 +374,7 @@ impl<'scratch> Pair<'scratch> {
         watcher
             .watch(Path::new(&place.runtime.0), RecursiveMode::NonRecursive)
             .expect("the runtime directory is watched");
-        let reports = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(scratch.path("pair.stderr"))
-            .expect("the pair's report file");
-        let launcher = Command::new(env!("CARGO_BIN_EXE_curriculum-pair"))
-            .arg(shared_translator::encode(&place))
-            .arg(env!("CARGO_BIN_EXE_curriculum-nexus"))
-            .arg(env!("CARGO_BIN_EXE_curriculum-translator"))
-            .args(LAUNCH_LIMITS)
-            .envs(scratch.environment())
-            .stdin(Stdio::null())
-            .stderr(Stdio::from(reports))
-            .spawn()
-            .expect("the pair launcher starts");
+        let launcher = scratch.launched();
         let mut pending: Vec<&Path> = awaited.to_vec();
         while !pending.is_empty() {
             let event = appearances
@@ -1022,71 +1027,27 @@ fn a_kept_configuration_outlasts_a_restart_and_a_changed_deployment() {
 }
 
 #[test]
-fn an_undecodable_deployment_is_reported_and_nothing_is_kept() {
-    let scratch = Scratch::made();
-    fs::write(scratch.deployment(), b"not a Signal of settings").expect("a broken deployment");
-    let sockets = scratch.sockets();
-    let pair = Pair::started(
-        &scratch,
-        &[&sockets.meta, &sockets.translator, &sockets.meta_translator],
-    );
-    let unset = scratch.observed();
-    assert_eq!(unset.configuration_revision, meta::ConfigurationRevision(0));
-    assert!(unset.set_vector.is_empty());
-    assert!(!sockets.public.exists());
-    assert!(
-        scratch
-            .reported()
-            .contains("Curriculum keeps no configuration"),
-        "the deployment's fault is reported:\n{}",
-        scratch.reported()
-    );
-    pair.stopped();
-
-    scratch.deployed(&scratch.settings());
-    let _redeployed = Pair::started(
-        &scratch,
-        &[
-            &sockets.meta,
-            &sockets.public,
-            &sockets.translator,
-            &sockets.meta_translator,
-        ],
-    );
-    let taken = scratch.observed();
-    assert_eq!(taken.configuration_revision, meta::ConfigurationRevision(7));
-    assert_eq!(taken.readiness, meta::Readiness::Ready);
-}
-
-#[test]
-fn a_deployment_linked_to_nothing_is_reported_and_taken_once_its_target_is_there() {
+fn a_deployment_that_cannot_be_taken_is_why_the_pair_does_not_start() {
     let scratch = Scratch::made();
     let target = scratch.path("deployments/curriculum.deployment");
     fs::create_dir_all(target.parent().expect("the target's directory"))
         .expect("the deployments directory");
     std::os::unix::fs::symlink(&target, scratch.deployment()).expect("a link to nothing");
+    fs::create_dir_all(scratch.place().runtime.0).expect("the runtime directory");
     let sockets = scratch.sockets();
-    let pair = Pair::started(
-        &scratch,
-        &[&sockets.meta, &sockets.translator, &sockets.meta_translator],
-    );
-    let unset = scratch.observed();
-    assert_eq!(unset.configuration_revision, meta::ConfigurationRevision(0));
-    assert!(unset.set_vector.is_empty());
-    assert!(!sockets.public.exists());
-    assert!(
-        scratch.reported().contains("could not be read"),
-        "the deployment's fault is reported:\n{}",
-        scratch.reported()
-    );
-    pair.stopped();
+    let fails = |fault: &str| {
+        let ended = scratch.launched().wait().expect("the launcher ends");
+        assert!(!ended.success());
+        assert!(!sockets.meta.exists());
+        let reported = scratch.reported();
+        assert!(reported.contains(fault), "{reported}");
+    };
+    fails("DeploymentUntaken(Unreadable(");
+    fs::write(&target, b"not a Signal of settings").expect("a broken deployment");
+    fails("DeploymentUntaken(Undecodable(");
 
     scratch.deployed(&scratch.settings());
-    assert!(
-        target.exists(),
-        "the deployment is written through its link"
-    );
-    let _repaired = Pair::started(
+    let _pair = Pair::started(
         &scratch,
         &[
             &sockets.meta,

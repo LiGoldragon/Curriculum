@@ -5,8 +5,8 @@
 //! first use, a Matrix keeping no configuration, takes the place's
 //! deployment when there is one, applied set by set as Configure applies
 //! them and kept in one commit, and otherwise keeps the empty
-//! configuration; a deployment that is present but cannot be taken is
-//! reported, nothing is kept, and the meta socket is served alone.
+//! configuration. A deployment that is present and cannot be taken is why
+//! Curriculum does not start.
 //!
 //! Each public input is answered from the files as they stand, read for it,
 //! and waits on nothing else. What a read leaves out of the registry it
@@ -34,7 +34,7 @@ use signal::{Frame, FrameCapacity};
 use signal_curriculum_nexus::{Answerable as _, Input, Output, Refusal, RegistryFailure};
 
 use crate::configuration::{Configuring as _, StoredConfiguration};
-use crate::deployment::{Deploying as _, DeploymentFile};
+use crate::deployment::{Deploying as _, DeploymentFault, DeploymentFile};
 use crate::naming::CurriculumNexus;
 use crate::service::Curriculum;
 use crate::store::{Opening as _, Remembering as _, Store};
@@ -93,6 +93,8 @@ pub enum StartFailure {
     MatrixUnread(PathBuf, matrix_engine::Error),
     #[error("the first configuration could not be kept in {0}: {1}")]
     MatrixUnwritten(PathBuf, matrix_engine::Error),
+    #[error("the configuration was not taken: {0}")]
+    DeploymentUntaken(#[from] DeploymentFault),
     #[error("the meta socket could not be bound: {0}")]
     MetaUnbound(std::io::Error),
     #[error("the public socket could not be bound: {0}")]
@@ -158,20 +160,14 @@ impl Starting for Store {
         {
             return Ok(configuration);
         }
-        let first = match place.deployment().sets() {
-            Ok(sets) => sets.unwrap_or_default().into_iter().fold(
-                StoredConfiguration::unset(),
-                |configuration, set| {
-                    configuration
-                        .configured(None, set)
-                        .expect("a set with no revision expected is never stale")
-                },
-            ),
-            Err(fault) => {
-                eprintln!("Curriculum keeps no configuration: {fault}");
-                return Ok(StoredConfiguration::unset());
-            }
-        };
+        let first = place.deployment().sets()?.into_iter().fold(
+            StoredConfiguration::unset(),
+            |configuration, set| {
+                configuration
+                    .configured(None, set)
+                    .expect("a set with no revision expected is never stale")
+            },
+        );
         self.keep(&first)
             .map_err(|error| StartFailure::MatrixUnwritten(matrix, error))?;
         Ok(first)

@@ -494,6 +494,13 @@ and by the table before they could not be given.
 One module asked for twice in a matched startup is given once and mapped
 twice; before, it was refused.
 
+## 0.8.4: a deployment that cannot be taken fails the start
+
+At a place's first use a deployment that is there and cannot be read, or is
+no Signal of settings, ends the pair with that fault. Before, it was written
+to standard error and Curriculum ran with no settings and no public socket.
+A place with no deployment still starts, and awaits its settings.
+
 ## 0.7.0 — prepared for Flow turnover
 
 Use only with the matched new ordinary and meta Curriculum contracts and the
