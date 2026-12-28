@@ -26,6 +26,15 @@ and starts the pair. The settings are `PsycheRepository`, `MindContext`,
 The CLIs read their place from `$XDG_CONFIG_HOME/nexus/curriculum.datom`,
 `{ <name> }`, resolved to `$XDG_RUNTIME_DIR/nexus/<name>`.
 
+## 0.8.10: the language Ethos is named Logos
+
+The language Ethos is named Logos. The generation is checked with Logos
+Zero 55.0.0 (`750804a`), and `curriculum.ethos`, `matrix.ethos` and
+`projection.ethos` are now `curriculum.logos`, `matrix.logos` and
+`projection.logos`. No public Rust name, generated Rust, archive layout,
+greeting or digest changes, and the Matrix and the deployment are read as
+before. The wire contracts stay at their pins.
+
 ## 0.8.7: what was done behind the scenes is taken out
 
 The `FrontMatter` setting is kept if it is set, and nothing uses it: a

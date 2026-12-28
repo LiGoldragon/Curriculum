@@ -1,6 +1,6 @@
 # Curriculum
 
-A versioned context registry and Nexus for psyche-belief, mind-belief and field-belief. It resolves module IDs and composes startup and role prompts in memory. See ARCHITECTURE.md for the declared roots, wire contract, placement, hashes and guard boundaries; signal-curriculum-nexus is the wire contract, meta-signal-curriculum-nexus the meta contract its configuration is set by, and curriculum.ethos and matrix.ethos the authoritative schema of Curriculum's own files and what its Matrix keeps.
+A versioned context registry and Nexus for psyche-belief, mind-belief and field-belief. It resolves module IDs and composes startup and role prompts in memory. See ARCHITECTURE.md for the declared roots, wire contract, placement, hashes and guard boundaries; signal-curriculum-nexus is the wire contract, meta-signal-curriculum-nexus the meta contract its configuration is set by, and curriculum.logos and matrix.logos the authoritative schema of Curriculum's own files and what its Matrix keeps.
 
 ## Running it
 

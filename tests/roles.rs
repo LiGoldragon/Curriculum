@@ -12,7 +12,7 @@ const TABLE: &str = "\
 description: Which model holds each work role.
 ---
 
-```ethos sketch
+```logos sketch
 [ ModelRoles.{ Model ⟦ Role ⟧ } ]
 ```
 

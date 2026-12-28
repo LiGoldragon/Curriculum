@@ -63,7 +63,7 @@ const ROLES: &str = "{ { Vision model-roles Single.0 } { MODELS [ Configure Mode
 /// The Models list Flow is configured from, as its file holds it.
 const MODELS: &str = "Configure.Models.[ { Haiku claude-haiku-5-5 } { Luna gpt-6-luna } { Sonnet claude-sonnet-5-5 } ]\n";
 /// The model-role table's module: the table is its one datom fence.
-const MODEL_ROLES: &str = "---\ndescription: model roles\n---\n\n```ethos sketch\nModelRoles.{ Model ⟦ Role ⟧ }\n```\n\n```datom\n[ { Sonnet [ Tester ] }\n  { Haiku [ Publisher ] }\n  { Luna [] } ]\n```\n";
+const MODEL_ROLES: &str = "---\ndescription: model roles\n---\n\n```logos sketch\nModelRoles.{ Model ⟦ Role ⟧ }\n```\n\n```datom\n[ { Sonnet [ Tester ] }\n  { Haiku [ Publisher ] }\n  { Luna [] } ]\n```\n";
 const COMPOSE_BOOK: &str = "ComposeRole.{ book ClaudeAgent }";
 const COMPOSE_STATEBOOK: &str = "ComposeRole.{ statebook ClaudeAgent }";
 

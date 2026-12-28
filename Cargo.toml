@@ -1,6 +1,6 @@
 [package]
 name = "curriculum"
-version = "0.8.9"
+version = "0.8.10"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -89,11 +89,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "signa
 # The build base builds mio with its default log feature everywhere; this crate carries that edge.
 mio = "1"
 
-# curriculum.ethos, matrix.ethos and projection.ethos are generated into src/ by ethos-zero; the build script
+# curriculum.logos, matrix.logos and projection.logos are generated into src/ by logos-zero; the build script
 # fails when the committed Rust differs from fresh generation. The rev is the
-# one the contracts write, so one ethos-zero source stands in every graph.
+# one the contracts write, so one logos-zero source stands in every graph.
 [build-dependencies]
-ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "75fa8a10689914efbead641e12c85e787e719a79" }
+logos-zero = { git = "https://github.com/LiGoldragon/logos-zero", rev = "750804a0b434367d558c5fd5ab0a198effc6ccd2" }
 
 [dev-dependencies]
 tempfile = "3"

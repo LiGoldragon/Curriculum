@@ -22,7 +22,7 @@ Curriculum is a Nexus on nexus-serving, started beside its translator by
 by meta-signal-curriculum-nexus: the three repository directories, the
 records directory and the kind table make it Ready, and
 the roles file is optional. The configuration is kept in its Matrix, `curriculum.matrix` in
-the place's state, as matrix.ethos declares; at a place's first use, when the
+the place's state, as matrix.logos declares; at a place's first use, when the
 Matrix keeps none, the place's deployment, `curriculum.deployment`, is taken
 whole; one that cannot be read is why Curriculum does not start. The Nexus and
 its translator read nothing from the environment; the CLIs find their place
@@ -36,11 +36,11 @@ then carries one Input and its answer; the Nexus answers an Input with
 `input.answer(&curriculum)`, through the contract's generated Answering, one
 capability per input. The translator serves both sockets as text to the CLIs
 `curriculum` and `curriculum-meta`. Curriculum's own file formats (module
-declarations and roles) are curriculum.ethos, over the
+declarations and roles) are curriculum.logos, over the
 contract's types. Curriculum calls nothing outside itself: each public input
 is answered from the checkouts as they stand, with no lock and no wait, and
 bringing them to their origin mains is the work of whoever lands a module.
-src/generated.rs and src/matrix.rs are their generation, made by ethos-zero (the revision Cargo.toml names as
+src/generated.rs and src/matrix.rs are their generation, made by logos-zero (the revision Cargo.toml names as
 the build-dependency) and committed; build.rs generates them again at every
 build and fails when a committed file differs. The CLI reads the contract's
 Input whole: Modules, ModulesVerbose, ResolveSkills, ResolveSources, ComposeStartup,

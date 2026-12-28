@@ -1,15 +1,15 @@
 //! Curriculum's own file formats and its Matrix are generated from
-//! curriculum.ethos and matrix.ethos by ethos-zero, with the projection
+//! curriculum.logos and matrix.logos by logos-zero, with the projection
 //! formats; the committed Rust must equal fresh generation.
 
-use ethos_zero::{Actualizing, File, Generating, Potential};
+use logos_zero::{Actualizing, File, Generating, Potential};
 
 fn main() {
     let root = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("manifest"));
     for (source_path, generated_path) in [
-        ("curriculum.ethos", "src/generated.rs"),
-        ("matrix.ethos", "src/matrix.rs"),
-        ("projection.ethos", "src/projection_types.rs"),
+        ("curriculum.logos", "src/generated.rs"),
+        ("matrix.logos", "src/matrix.rs"),
+        ("projection.logos", "src/projection_types.rs"),
     ] {
         println!("cargo:rerun-if-changed={source_path}");
         println!("cargo:rerun-if-changed={generated_path}");

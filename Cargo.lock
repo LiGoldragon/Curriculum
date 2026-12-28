@@ -138,10 +138,10 @@ dependencies = [
 
 [[package]]
 name = "curriculum"
-version = "0.8.9"
+version = "0.8.10"
 dependencies = [
  "datom-codec",
- "ethos-zero",
+ "logos-zero",
  "matrix-engine",
  "meta-signal-curriculum-nexus",
  "mio",
@@ -412,6 +412,21 @@ name = "log"
 version = "0.4.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
+
+[[package]]
+name = "logos-zero"
+version = "55.0.0"
+source = "git+https://github.com/LiGoldragon/logos-zero?rev=750804a0b434367d558c5fd5ab0a198effc6ccd2#750804a0b434367d558c5fd5ab0a198effc6ccd2"
+dependencies = [
+ "datom-codec",
+ "fnv",
+ "prettyplease",
+ "proc-macro2",
+ "protos",
+ "quote",
+ "rkyv",
+ "syn 3.0.5",
+]
 
 [[package]]
 name = "matrix"
