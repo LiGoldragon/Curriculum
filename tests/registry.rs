@@ -292,7 +292,7 @@ fn a_module_of_a_kind_that_is_not_in_the_table_is_refused_by_its_fault() {
 }
 
 #[test]
-fn front_matter_is_keys_and_values_and_three_keys_are_used() {
+fn front_matter_reads_keys_and_values() {
     let place = Place::holding(&[("psyche/vision/loom/0.1.0.md", "---\n---\nLoom.\n")]);
     let write = |header: &str| {
         place.write(
@@ -346,6 +346,50 @@ fn front_matter_is_keys_and_values_and_three_keys_are_used() {
         front_matter_fault(&place, "vision:loom:0"),
         FrontmatterFault::EmptyBody
     );
+}
+
+#[test]
+fn the_registry_reads_a_domain_branch_a_universal_module_and_a_legacy_edition() {
+    let place = Place::holding(&[
+        (
+            "psyche/vision/sandbox/0.1.0.md",
+            "---\ndomain: Protos\ndomain-branch: Sandbox\n---\nSandbox body.\n",
+        ),
+        (
+            "psyche/vision/other/0.1.0.md",
+            "---\ndomain: Protos # on a proposal\ndomain-branch: AnotherName # a branch\n---\nOther body.\n",
+        ),
+        (
+            "mind/vision/universal/0.1.0.md",
+            "---\ndomain: Protos\n---\nUniversal body.\n",
+        ),
+        (
+            "field/vision/legacy/0.1.0.md",
+            "---\nedition: \"{ Protos Second Main }\"\n---\nLegacy body.\n",
+        ),
+    ]);
+    let registry = place.registry();
+    for (subject, branch, body) in [
+        ("sandbox", Some("Sandbox"), "Sandbox body.\n"),
+        ("other", Some("AnotherName"), "Other body.\n"),
+        ("universal", None, "Universal body.\n"),
+    ] {
+        let entry = registry
+            .resolve(&reference(&format!("vision:{subject}:0")))
+            .unwrap();
+        let domain = entry.domain.as_ref().unwrap();
+        assert_eq!(domain.name, "Protos");
+        assert_eq!(domain.branch.as_deref(), branch);
+        assert_eq!(entry.legacy_edition, None);
+        assert_eq!(entry.module.string, body);
+    }
+    let legacy = registry.resolve(&reference("vision:legacy:0")).unwrap();
+    assert_eq!(legacy.domain, None);
+    assert_eq!(
+        legacy.legacy_edition.as_deref(),
+        Some("\"{ Protos Second Main }\"")
+    );
+    assert_eq!(legacy.module.string, "Legacy body.\n");
 }
 
 #[test]

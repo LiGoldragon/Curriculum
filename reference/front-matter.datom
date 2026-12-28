@@ -1,6 +1,7 @@
 FrontMatter.[
   { description Continued AnyValue }
   { domain SingleLine AnyValue }
+  { domain-branch SingleLine AnyValue }
   { dependencies Continued AnyValue }
   { exists SingleLine AnyValue }
   { module SingleLine AnyValue }

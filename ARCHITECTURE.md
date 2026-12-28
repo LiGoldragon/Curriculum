@@ -68,11 +68,14 @@ the same configuration snapshot as the sources.
 
 A module begins with its front matter, `key: value` lines between two `---`
 lines, where an indented line goes on with the value above it
-(src/front_matter.rs). Three keys are used: `description`, `dependencies`,
-and `placement`, which is answered as it is written and decides nothing.
-Every other key is the author's own, and none is refused, a misspelt one
-neither. The header is not rendered into the body. The `FrontMatter` setting
-of the meta contract is kept as it is set, and nothing uses it.
+(src/front_matter.rs). `description` and `dependencies` are used in
+composition. `placement` is answered as written and decides nothing.
+The registry retains `domain` with its optional `domain-branch` name.
+A module in a domain with no branch is universal in that domain.
+The old `edition` is still read as written, not used to infer a branch.
+This metadata does not change module identity, selection, or rendering.
+Other keys are the author's own. The header is not rendered into the body.
+The `FrontMatter` setting is kept as it is set, and nothing uses it.
 
 A module's text stands in a prompt as it is written, but for its headings: they are moved down together until the shallowest is at level three, under the title and the description, and never below level six. A heading is a line with `#` that a CommonMark reader finds to be one; an underlined one is left as it is. Nothing in the text is a template. The `Target` of a startup request changes no text. SourceSha256 covers complete authored bytes, BodySha256 the text under the front matter, RenderedSha256 is the same digest again until the word leaves the wire, and each complete output text has its own SHA-256. No composed prompt, skill, manifest or subagent file is written by the service.
 

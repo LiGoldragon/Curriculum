@@ -1,13 +1,18 @@
 //! The front matter of a module's source: `key: value` lines between two
-//! `---` lines. An indented line goes on with the value above it. Three keys
-//! are used, `description`, `dependencies` and `placement`; every other is the
-//! author's own.
+//! `---` lines. An indented line goes on with the value above it.
 
 use crate::kinds::Kinds;
 use signal_curriculum_nexus::{DescriptionFault, FrontmatterFault, ModuleReference};
 
 /// Each key a source writes, with its value on one line.
 pub struct FrontMatter<'source>(Vec<(&'source str, String)>);
+
+/// The module's domain. With no branch, it is universal in that domain.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ModuleDomain {
+    pub name: String,
+    pub branch: Option<String>,
+}
 
 impl<'source> FrontMatter<'source> {
     /// The front matter a source begins with, and the text under it.
@@ -46,6 +51,24 @@ impl<'source> FrontMatter<'source> {
             .iter()
             .find(|(written, _)| *written == key)
             .map(|(_, value)| value.as_str())
+    }
+
+    /// A branch name belongs to the domain named in the same header.
+    pub fn domain(&self) -> Option<ModuleDomain> {
+        self.name("domain").map(|name| ModuleDomain {
+            name,
+            branch: self.name("domain-branch"),
+        })
+    }
+
+    /// A bare name ends before its front-matter comment.
+    fn name(&self, key: &str) -> Option<String> {
+        let value = self.value(key)?;
+        let name = value
+            .match_indices('#')
+            .find(|(at, _)| *at == 0 || value[..*at].ends_with(char::is_whitespace))
+            .map_or(value, |(at, _)| value[..at].trim_end());
+        (!name.is_empty()).then(|| name.to_owned())
     }
 
     pub fn description(&self) -> Result<String, DescriptionFault> {

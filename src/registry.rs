@@ -5,7 +5,7 @@
 
 use crate::{
     datom,
-    front_matter::FrontMatter,
+    front_matter::{FrontMatter, ModuleDomain},
     generated::{DeclaredNumber, ModuleDeclaration, ModuleDeclarations},
     kinds::{Kinds, Selector, Written},
 };
@@ -109,6 +109,8 @@ impl SourceConfiguration {
             .map_or_else(String::new, |text| format!("## {}\n\n", text.0));
         Ok(Entry {
             placement,
+            domain: front_matter.domain(),
+            legacy_edition: front_matter.value("edition").map(str::to_owned),
             segment: title + &heading + &nested(text),
             module: ResolvedModule {
                 module_identity: identity,
@@ -248,6 +250,9 @@ pub struct Entry {
     pub module: ResolvedModule,
     pub description: Option<RenderedDescription>,
     pub placement: StartupPlacement,
+    pub domain: Option<ModuleDomain>,
+    /// The old header value as written, not an inferred domain branch.
+    pub legacy_edition: Option<String>,
     /// Its title, its description and its text, as they stand in a prompt.
     pub segment: String,
     dependencies: Vec<ModuleReference>,
