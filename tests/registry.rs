@@ -393,6 +393,41 @@ fn the_registry_reads_a_domain_branch_a_universal_module_and_a_legacy_edition() 
 }
 
 #[test]
+fn the_registry_reads_exceptions_to_all_roles() {
+    let place = Place::holding(&[
+        (
+            "psyche/intent/with-exceptions/0.1.0.md",
+            "---\nroles: All # every thread but these\nexcept: [\n  Composition, Exchange ] # excluded\n---\nBody.\n",
+        ),
+        (
+            "psyche/intent/no-exceptions/0.1.0.md",
+            "---\nroles: All\n---\nBody.\n",
+        ),
+        (
+            "psyche/intent/named-roles/0.1.0.md",
+            "---\nroles: [Design]\n---\nBody.\n",
+        ),
+    ]);
+    let registry = place.registry();
+    let entry = |name| registry.resolve(&reference(name)).unwrap();
+    let excluded = entry("intent:with-exceptions:0");
+    assert_eq!(
+        excluded.all_roles.as_ref().unwrap().except,
+        ["Composition", "Exchange"]
+    );
+    assert_eq!(excluded.module.string, "Body.\n");
+    assert!(
+        entry("intent:no-exceptions:0")
+            .all_roles
+            .as_ref()
+            .unwrap()
+            .except
+            .is_empty()
+    );
+    assert_eq!(entry("intent:named-roles:0").all_roles, None);
+}
+
+#[test]
 fn a_description_is_plain_or_quoted_on_one_line() {
     let place = Place::holding(&[("psyche/vision/loom/0.1.0.md", "---\n---\nLoom.\n")]);
     for (written, read) in [

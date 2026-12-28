@@ -19,5 +19,6 @@ FrontMatter.[
   { edition SingleLine Edition }
   { version SingleLine AnyValue }
   { roles Continued AnyValue }
+  { except Continued AnyValue }
   { status SingleLine AnyValue }
 ]

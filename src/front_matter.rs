@@ -14,6 +14,12 @@ pub struct ModuleDomain {
     pub branch: Option<String>,
 }
 
+/// An authored `roles: All` audience, less the roles in `except`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AllRoles {
+    pub except: Vec<String>,
+}
+
 impl<'source> FrontMatter<'source> {
     /// The front matter a source begins with, and the text under it.
     pub fn read(source: &'source str) -> Result<(Self, &'source str), FrontmatterFault> {
@@ -63,12 +69,27 @@ impl<'source> FrontMatter<'source> {
 
     /// A bare name ends before its front-matter comment.
     fn name(&self, key: &str) -> Option<String> {
-        let value = self.value(key)?;
-        let name = value
-            .match_indices('#')
-            .find(|(at, _)| *at == 0 || value[..*at].ends_with(char::is_whitespace))
-            .map_or(value, |(at, _)| value[..at].trim_end());
+        let name = uncommented(self.value(key)?);
         (!name.is_empty()).then(|| name.to_owned())
+    }
+
+    pub fn all_roles(&self) -> Result<Option<AllRoles>, FrontmatterFault> {
+        if self.value("roles").map(uncommented) != Some("All") {
+            return Ok(None);
+        }
+        let except = match self.value("except").map(uncommented) {
+            None => Vec::new(),
+            Some(value) => value
+                .strip_prefix('[')
+                .and_then(|list| list.strip_suffix(']'))
+                .ok_or(FrontmatterFault::UnsupportedSyntax)?
+                .split(',')
+                .map(str::trim)
+                .filter(|role| !role.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        };
+        Ok(Some(AllRoles { except }))
     }
 
     pub fn description(&self) -> Result<String, DescriptionFault> {
@@ -104,6 +125,13 @@ impl<'source> FrontMatter<'source> {
         }
         Ok(dependencies)
     }
+}
+
+fn uncommented(value: &str) -> &str {
+    value
+        .match_indices('#')
+        .find(|(at, _)| *at == 0 || value[..*at].ends_with(char::is_whitespace))
+        .map_or(value, |(at, _)| value[..at].trim_end())
 }
 
 /// The text a value writes: plain as it stands, `"…"` with `\"` and `\\` in

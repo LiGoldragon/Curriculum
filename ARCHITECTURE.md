@@ -73,6 +73,8 @@ composition. `placement` is answered as written and decides nothing.
 The registry retains `domain` with its optional `domain-branch` name.
 A module in a domain with no branch is universal in that domain.
 The old `edition` is still read as written, not used to infer a branch.
+An authored `roles: All` audience is retained with its `except` list,
+if one is written.
 This metadata does not change module identity, selection, or rendering.
 Other keys are the author's own. The header is not rendered into the body.
 The `FrontMatter` setting is kept as it is set, and nothing uses it.
