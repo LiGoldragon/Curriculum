@@ -1083,3 +1083,31 @@ fn written(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) {
 fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
+
+#[test]
+fn hermes_composes_over_the_greeted_public_socket() {
+    let scratch = Scratch::made();
+    scratch.deployed(&scratch.required());
+    let sockets = scratch.sockets();
+    let pair = Pair::started(&scratch, &[&sockets.public, &sockets.meta_translator]);
+
+    let request = decoded(
+        "ComposeMatchedStartup.{ { Code Curriculum } Hermes [ { intent:seat:0 System } ] [] }",
+    );
+    let Output::MatchedStartupComposed(matched) = public_answer(&sockets.public, request) else {
+        panic!("the Hermes startup is composed");
+    };
+    assert_eq!(
+        matched.matched_startup_selection.target,
+        signal_curriculum_nexus::Target::Hermes
+    );
+    assert!(
+        matched
+            .system_parts
+            .0
+            .iter()
+            .any(|part| part.native_part_text.0.contains("INTENT_BODY"))
+    );
+    assert_eq!(scratch.observed().readiness, meta::Readiness::Ready);
+    pair.stopped();
+}

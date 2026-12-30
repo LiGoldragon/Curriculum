@@ -459,7 +459,7 @@ rec {
       };
       "curriculum" = rec {
         crateName = "curriculum";
-        version = "0.8.11";
+        version = "0.8.12";
         edition = "2024";
         crateBin = [
           {
@@ -1480,13 +1480,13 @@ rec {
       };
       "meta-signal-curriculum-nexus" = rec {
         crateName = "meta-signal-curriculum-nexus";
-        version = "0.6.1";
+        version = "0.6.2";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-curriculum-nexus";
-          rev = "1751dc71618bf8f9a34e8892d9d0318b27b05308";
-          sha256 = "119i31p04dh0bmx7dh122sj8sk06k57ixasqwjsha2hi4wz3m2nc";
+          rev = "80746f5b302567c32be719ee14f72604be6b7975";
+          sha256 = "0kj1z6v28hbni7xzxqlb1yhnvq7n9r3kji2kmn95maa48wknbbiq";
         };
         libName = "meta_signal_curriculum_nexus";
         dependencies = [
@@ -2783,13 +2783,13 @@ rec {
       };
       "signal-curriculum-nexus" = rec {
         crateName = "signal-curriculum-nexus";
-        version = "0.23.2";
+        version = "0.23.3";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "032a06e8bb1b294773e1115fd9a088092db3d750";
-          sha256 = "0sf0cnbyqf8c3a6jqpl8yhdjx72g9mqz4zv3231gvsn5wkf3gdh2";
+          rev = "e664b78957c4682562ed54e63f86739e710257bf";
+          sha256 = "1rf76z86ljhbyckq1l1plk90jryixpvxfnaq3w7sqxca3gb06rkd";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [

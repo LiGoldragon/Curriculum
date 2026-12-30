@@ -1,5 +1,12 @@
 # Deployment
 
+## 0.8.12 — Curriculum for the Hermes target
+
+Pin the ordinary contract that adds the Hermes startup target and the matching
+Meta contract. Clients on the new greeting can compose a Hermes startup; clients
+on the old greeting need their existing pair. No change to the Matrix format,
+composition rules or deployment.
+
 The deployable is one package built with the `text` feature: the Nexus
 `curriculum-nexus`, its translator `curriculum-translator`, the pair
 launcher `curriculum-pair` that starts the two together, the CLIs
