@@ -899,3 +899,23 @@ fn a_record_that_cannot_be_read_is_refused_by_the_fault_at_its_flow() {
     }
     fs::set_permissions(&sealed, fs::Permissions::from_mode(0o600)).unwrap();
 }
+
+#[cfg(feature = "text")]
+#[test]
+fn skill_declaration_and_startup_selector_compose_as_user_text() {
+    use translator_serving::{Budgeting as _, ValidTextBudget};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (roots, _, _) = fixture(tmp.path());
+    write_source(roots[1].join("skill/example/0.md"), "SKILL_BODY").unwrap();
+    let registry =
+        support::registry(&roots, &["a".repeat(40), "b".repeat(40), "c".repeat(40)]).unwrap();
+    let selection: StartupSelection = shared_translator::decode(
+        "{ { Operation Book } Claude [ { Intent seat Single.0 } ] [ { Skill example Single.0 } ] [] }",
+        &mut ValidTextBudget::MAXIMUM.budget(),
+    )
+    .unwrap();
+    let result = startup::compose(&registry, &tmp.path().join("flows"), &selection).unwrap();
+    assert!(result.user_text.0.contains("SKILL_BODY"));
+    assert!(!result.system_text.0.contains("SKILL_BODY"));
+}

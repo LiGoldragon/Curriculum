@@ -25,7 +25,7 @@ use std::{
 pub mod offline;
 
 /// Every module kind, in the order the kinds are declared.
-pub const MODULE_KINDS: [ModuleKind; 11] = [
+pub const MODULE_KINDS: [ModuleKind; 12] = [
     ModuleKind::Spirit,
     ModuleKind::Intent,
     ModuleKind::Vision,
@@ -37,6 +37,7 @@ pub const MODULE_KINDS: [ModuleKind; 11] = [
     ModuleKind::Notion,
     ModuleKind::State,
     ModuleKind::Rationale,
+    ModuleKind::Skill,
 ];
 
 /// The file at a source's root that declares the modules the source holds.
@@ -130,6 +131,7 @@ impl Worded for ModuleKind {
             ModuleKind::Notion => "notion",
             ModuleKind::State => "state",
             ModuleKind::Rationale => "rationale",
+            ModuleKind::Skill => "skill",
         }
     }
 }
