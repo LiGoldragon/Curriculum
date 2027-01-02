@@ -14,4 +14,5 @@ FrontMatter.[
   { name SingleLine AnyValue }
   { version SingleLine AnyValue }
   { roles Continued AnyValue }
+  { status SingleLine AnyValue }
 ]
